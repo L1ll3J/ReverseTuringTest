@@ -317,6 +317,25 @@ class NightBehaviorTests(unittest.TestCase):
         memories = self.memories(self.window.label_for_body(first.body_id))
         self.assertEqual(sum(record.text == f'At {first.time}, you entered the {first.room}.' for record in memories), 1)
 
+    def test_final_settling_drains_a_valid_late_transit_before_publishing_morning(self):
+        self.open_night()
+        self.window.advance_reactive_world(20 * 60 + 29, self.window.finish_tactical_action)
+        body, mind = self.window.body_id('Jerry'), self.window.mind_id('Jerry')
+        self.window.notice_night_event(body, 'late-departure', 20 * 60 + 29,
+                                       'You decide to settle outside.', persist=False)
+        ticket = next(ticket for ticket in self.window.night_activity.pending_tickets() if ticket.mind_id == mind)
+        transit = self.window.night_activity.queue_move(ticket, 'Attic', 'Outside', 20 * 60 + 29)
+        self.window.depart_night_guest(transit)
+        self.window.night_activity.acknowledge(ticket)
+        self.assertEqual(transit.arrival_minute, 20 * 60 + 31)
+        self.action('end')
+        self.assertEqual(self.window.phase, 'conversation')
+        self.assertEqual(self.window.night_activity.transits, ())
+        self.assertIn(body, self.window._night_outside)
+        self.assertEqual(self.window._night_world_minute, 20 * 60 + 31)
+        view = next(view for view in self.window.night_memory_views if view.body_id == body)
+        self.assertTrue(any(record.text == 'At 20:31, you were outside the house.' for record in view.experiences))
+
     def test_real_planning_worker_discards_identity_stale_result(self):
         self.restore_worker_submission()
         started, release = Event(), Event()
