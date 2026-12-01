@@ -1278,10 +1278,10 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
     def remember(self, character, kind, text):
         self.remember_private(self.characters[character], character, kind, text)
 
-    def remember_private(self, data, character, kind, text):
+    def remember_private(self, data, character, kind, text, *, source="self"):
         self.invalidate_prepared_turn("memory_changed", changed=True)
         section = {"experience": "experiences", "disposition": "dispositions"}[kind]
-        data[section].append(MemoryRecord(self.round_number, kind, text, "self"))
+        data[section].append(MemoryRecord(self.round_number, kind, text, source))
         self.trace.record("memory_added", {"character": character, "kind": kind,
                                           "round": self.round_number, "text": text})
 

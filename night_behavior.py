@@ -133,7 +133,10 @@ class NightBehavior:
 
     def night_location(self, body):
         if body == self.body_id(self.player_name):
-            return self.night_arrivals.committed_room
+            if self.night_arrivals is not None:
+                return self.night_arrivals.committed_room
+            clock = getattr(self, 'tactical_night', None)
+            return clock.location if clock is not None else None
         label = self.label_for_body(body)
         return next((room for room, names in self.room_assignments.items() if label in names), None)
 
@@ -147,7 +150,7 @@ class NightBehavior:
             return tuple(result)
         result = [(self.body_id(name), self.mind_id(name), self.perceived_actor(name))
                   for name in self.room_assignments.get(room, ()) if self.characters.get(name, {}).get('alive')]
-        if self.player_alive and self.night_arrivals.committed_room == room:
+        if self.player_alive and self.night_location(self.body_id(self.player_name)) == room:
             result.append((self.body_id(self.player_name), self.player_owner_id, self.perceived_actor(self.player_name)))
         return tuple(result)
 

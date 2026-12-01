@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 import test_love_potion_integration as love_fixtures
 import test_night_behavior as night_fixtures
+import test_runtime_regressions as runtime_fixtures
 from ai_context import FeelingKind, SpeechProposal
 from house_view import RoomObservation, observation_text
 from identity_state import IdentityState
@@ -43,8 +44,20 @@ class PerceptionContractTests(unittest.TestCase):
         self.assertEqual(restored.appearance_name('alex'), 'Alex')
         self.assertEqual(restored.appearance_name('dave'), 'Dave')
 
+    def test_event_time_uses_recorded_current_clocks_without_fabricating_a_default(self):
+        event = SimpleNamespace(minute=None)
+        host = SimpleNamespace(round_number=2, night_activity=None, tactical_night=None,
+                               night_arrivals=None, _night_world_minute=1150)
+        self.assertIsNone(ItemPlaystylesGameplay.item_event_minute(host, event))
+        host.tactical_night = SimpleNamespace(night=2, minute=1205)
+        self.assertEqual(ItemPlaystylesGameplay.item_event_minute(host, event), 1205)
+        event.minute = 1195
+        self.assertEqual(ItemPlaystylesGameplay.item_event_minute(host, event), 1195)
+
     def test_night_visible_event_has_local_audience_only(self):
-        host = SimpleNamespace(phase='action', _night_world_minute=1200,
+        host = SimpleNamespace(phase='action', round_number=1, _night_world_minute=1200,
+            night_activity=SimpleNamespace(night=1),
+            item_event_minute=lambda event: event.minute,
             night_arrivals=SimpleNamespace(committed_room='Kitchen'),
             night_people=lambda room: (('dave', 'mind-dave', 'Dave'),),
             format_night_time=lambda minute: '20:00', notice_night_event=Mock(),
@@ -99,6 +112,37 @@ class ConversationPlaystyleTests(unittest.TestCase):
         self.window.expire_temporary_appearances()
         self.assertEqual(self.window.perceived_name(own_body), 'Alex')
 
+    def test_moustache_preserves_body_anchored_required_reply(self):
+        window = self.window
+        window.append_speech('Detective', 'Alex, where were you?', 'Alex')
+        anchor = window.required_reply_anchor
+        body = window.body_id(window.player_name)
+        self.assertTrue(window.player_reply_required())
+        self.use('false_moustache', 'Dave')
+        self.assertIs(window.required_reply_anchor, anchor)
+        self.assertEqual(window.body_id(window.player_name), body)
+        self.assertTrue(window.player_reply_required())
+        self.assertFalse(window.pass_button.isEnabled())
+
+    def test_round_robin_tracks_displaced_mind_after_soul_exchange(self):
+        self.use('round_robin_bell')
+        window = self.window
+        mind = window.mind_id('Dave')
+        window.handle_best_response(SpeechProposal(None, 'My open-floor turn.'), 'Dave')
+        self.use('soul', 'Dave')
+        self.assertEqual(window.player_name, 'Dave')
+        self.assertEqual(window.mind_id('Alex'), mind)
+        self.assertNotIn('Alex', {context.character for context in window.group_turn_snapshot().contexts})
+        before = set(window._round_robin_spoken)
+        window.handle_single_response('Alex', SpeechProposal(None, 'This body is unfamiliar.'), item_reaction=True)
+        self.assertEqual(window._round_robin_spoken, before)
+        remaining = tuple(context.character for context in window.group_turn_snapshot().contexts)
+        for speaker in remaining:
+            window.handle_best_response(SpeechProposal(None, 'My open-floor turn.'), speaker)
+        self.assertIn('Alex', {context.character for context in window.group_turn_snapshot().contexts})
+        window.handle_best_response(SpeechProposal(None, 'My next cycle.'), 'Alex')
+        self.assertNotIn('Alex', {context.character for context in window.group_turn_snapshot().contexts})
+
     def test_hot_potato_releases_old_reply_but_new_direct_question_can_restore_it(self):
         window = self.window
         window.append_speech('Detective', 'Alex, where were you?', 'Alex')
@@ -109,6 +153,43 @@ class ConversationPlaystyleTests(unittest.TestCase):
         self.assertTrue(any('asks Dave to answer' in event.text for event in window.public_events))
         window.append_speech('Dave', 'Alex, what do you say?', 'Alex', item_reaction=True)
         self.assertTrue(window.player_reply_required())
+
+    def test_round_robin_enforces_two_complete_cycles_and_ignores_direct_or_item_speech(self):
+        self.use('round_robin_bell')
+        window = self.window
+        eligible = tuple(context.character for context in window.group_turn_snapshot().contexts)
+        self.assertNotIn(window.player_name, eligible)
+        self.assertGreater(len(eligible), 1)
+        for cycle in range(2):
+            spoken = set()
+            for speaker in eligible:
+                current = {context.character for context in window.group_turn_snapshot().contexts}
+                self.assertEqual(current, set(eligible) - spoken)
+                before = set(window._round_robin_spoken)
+                window.handle_single_response(speaker, SpeechProposal(None, 'A direct answer.'), direct_reply=True)
+                window.handle_single_response(speaker, SpeechProposal(None, 'An item reaction.'), item_reaction=True)
+                self.assertEqual(window._round_robin_spoken, before)
+                self.assertEqual({context.character for context in window.group_turn_snapshot().contexts}, current)
+                window.handle_best_response(SpeechProposal(None, f'Open-floor reply {cycle}.'), speaker)
+                spoken.add(speaker)
+                expected = set(eligible) - spoken or set(eligible)
+                self.assertEqual({context.character for context in window.group_turn_snapshot().contexts}, expected)
+
+    def test_round_robin_recomputes_eligibility_when_guests_die_or_become_muffled(self):
+        self.use('round_robin_bell')
+        window = self.window
+        eligible = [context.character for context in window.group_turn_snapshot().contexts]
+        first, dead, muffled, *remaining = eligible
+        window.handle_best_response(SpeechProposal(None, 'My first turn.'), first)
+        window.characters[dead]['alive'] = False
+        self.use('muffle', muffled)
+        self.assertEqual({context.character for context in window.group_turn_snapshot().contexts}, set(remaining))
+        for speaker in remaining:
+            window.handle_best_response(SpeechProposal(None, 'My turn.'), speaker)
+        current = {context.character for context in window.group_turn_snapshot().contexts}
+        self.assertEqual(current, {first, *remaining})
+        window.handle_best_response(SpeechProposal(None, 'A new cycle.'), first)
+        self.assertEqual({context.character for context in window.group_turn_snapshot().contexts}, set(remaining))
 
     def test_round_robin_only_committed_open_floor_replies_count(self):
         self.use('round_robin_bell')
@@ -272,6 +353,36 @@ class NightPlaystyleTests(unittest.TestCase):
         targets = window.inventory_page.target_boxes[banana.instance_id]
         self.assertEqual(targets.findData(window.body_id('Debra')), -1)
         self.assertGreaterEqual(targets.findData(window.body_id('Dave')), 0)
+
+
+class LegacyItemProjectionTests(unittest.TestCase):
+    setUpClass = runtime_fixtures.RuntimeRegressionTests.__dict__['setUpClass']
+    setUp = runtime_fixtures.RuntimeRegressionTests.setUp
+    tearDown = runtime_fixtures.RuntimeRegressionTests.tearDown
+
+    def test_legacy_guardian_blast_uses_real_local_audience_without_inventing_time(self):
+        window = self.window
+        window.phase = 'conversation'
+        window.round_number = 1
+        window.ensure_identity_state()
+        guardian = window.inventory.grant('guardian_angel')
+        self.assertTrue(window.use_inventory_item(guardian.instance_id))
+        window.exchange_player_mind(window.body_id('Dave'))
+        window.phase = 'action'
+        window.selected_weapon = next(weapon for weapon in window.weapons if weapon['id'] == 'c4')
+        window.c4_target_room = 'Attic'
+        window.room_assignments = {room: [] for room in window.rooms}
+        window.room_assignments['Attic'] = ['Alex', 'Jerry']
+        window.room_assignments['Kitchen'] = ['Hank']
+        window.new_crime_scenes = []
+        window.room_buttons_widget.show()
+        with patch.object(window, 'prepare_room_entry', return_value=True), patch.object(window, 'finish_night'):
+            window.finish_room_choice('Kitchen')
+        self.assertTrue(window.characters['Alex']['alive'])
+        local = [record.text for record in window.characters['Alex']['experiences'] if 'Against all expectation' in record.text]
+        self.assertEqual(local, ['In the Attic, Against all expectation, Alex survives.'])
+        self.assertFalse(any('Against all expectation' in record.text for record in window.characters['Hank']['experiences']))
+        self.assertFalse(any('Against all expectation' in record.text for record in window.public_events))
 
 
 if __name__ == '__main__':

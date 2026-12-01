@@ -2188,8 +2188,10 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(len(self.window.item_rules.traps), 0)
         self.assertTrue(self.window.guardian_intervened_this_run)
         self.window.resolve_room_entry_items("player-entry", "Attic", {self.window.body_id("Alex")})
-        self.assertEqual(sum("Against all expectation" in event.text
-                             for event in self.window.public_events), 1)
+        self.assertEqual(sum("Against all expectation" in record.text
+                             for record in self.window.history_records), 1)
+        self.assertFalse(any("Against all expectation" in event.text
+                             for event in self.window.public_events))
         self.assertEqual(self.window.run_player_kills, 0)
 
     def test_empty_room_player_trap_death_ends_game(self):

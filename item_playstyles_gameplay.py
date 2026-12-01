@@ -29,6 +29,23 @@ class ItemPlaystylesGameplay:
         return tuple((body, room) for room in self.night_rooms
                      for body, _, _ in self.night_people(room))
 
+    def item_event_minute(self, event):
+        if event.minute is not None:
+            return event.minute
+        activity = getattr(self, 'night_activity', None)
+        if activity is not None and activity.night == self.round_number:
+            minute = getattr(self, '_night_world_minute', None)
+            if minute is not None:
+                return minute
+        clock = getattr(self, 'tactical_night', None)
+        if clock is not None and clock.night == self.round_number:
+            return clock.minute
+        arrivals = getattr(self, 'night_arrivals', None)
+        if arrivals is not None and arrivals.night == self.round_number:
+            hours, minutes = arrivals.clock.split(':')
+            return int(hours) * 60 + int(minutes)
+        return None
+
     def project_item_public_event(self, event):
         """Night public text means visible locally, never globally broadcast."""
         if event.phase != 'action' and self.phase != 'action':
@@ -36,13 +53,30 @@ class ItemPlaystylesGameplay:
             return
         room = event.actor_room or (self.night_location(event.target_body_id) if event.target_body_id else None)
         if room is None:
+            # A direct participant still experiences the event; an unknown location
+            # provides no basis for inventing a wider audience or a timestamp.
+            target = event.target_body_id
+            mind = self.identity_state.mind_for_body(target) if target is not None else None
+            if mind == self.player_owner_id:
+                self.record_history(event.public_text, display=True)
+            elif mind in self.mind_data:
+                self.remember_private(self.mind_data[mind], self.label_for_mind(mind),
+                                      'experience', event.public_text, source='eyewitness')
             return
-        minute = event.minute if event.minute is not None else self._night_world_minute
-        time = self.format_night_time(minute)
+        minute = self.item_event_minute(event)
+        prefix = f'At {self.format_night_time(minute)}, in the {room}, ' if minute is not None else f'In the {room}, '
+        text = prefix + event.public_text
+        activity = getattr(self, 'night_activity', None)
+        reactive = activity is not None and activity.night == self.round_number and minute is not None
         for body, mind, _ in tuple(self.night_people(room)):
-            self.notice_night_event(body, event.event_id + ':visible', minute,
-                f'At {time}, in the {room}, {event.public_text}', mind=mind,
-                source='eyewitness')
+            if reactive:
+                self.notice_night_event(body, event.event_id + ':visible', minute,
+                                        text, mind=mind, source='eyewitness')
+            elif mind == self.player_owner_id:
+                self.record_history(text, display=True)
+            elif mind in self.mind_data:
+                self.remember_private(self.mind_data[mind], self.label_for_mind(mind),
+                                      'experience', text, source='eyewitness')
 
     def apply_playstyles_event(self, event, personal_data, personal_handle):
         kind = event.event_type
@@ -74,8 +108,6 @@ class ItemPlaystylesGameplay:
                 f'{self.perceived_name(event.actor_body_id)} now looks exactly like {event.target_name}.'))
             self.identity_state = self.identity_state.clone_appearance(event.actor_body_id, event.target_body_id)
             self.invalidate_prepared_turn('appearance_changed', changed=True)
-            self.required_reply_anchor = None
-            self.pending_direct_reply = None
             self.refresh_recipient_choices()
             self.refresh_conversation_stage()
         elif kind == 'round_robin_armed':
@@ -133,7 +165,7 @@ class ItemPlaystylesGameplay:
         if getattr(self, '_round_robin_day', None) != self.round_number:
             return handles
         spoken = getattr(self, '_round_robin_spoken', set())
-        remaining = tuple(handle for handle in handles if self.body_id(handle) not in spoken)
+        remaining = tuple(handle for handle in handles if self.mind_id(handle) not in spoken)
         if not remaining:
             # Reset only at a real commit, so preparing a turn cannot change policy.
             return handles
@@ -142,14 +174,14 @@ class ItemPlaystylesGameplay:
     def commit_open_floor_speaker(self, speaker):
         if getattr(self, '_round_robin_day', None) != self.round_number:
             return
-        eligible = tuple(name for name, data in self.characters.items() if data['alive']
+        eligible = tuple(name for name, data in self.characters.items() if data['alive'] and name != self.player_name
                          and not self.item_rules.is_muffled(self.body_id(name)))
         if not self.round_robin_candidates(eligible):
             return
         spoken = self._round_robin_spoken
-        if not any(self.body_id(name) not in spoken for name in eligible):
+        if not any(self.mind_id(name) not in spoken for name in eligible):
             spoken.clear()
-        spoken.add(self.body_id(speaker))
+        spoken.add(self.mind_id(speaker))
 
     def close_tea_interval(self, minute, *, leaving_body=None):
         interval = getattr(self, '_tea_interval', None)
