@@ -99,26 +99,34 @@ class KnifeCleanupTests(unittest.TestCase):
 
     def test_tactical_controls_and_wrapped_hint_fit_supported_sizes(self):
         self.start()
-        self.first_kill()
-        for width, height in ((1280, 800), (1920, 1080), (2560, 1440)):
-            self.window.showNormal()
-            self.window.resize(width, height)
-            QTest.qWait(10)
-            viewport = self.window.house_sidebar.viewport()
-            panel = self.window.night_actions_panel
-            point = panel.mapTo(viewport, panel.rect().topLeft())
-            self.assertGreaterEqual(point.x(), 0)
-            self.assertGreaterEqual(point.y(), 0)
-            self.assertLessEqual(point.x() + panel.width(), viewport.width() + 1)
-            self.assertLessEqual(point.y() + panel.height(), viewport.height())
-            hint = self.window.arrival_status
-            self.assertGreaterEqual(hint.height(), hint.heightForWidth(hint.width()))
-            for kind in ("attack", "cleanup", "end"):
-                control = self.window.night_action_buttons[kind]
-                self.assertTrue(control.isVisible())
-                self.assertGreaterEqual(control.height(), 38)
+        self.enter("Attic")
+        for after_attack in (False, True):
+            if after_attack:
+                self.action("attack", "Dave")
+            for width, height in ((1280, 800), (1920, 1080), (2560, 1440)):
+                self.window.showNormal()
+                self.window.resize(width, height)
+                QTest.qWait(10)
+                viewport = self.window.house_sidebar.viewport()
+                panel = self.window.night_actions_panel
+                point = panel.mapTo(viewport, panel.rect().topLeft())
+                self.assertGreaterEqual(point.x(), 0)
+                self.assertGreaterEqual(point.y(), 0)
+                self.assertLessEqual(point.x() + panel.width(), viewport.width() + 1)
+                self.assertLessEqual(point.y() + panel.height(), viewport.height())
+                hint = self.window.arrival_status
+                self.assertGreaterEqual(hint.height(), hint.heightForWidth(hint.width()))
+                if after_attack:
+                    self.assertTrue(self.window.night_action_buttons["attack"].isHidden())
+                    self.assertEqual(self.window.night_target.count(), 0)
+                else:
+                    self.assertTrue(self.window.night_action_buttons["attack"].isEnabled())
+                for kind in ("cleanup" if after_attack else "attack", "end"):
+                    control = self.window.night_action_buttons[kind]
+                    self.assertTrue(control.isVisible())
+                    self.assertGreaterEqual(control.height(), 38)
 
-    def test_cleanup_removes_morning_blood_but_not_kill_witness_or_cleanup_observation(self):
+    def test_cleanup_removes_morning_blood_preserves_kill_witness_and_is_unseen_after_flight(self):
         self.start()
         self.first_kill()
         cleanup_at = self.window.tactical_night.time
@@ -129,7 +137,11 @@ class KnifeCleanupTests(unittest.TestCase):
         self.finish()
         self.assertFalse(self.window.weapon_aftermath.nights[self.window.round_number].bloodlust)
         self.assertTrue(any("Alex kill Dave" in text for text in self.texts("Jerry")))
-        self.assertIn(f"At {cleanup_at}, you saw Alex clean blood from themselves in the Attic.", self.texts("Jerry"))
+        self.assertNotIn("Jerry", self.window.room_assignments["Attic"])
+        self.assertNotIn(f"At {cleanup_at}, you saw Alex clean blood from themselves in the Attic.", self.texts("Jerry"))
+        self.assertTrue(any("you left the Attic" in text for text in self.texts("Jerry")))
+        self.assertTrue(any("you cleaned the blood from yourself" in record.text
+                            for record in self.window.history_records))
         self.assertFalse(any("covered in blood" in event.text for event in self.window.public_events))
 
     def test_second_attack_enters_another_room_and_kills_only_one_occupant(self):
@@ -268,12 +280,16 @@ class KnifeCleanupTests(unittest.TestCase):
         self.action("attack", "Hank")
         self.enter("Attic")
         self.assertIsNone(self.window.draft_page)
+        self.assertEqual(self.window.night_target.count(), 0)
+        witness_room = next(room for room, names in self.window.room_assignments.items() if "Jerry" in names)
+        self.assertNotEqual(witness_room, "Attic")
+        self.enter(witness_room)
         self.action("bonus_attack", "Jerry")
         self.assertEqual([attack["weapon_id"] for attack in self.window.night_attacks], ["knife", "knife", "bare"])
         self.assertEqual(self.window.tactical_night.attacks, 2)
         self.assertEqual(self.window.item_rules.bonus_actions, 0)
         self.finish(ditch=True)
-        self.assertEqual(self.window.weapon_aftermath.drop.room, "Attic")
+        self.assertEqual(self.window.weapon_aftermath.drop.room, witness_room)
         self.assertTrue(self.window.weapon_aftermath.nights[self.window.round_number].bloodlust)
 
     def test_new_night_resets_actions_and_blood_without_rewriting_prior_aftermath(self):

@@ -206,8 +206,13 @@ class OverlayHost(QDialog):
         if callable(getattr(widget, "textCursor", None)) and callable(getattr(widget, "setTextCursor", None)):
             self._selection_snapshot = (weakref.ref(widget), "cursor", widget.document().revision(),
                                         QTextCursor(widget.textCursor()))
-        elif (callable(getattr(widget, "selectionStart", None))
-              and callable(getattr(widget, "setSelection", None))):
+        elif isinstance(widget, QLabel):
+            # QLabel uses UTF-16 selection offsets but has no editable cursor.
+            length = len(widget.selectedText().encode("utf-16-le", errors="surrogatepass")) // 2
+            self._selection_snapshot = (weakref.ref(widget), "label", widget.text(),
+                                        (widget.selectionStart(), length))
+        elif all(callable(getattr(widget, method, None)) for method in
+                 ("selectionStart", "selectionLength", "cursorPosition", "setCursorPosition", "setSelection", "text")):
             start, length, position = widget.selectionStart(), widget.selectionLength(), widget.cursorPosition()
             anchor = start + length if start >= 0 and position == start else start
             self._selection_snapshot = (weakref.ref(widget), "line", widget.text(),
@@ -224,6 +229,10 @@ class OverlayHost(QDialog):
         try:
             if kind == "cursor" and widget.document().revision() == revision:
                 widget.setTextCursor(selection)
+            elif kind == "label" and widget.text() == revision:
+                start, length = selection
+                if start >= 0:
+                    widget.setSelection(start, length)
             elif kind == "line" and widget.text() == revision:
                 anchor, position = selection
                 if anchor < 0:

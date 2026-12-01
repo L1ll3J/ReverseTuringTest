@@ -189,27 +189,40 @@ class NightArrivalIntegrationTests(unittest.TestCase):
             'Dave':'Attic', 'Hank':'Kitchen', 'Jerry':'Attic', 'Debra':'Library', 'Owen':'Cellar'})
         self.assertFalse(self.window.characters['Dave']['alive'])
         self.assertNotIn('Dave', '\n'.join(self.history()))
-        with patch.object(game, 'flight_destination', return_value=('Kitchen', ())):
-            self.enter('Kitchen')
+        self.enter('Kitchen')
         self.assertEqual(self.window.room_assignments['Attic'], ['Dave'])
         self.assertEqual(self.window.room_assignments['Kitchen'], ['Hank','Jerry'])
         self.assertEqual(len(self.window.item_deaths), 1)
         discoverer = self.window.characters['Jerry']['experiences']
         recipient = self.window.characters['Hank']['experiences']
         self.assertTrue(any('you recognised Dave; their body had been torn apart.' in record.text for record in discoverer))
-        self.assertTrue(any('hurried to the Kitchen.' in record.text for record in discoverer))
+        departure = 'At 19:47, you left the Attic and headed towards Kitchen.'
+        arrival = 'At 19:49, you entered the Kitchen.'
+        self.assertEqual([record.text for record in discoverer].count(departure), 1)
+        self.assertEqual([record.text for record in discoverer].count(arrival), 1)
         self.assertTrue(any('Hank was already in the Kitchen' in record.text for record in discoverer))
         self.assertTrue(any('Alex was already in the Kitchen' in record.text for record in discoverer))
         self.assertFalse(any('Dave was already' in record.text for record in discoverer))
-        self.assertTrue(any(record.source == 'hearsay' and 'Jerry told you' in record.text for record in recipient))
+        report = ('At 19:47, I found Dave\'s body torn apart in the Attic, '
+                  'with blood and scattered remains across the floor.')
+        heard, = (record for record in recipient if record.source == 'hearsay' and 'Jerry told you' in record.text)
+        self.assertEqual(heard.text, f'At 19:49, Jerry told you: "{report}"')
+        self.assertTrue(any(record.source == 'self' and record.text ==
+                            f'At 19:49, you told Hank your account: "{report}"' for record in discoverer))
         self.assertFalse(any('told you' in text for name in ('Debra','Owen') for text in self.texts(name)))
         self.window.loiter_button.click()
         photo, = self.window.npc_items._photos_by_night[state.night]
         self.assertEqual(set(photo.occupants), {'Alex','Hank','Jerry'})
         self.assertEqual(photo.room, 'Kitchen')
+        self.assertEqual(photo.captured_at, '19:54')
+        self.assertEqual(photo.corpses, ())
         self.assertNotIn('Dave', photo.occupants)
         self.assertFalse(self.window.house_view.observations['attic'].known_names)
-        self.assertNotIn('Dave', self.window.night_weapon_targets())
+        self.assertIn('Dave', self.window.night_weapon_targets())
+        self.assertEqual(self.window.night_target.findData(self.window.body_id('Dave')), -1)
+        self.assertEqual({self.window.night_target.itemData(index)
+                          for index in range(self.window.night_target.count())},
+                         {self.window.body_id('Hank'), self.window.body_id('Jerry')})
         before = (tuple(discoverer), tuple(recipient))
         self.window.apply_arrival(state.events[2])
         self.assertEqual((tuple(discoverer), tuple(recipient)), before)
@@ -359,7 +372,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.night_action_buttons['attack'].isHidden())
         self.assertNotIn('Dave', '\n'.join(self.history()))
 
-    def test_dark_magic_requires_two_actual_copresent_people_and_keeps_controller_in_place(self):
+    def test_dark_magic_requires_two_actual_copresent_people_and_actor_then_flees(self):
         self.open_night(normal=False)
         self.equip('blackmagic')
         self.enter('Kitchen')
@@ -367,9 +380,12 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         attack, = self.window.night_attacks
         self.assertEqual((attack['attacker_label'], attack['target_label']), ('Dave','Hank'))
         self.assertFalse(self.window.characters['Hank']['alive'])
-        self.assertIn('Dave', self.window.room_assignments['Kitchen'])
-        self.assertNotIn('Dave', self.window.room_assignments['Attic'])
+        self.assertNotIn('Dave', self.window.room_assignments['Kitchen'])
+        self.assertIn('Dave', self.window.room_assignments['Attic'])
+        self.assertEqual(self.window.tactical_night.location, 'Kitchen')
         self.assertTrue(any('compelled by Alex' in text for text in self.texts('Dave')))
+        self.assertIn('At 19:50, you left the Kitchen and headed towards Attic.', self.texts('Dave'))
+        self.assertIn('At 19:52, you entered the Attic.', self.texts('Dave'))
         self.assertEqual(self.window.tactical_night.remaining, 3)
 
     def test_entering_a_room_with_hidden_trap_corpse_does_not_offer_a_dead_attack_target(self):

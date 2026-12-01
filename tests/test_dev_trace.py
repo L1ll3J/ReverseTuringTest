@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import QApplication
 from dev_trace import TraceRun, development_mode, source_fingerprint
 from night_arrivals import NightArrivals
 import main as game
+from tests.offline_night import offline_night_decisions
 
 
 def events(trace):
@@ -163,6 +164,7 @@ class GameTraceTests(unittest.TestCase):
         self.preparation_patch = patch.object(game.GameWindow, "maybe_prepare_next_turn")
         self.preparation_patch.start()
         self.addCleanup(self.preparation_patch.stop)
+        self.enterContext(offline_night_decisions())
         self.window = game.GameWindow()
         self.window.trace = TraceRun(enabled=True, root=self.directory.name)
         self.window.ai_runtime.trace = self.window.trace

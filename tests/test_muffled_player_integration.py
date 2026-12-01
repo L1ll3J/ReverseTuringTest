@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PyQt5.QtCore import QCoreApplication, QEvent
 from PyQt5.QtWidgets import QApplication
 import main as game
+from tests.offline_night import offline_night_decisions
 from muffled import TONES, muffled_sound
 
 
@@ -34,6 +35,7 @@ class MuffledPlayerTests(unittest.TestCase):
         self.stack.enter_context(patch.object(socket.socket, "connect", side_effect=AssertionError("Offline test")))
         self.stack.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
         self.stack.enter_context(patch.object(game.GameWindow, "run_conversation_loop"))
+        self.enterContext(offline_night_decisions())
         self.window = game.GameWindow()
         self.window.player_name_input.setText("Alex")
         self.window.start_game()

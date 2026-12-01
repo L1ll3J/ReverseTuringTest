@@ -151,6 +151,38 @@ ITEM_CATALOGUE = MappingProxyType({
         "revolver", "Revolver", "Shoot one living body immediately in public.", "living_body", False,
         flavour="A rather loud way to end a discussion.", rarity="purple",
     ),
+    "blood_capsule": ItemDefinition(
+        "blood_capsule", "Blood Capsule", "Make a living body visibly bloodstained for this discussion.",
+        "living_body", True, flavour="A little theatre. A lot to explain.", rarity="purple",
+    ),
+    "spite_powder": ItemDefinition(
+        "spite_powder", "Spite Powder", "Make one suspect intensely resent another person for this discussion.",
+        "living_npc_pair", True, flavour="A pinch is quite enough.", rarity="purple",
+    ),
+    "red_glove": ItemDefinition(
+        "red_glove", "Red Glove", "Make one suspect punch another person in public. The punch is nonlethal.",
+        "living_npc_pair", False, flavour="An argument with a remarkably short opening statement.", rarity="blue",
+    ),
+    "cupids_dare": ItemDefinition(
+        "cupids_dare", "Cupid's Dare", "Make one suspect kiss another person in public. Affection is not guaranteed.",
+        "living_npc_pair", False, flavour="A memorable first impression. Or a disastrous second.", rarity="blue",
+    ),
+    "letter_of_introduction": ItemDefinition(
+        "letter_of_introduction", "Letter of Introduction", "Introduce two suspects, leaving mild lasting warmth between them.",
+        "living_npc_pair", False, flavour="Mutual acquaintances. Mutual complications.",
+    ),
+    "cold_feet": ItemDefinition(
+        "cold_feet", "Cold Feet", "One suspect cannot cast a ballot at the next actual vote.",
+        "living_npc", False, flavour="Democracy can be terribly intimidating.", rarity="blue",
+    ),
+    "majority_charter": ItemDefinition(
+        "majority_charter", "Majority Charter", "The next actual vote requires more than half of eligible voting weight to execute.",
+        "self", True, flavour="A larger hurdle for a final decision.", rarity="purple",
+    ),
+    "coalition_contract": ItemDefinition(
+        "coalition_contract", "Coalition Contract", "Your next ballot and extra copies follow one suspect's final ballot. A vote for you becomes abstention.",
+        "living_npc", False, flavour="Your principles are in excellent company.", rarity="blue",
+    ),
     "soul": ItemDefinition(
         "soul", "Soul Transfusion", "Permanently exchange bodies with a living suspect. Memories and inventory follow the mind.",
         "living_npc", True, flavour="A change of heart. And everything else.", rarity="gold",

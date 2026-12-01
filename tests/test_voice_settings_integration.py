@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import QApplication, QDialog, QPushButton
 
 import ai_runtime
 import main as game
+from tests.offline_night import offline_night_decisions
 from input_bindings import BindingSettingsPage, InputBinding
 from model_config_ui import ModelConfigPanel
 from tests.test_dictation_integration import FakeRecorder
@@ -53,6 +54,7 @@ class VoiceSettingsIntegrationTests(unittest.TestCase):
         self.stack.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
         self.transcribe = self.stack.enter_context(patch.object(game.AIRuntime, "transcribe", return_value="Dictated words."))
         self.windows = []
+        self.enterContext(offline_night_decisions())
         self.window = self.make_window()
         self.app._main_window = self.window
 

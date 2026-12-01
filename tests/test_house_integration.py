@@ -133,17 +133,23 @@ class HouseIntegrationTests(unittest.TestCase):
     def test_native_masked_click_and_keyboard_use_existing_room_dispatch(self):
         self.start_night()
         view = self.window.house_view
-        with patch.object(self.window, 'offer_room_item') as offer:
+        # This test exercises native room dispatch, so complete the accepted
+        # reward continuation instead of leaving its action unfinished.
+        def skip_offer(room, continuation):
+            continuation()
+        with patch.object(self.window, 'offer_room_item', side_effect=skip_offer) as offer:
             for room_id, point in (('attic', (530,250)), ('library',(990,760)), ('cellar',(1012,1030))):
                 target = view.image_transform.map(QPointF(*point)).toPoint()
                 button = view.childAt(target)
                 self.assertIs(button, view.buttons[room_id])
                 QTest.mouseClick(button, Qt.LeftButton, pos=button.mapFrom(view, target))
                 self.assertEqual(offer.call_args.args[0], view.buttons[room_id].text())
+                self.assertEqual(self.window.tactical_night.location, view.buttons[room_id].text())
             button = view.buttons['kitchen']
             button.setFocus()
             QTest.keyClick(button, Qt.Key_Return)
             self.assertEqual(offer.call_args.args[0], 'Kitchen')
+            self.assertEqual(self.window.tactical_night.location, 'Kitchen')
             offer.reset_mock()
             self.window.old_crime_scenes = ['Library']
             self.window.night_rooms = tuple(room for room in self.window.night_rooms if room != 'Library')

@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -131,6 +131,37 @@ class OverlayHostTests(unittest.TestCase):
         self.assertFalse(self.host.help_visible)
         self.assertIs(self.app.focusWidget(), entry)
         self.assertEqual((entry.selectedText(), entry.selectionStart()), (selected, start))
+
+    def test_selectable_label_survives_focus_changes_and_preserves_unicode_selection(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        label = QLabel("Memory: \U0001f9c0 in the attic")
+        label.setTextFormat(Qt.PlainText)
+        label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        layout.addWidget(label)
+        self.host.open_page(page, title="Memory", help_text="Copy the revealed memory.")
+        self.events()
+        for start, length in ((8, 2), (8, 1), (0, 0)):
+            with self.subTest(start=start, length=length):
+                label.setFocus()
+                label.setSelection(start, length)
+                self.assertIs(self.app.focusWidget(), label)
+                before = (label.selectionStart(), label.selectedText())
+                with patch.object(sys, "excepthook") as errors:
+                    self.host.close_button.setFocus()
+                    self.events()
+                    label.setFocus()
+                    label.setSelection(start, length)
+                    QTest.mouseClick(self.host.help_button, Qt.LeftButton)
+                    self.events()
+                    QTest.mouseClick(self.host.help_button, Qt.LeftButton)
+                    self.events()
+                    errors.assert_not_called()
+                self.assertIs(self.app.focusWidget(), label)
+                self.assertEqual((label.selectionStart(), label.selectedText()), before)
+        self.host.close_page()
+        self.events()
+        self.assertIsNone(self.host.current_page)
 
     def test_escape_closes_once_and_restores_owner_focus(self):
         page, entry = self.page()

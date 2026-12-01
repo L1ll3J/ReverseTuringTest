@@ -296,6 +296,7 @@ class InventoryPage(QWidget):
             QWidget#inventoryPage QPushButton:disabled { color: #777; border-color: #555; }
         ''')
         self.target_boxes = {}
+        self.secondary_target_boxes = {}
         self.message_boxes = {}
         self.room_boxes = {}
         self.use_buttons = {}
@@ -356,7 +357,7 @@ class InventoryPage(QWidget):
                 target.setAccessibleName(f"Recipient for {definition.name}")
                 target.setFocusPolicy(Qt.StrongFocus)
                 self._font(target, self._body_font)
-                for body_id, name in options.get("living_npc" if definition.target_kind == "living_npc_room" else definition.target_kind, ()):
+                for body_id, name in options.get("living_npc" if definition.target_kind in {"living_npc_room", "living_npc_pair"} else definition.target_kind, ()):
                     target.addItem(name, body_id)
                 self.target_boxes[entry.instance_id] = target
                 controls.addWidget(target, 1)
@@ -372,6 +373,26 @@ class InventoryPage(QWidget):
                     room_target.addItem(name, room_id)
                 self.room_boxes[entry.instance_id] = room_target
                 controls.addWidget(room_target, 1)
+            secondary_target = None
+            if definition.target_kind == "living_npc_pair":
+                secondary_target = GameComboBox()
+                secondary_target.setObjectName(f"inventorySecondaryTarget_{entry.instance_id}")
+                secondary_target.setAccessibleName(f"Second person for {definition.name}")
+                self._font(secondary_target, self._body_font)
+                pair_options = options.get("living_npc" if entry.item_id == "letter_of_introduction" else "living_body", target_snapshot)
+                self.secondary_target_boxes[entry.instance_id] = secondary_target
+                controls.addWidget(secondary_target, 1)
+                def refresh_pair(_index=0, first=target, second=secondary_target, candidates=tuple(pair_options)):
+                    selected = second.currentData()
+                    second.clear()
+                    for body_id, name in candidates:
+                        if body_id != first.currentData():
+                            second.addItem(name, body_id)
+                    index = second.findData(selected)
+                    if index >= 0:
+                        second.setCurrentIndex(index)
+                refresh_pair()
+                target.currentIndexChanged.connect(refresh_pair)
             button = QPushButton("Use")
             button.setObjectName(f"inventoryUse_{entry.instance_id}")
             button.setAccessibleName(f"Use {definition.name}")
@@ -379,7 +400,8 @@ class InventoryPage(QWidget):
             button.setAutoDefault(False)
             self._font(button, self._title_font)
             button.setEnabled(can_use and (target is None or target.count() > 0)
-                              and (room_target is None or room_target.count() > 0))
+                              and (room_target is None or room_target.count() > 0)
+                              and (secondary_target is None or secondary_target.count() > 0))
             self.use_buttons[entry.instance_id] = button
             controls.addWidget(button)
             row.addLayout(controls)
@@ -400,7 +422,7 @@ class InventoryPage(QWidget):
                 button.setToolTip(reason)
                 row.addWidget(self._label(reason, self._body_font))
             def activate(_checked=False, instance=entry.instance_id, box=target,
-                         editor=message, kind=definition.target_kind, room_box=room_target):
+                         editor=message, kind=definition.target_kind, room_box=room_target, second=secondary_target):
                 kwargs = {}
                 if editor is not None:
                     text = editor.toPlainText()
@@ -409,6 +431,8 @@ class InventoryPage(QWidget):
                         return
                     kwargs["message"] = text
                 target_id = box.currentData() if box is not None else None
+                if second is not None:
+                    kwargs["secondary_body_id"] = second.currentData()
                 if room_box is not None:
                     kwargs["room_id"] = room_box.currentData()
                 if kind == "room":
@@ -545,7 +569,7 @@ class InlineItemDraftPage(QWidget):
             color = RARITY_COLORS.get(getattr(definition, "rarity", "green"), RARITY_COLORS["green"])
             selector = f"QPushButton#{take.objectName()}"
             take.setCursor(Qt.PointingHandCursor)
-            take.setStyleSheet(selector + " { " + take.styleSheet() + f" padding: 0; min-height: 480px; background: #0b0b0b; border: 2px solid #292929; border-top-color: {color}; }}"
+            take.setStyleSheet(selector + " { " + take.styleSheet() + f" padding: 0; min-height: 0; background: #0b0b0b; border: 2px solid #292929; border-top-color: {color}; }}"
                                + selector + f":hover, " + selector + f":focus {{ border-color: #dedede; border-top-color: {color}; background: #161616; }}"
                                + selector + ":pressed { background: #282828; border-color: white; }")
             contents = QVBoxLayout(take)
@@ -632,7 +656,10 @@ class InlineItemDraftPage(QWidget):
             overhead = self.leave_button.sizeHint().height() + 110
             if self.help_label.isVisible():
                 overhead += self.help_label.height() + 12
-            target = max(480, min(1100, self.scroll.viewport().height() - overhead))
+            minimum = max((max(card.layout().minimumSize().height(),
+                               card.layout().heightForWidth(card.width()))
+                           for card in self.take_buttons.values()), default=0)
+            target = max(minimum, min(1100, self.scroll.viewport().height() - overhead))
             for card in self.take_buttons.values():
                 if card.minimumHeight() != target:
                     card.setMinimumHeight(target)

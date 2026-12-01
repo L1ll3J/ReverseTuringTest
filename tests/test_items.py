@@ -11,7 +11,7 @@ class InventoryTests(unittest.TestCase):
     def test_default_pool_cannot_be_disabled_and_unlocks_require_permission(self):
         defaults = ("banana", "muffle", "spare_paper", "throw_voice", "dark_whisper", "love_potion", "forged_note",
                     "divine_revelation", "mail_in_ballot", "watch_this_drive", "room_reservation", "lucky_match", "deep_pockets",
-                    "pocket_gavel", "listening_glass", "stay_of_execution", "lucky_coin", "soul")
+                    "pocket_gavel", "listening_glass", "stay_of_execution", "lucky_coin", "blood_capsule", "spite_powder", "majority_charter", "soul")
         with_guardian = (*defaults[:3], "guardian_angel", *defaults[3:])
         self.assertEqual(eligible_item_pool(), defaults)
         self.assertEqual(eligible_item_pool((), ("guardian_angel",)), defaults)
@@ -371,10 +371,12 @@ class RarityDraftTests(unittest.TestCase):
     def test_catalogue_uses_the_approved_tier_assignments(self):
         expected = {
             "green": {"banana", "muffle", "spare_paper", "forged_note", "room_reservation",
-                      "lucky_match", "deep_pockets", "pocket_gavel"},
+                      "lucky_match", "deep_pockets", "pocket_gavel", "letter_of_introduction"},
             "blue": {"throw_voice", "dark_whisper", "love_potion", "divine_revelation", "mail_in_ballot",
-                     "watch_this_drive", "listening_glass", "stay_of_execution", "lucky_coin"},
-            "purple": {"booby_trap", "spin_the_dagger", "presidential_decree", "occult_ritual", "revolver"},
+                     "watch_this_drive", "listening_glass", "stay_of_execution", "lucky_coin",
+                     "red_glove", "cupids_dare", "cold_feet", "coalition_contract"},
+            "purple": {"booby_trap", "spin_the_dagger", "presidential_decree", "occult_ritual", "revolver",
+                       "blood_capsule", "spite_powder", "majority_charter"},
             "gold": {"guardian_angel", "mass_discombobulator", "soul"},
         }
         actual = {tier: {item_id for item_id, item in ITEM_CATALOGUE.items() if item.rarity == tier}

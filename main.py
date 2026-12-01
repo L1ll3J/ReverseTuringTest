@@ -14,6 +14,7 @@ from conversation_flow import DirectReplyPolicy, GroupTurnSnapshot, TurnPreparat
 from conversation_widgets import DialogueView, ConversationStage, StageParticipant, character_art_path
 from message_view import DisplayRecord, MessageLog
 from house_view import HouseView, RoomObservation, ROOM_LABELS, ARTWORK_SIZE
+from night_behavior import NightBehavior
 from night_gameplay import NightGameplay
 from night_arrivals import NightArrivals, assign_guest_rooms, flight_destination, room_capacity
 from weapon_aftermath import (WeaponAftermath, NightFacts, OBJECT_NAMES, OBJECT_DESCRIPTIONS,
@@ -28,6 +29,9 @@ from soul_rules import SoulResolver
 from voodoo_rules import VoodooResolver
 from presentation_aliases import PresentationAliases
 from love_potion import LoveDose, LovePotionHistory
+from private_experiences import PrivateExperienceStore
+from catalogue_gameplay import CatalogueGameplay
+from catalogue_progress import CatalogueProgress
 from muffled import TONES, TONE_LABELS, muffled_sound
 from progression import ProfileStore, ProfileSnapshot, ProgressEvent, ProfileError
 from content import CONTENT_CATALOGUE, UNLOCK_GOALS, available_content
@@ -124,7 +128,7 @@ class AIWorker(QThread):
             self.result_ready.emit(result)
 
 
-class GameWindow(NightGameplay, QMainWindow):
+class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
     development_trace_notice = pyqtSignal(str, str)
     history_record_added = pyqtSignal(object)
     night_arrival_resolved = pyqtSignal(object)
@@ -204,6 +208,8 @@ class GameWindow(NightGameplay, QMainWindow):
         self.room_assignments = {}
         self.night_arrivals = None
         self.tactical_night = None
+        self.night_activity = None
+        self._night_work_busy = False
         self._night_known_alive_bodies = None
         self._arrival_entry_events = set()
         self._arrival_memory_receipts = set()
@@ -278,6 +284,7 @@ class GameWindow(NightGameplay, QMainWindow):
         self.progress_sequence = 0
         self.items_used = 0
         self.used_item_types = set()
+        self.catalogue_progress = CatalogueProgress()
         self.applied_item_events = set()
         self.applied_death_attempts = set()
         self.item_deaths = {}
@@ -771,7 +778,7 @@ class GameWindow(NightGameplay, QMainWindow):
                               available_rooms=tuple(room for room in self.night_rooms if room not in self.old_crime_scenes), required_player_reply=self.player_reply_required(),
                               memory_views=self.night_memory_views)
 
-    def use_inventory_item(self, instance_id, target_body_id=None, *, message=None, room_id=None, activation_id=None):
+    def use_inventory_item(self, instance_id, target_body_id=None, *, secondary_body_id=None, message=None, room_id=None, activation_id=None):
         if not self.can_use_items():
             return False
         activation_id = activation_id or uuid4().hex
@@ -790,6 +797,7 @@ class GameWindow(NightGameplay, QMainWindow):
                         or self.identity_state.mind_name(target_mind) is None):
                     raise ItemRuleError("This exchange requires both people's original identities")
             events = self.item_rules.use_item(instance_id, context, target_body_id,
+                                             secondary_body_id=secondary_body_id,
                                              message=message, room_id=room_id, drafts=self.item_drafts,
                                              activation_id=activation_id)
         except (ItemRuleError, InventoryError) as error:
@@ -887,6 +895,7 @@ class GameWindow(NightGameplay, QMainWindow):
                         self.item_deaths[decision.attempt_id] = ItemDeathRecord(
                             decision.attempt_id, decision.target_body_id, decision.day, decision.cause, None,
                             self.perceived_name(decision.target_body_id))
+            self.apply_catalogue_event(event, personal_data, personal_handle)
             self.applied_item_events.add(event.event_id)
             self.trace.record("item_effect", {"event": event})
             recipient = self.label_for_body(event.target_body_id)
@@ -932,6 +941,8 @@ class GameWindow(NightGameplay, QMainWindow):
                 target = f" on {event.target_name or self.display_actor(recipient)}" if recipient is not None and recipient != self.player_name else ""
                 self.record_history(f"You used {item_name}{target}.")
 
+        for reward in self.catalogue_progress.record_items(events):
+            self.queue_progress(reward)
         self.update_muffled_player_controls()
         return death_applied
 
@@ -981,6 +992,13 @@ class GameWindow(NightGameplay, QMainWindow):
         result = self.item_rules.resolve_entry(entry_id, room_id, entrants, self.round_number, owners=owners)
         if not result.decisions and not result.events:
             return False
+        if (getattr(self, 'night_activity', None) is not None
+                and self.night_activity.night == self.round_number):
+            for event in result.events:
+                if event.event_type == 'room_trap_triggered' and result.is_new:
+                    from night_perceptions import SoundKind
+                    self.emit_night_sound(event.event_id + ':sound', room_id,
+                                          self._night_world_minute, SoundKind.EXPLOSION)
         self.apply_delayed_item_resolution(result, room_id=room_id, disclose=disclose)
         return self.finish_item_death_outcomes(result.decisions)
 
@@ -1326,6 +1344,8 @@ class GameWindow(NightGameplay, QMainWindow):
                 continue
             data["recall_experience_start"] = len(data["experiences"])
             data["recall_disposition_start"] = len(data["dispositions"])
+            if "spite_history" in data:
+                data["spite_history"] = data["spite_history"].forget_recollections(self.round_number)
             history = data.get("love_history")
             if history is not None:
                 data["love_history"] = replace(
@@ -1340,11 +1360,13 @@ class GameWindow(NightGameplay, QMainWindow):
         self.ensure_identity_state()
         data = self.characters[character]
         private = data.get("love_history", LovePotionHistory()).experiences.project()
+        spite = data.get("spite_history", PrivateExperienceStore()).project()
         experiences = tuple(data["experiences"][data.get("recall_experience_start", 0):])
         dispositions = tuple(data["dispositions"][data.get("recall_disposition_start", 0):])
         return CharacterContext(character, tuple(data["profile"]), self.public_state(),
-                                (*experiences, *private.experiences), dispositions,
-                                self.recalled_public_events(), self.recalled_dialogue(), private.current_feelings,
+                                (*experiences, *private.experiences, *spite.experiences), dispositions,
+                                (*self.recalled_public_events(), *self.visible_catalogue_conditions()),
+                                self.recalled_dialogue(), (*private.current_feelings, *spite.current_feelings),
                                 SelfIdentity(self.identity_state.mind_name(self.mind_id(character)),
                                              self.perceived_actor(character), self.display_actor(character)),
                                 mind_id=self.mind_id(character))
@@ -3011,9 +3033,16 @@ class GameWindow(NightGameplay, QMainWindow):
     def run_action_phase(self):
         if self.game_over:
             return
+        self.capture_night_knowledge()
         self.cancel_item_offer()
         self.invalidate_prepared_turn("night_started", changed=True)
         self.phase = "action"
+        self.conversation_buttons_widget.hide()
+        self.interject_input.hide()
+        self.say_button.hide()
+        self.recipient_controls.hide()
+        self.recipient_hint.hide()
+        self.secondary_output_area.hide()
         self.set_action_output_mode(True)
         self.position_corner_controls()
         self.cancel_dictation()
@@ -3048,11 +3077,16 @@ class GameWindow(NightGameplay, QMainWindow):
             self.record_history("Reopened rooms: " + ", ".join(reopened) + ".", display=True)
         reserved = self.item_rules.reserved_room_assignments(
             self.round_number, self.body_states(), available_rooms)
-        planned_rooms = assign_guest_rooms(
-            tuple(body.body_id for body in living_bodies), available_rooms, reserved,
-            first_night=self.round_number == 1)
+        self.prepare_night_choices(living_bodies, available_rooms, reserved)
+
+    def resolve_night_placements(self, body_ids, rooms, reservations, plans):
+        return assign_guest_rooms(body_ids, rooms, reservations, first_night=self.round_number == 1, plans=plans)
+
+    def install_night_schedule(self, planned_rooms):
+        self.phase = "action"
         self.night_arrivals = NightArrivals(self.round_number, planned_rooms)
         self.start_tactical_night()
+        self.begin_night_activity()
         self._arrival_entry_events = set()
         self._arrival_memory_receipts = set()
         self._arrival_known_corpse_rooms = {}
@@ -3062,43 +3096,29 @@ class GameWindow(NightGameplay, QMainWindow):
         self._room_choice_in_progress = False
         self.room_assignments = {room: [] for room in self.rooms}
         self.house_view.reset_observations(tuple(
-            RoomObservation(room_id, unknown_remainder=not self.show_room_allocations)
-            for room_id in ROOM_LABELS))
-        for event in self.night_arrivals.initial:
-            if self.apply_arrival(event, observed=self.show_room_allocations):
-                return
-        self.advance_night_world(self.tactical_night.minute)
-        self.refresh_known_equipment()
+            RoomObservation(room_id, unknown_remainder=not self.show_room_allocations) for room_id in ROOM_LABELS))
+        self.rooms_visited = []
+        self.new_crime_scenes = []
+        self.had_to_change_rooms = False
         self.trace_action("night_arrivals_started", arrivals=self.night_arrivals.events,
                           initial_count=self.night_arrivals.initial_count)
+        self.room_buttons_widget.show()
+        self.advance_reactive_world(self.tactical_night.minute, self.finish_night_setup)
+
+    def finish_night_setup(self):
+        if self.phase != "action" or self.game_over:
+            return
+        self.refresh_known_equipment()
         if self.show_room_allocations:
-            assignments_output = "\n".join(
-                f"{room}: {', '.join(self.room_actor_labels(room, occupants)) or 'EMPTY'}"
-                for room, occupants in self.room_assignments.items() if room in available_rooms)
-            self.record_history(f"Initial room arrivals;\n{assignments_output}")
-        self.update_arrival_controls()
-
-        # Room instructions belong to the sidebar controls, not the event log.
-        self.rooms_visited = []  # Track rooms visited during the night
-        self.new_crime_scenes = []  # Track new crime scenes
-        self.had_to_change_rooms = False  # Track if the player moved rooms
-
-        for room in self.rooms:
-            if room in self.old_crime_scenes:
-                self.room_buttons[room].setEnabled(False)  # Disable crime scene rooms
-            else:
-                self.room_buttons[room].setEnabled(True)  # Enable non-crime scene rooms
-
-        self.update_room_button_states()
-
-        self.room_buttons_widget.show()  # Show room selection buttons
-        self.build_weapon_action_panel()  # build right-side card
-        self.apply_weapon_gating()        # enforce mandatory fill-ins
+            assignments = "\n".join(f"{room}: {', '.join(self.room_actor_labels(room, names)) or 'EMPTY'}"
+                                     for room, names in self.room_assignments.items() if room in self.night_rooms)
+            self.record_history("Initial room arrivals;\n" + assignments)
+        self.build_weapon_action_panel()
+        self.apply_weapon_gating()
         self.layout.activate()
         self.position_weapon_panel()
         self.weapon_action_panel.raise_()
         self.refresh_night_actions()
-
 
     def update_arrival_controls(self):
         if self.tactical_night is not None:
@@ -3192,88 +3212,7 @@ class GameWindow(NightGameplay, QMainWindow):
         return outside or (state.committed_room is None and self.show_room_allocations) or state.committed_room == room
 
     def apply_arrival(self, event, *, observed=False, outside=False):
-        """Apply one physical entry once; only disclosed observations reach the player."""
-        if event.event_id in self._arrival_entry_events:
-            return self.game_over
-        self._arrival_entry_events.add(event.event_id)
-        guest = self.label_for_body(event.body_id)
-        if not self.characters.get(guest, {}).get("alive"):
-            return self.game_over
-        self.room_assignments[event.room].append(guest)
-        self.remember_arrival(f"{event.event_id}:entry", event.body_id,
-            f"At {event.time}, you entered the {event.room}.", source="eyewitness")
-        if outside:
-            self.remember_arrival(event.event_id, event.body_id,
-                f"At {event.time}, you saw {self.perceived_actor(self.player_name)} outside the house as you {event.route}. They glanced towards you.",
-                source="eyewitness")
-        room = event.room
-        reports = []
-        while True:
-            self.remember_room_entry(event.event_id, event.body_id, room, event.time)
-            visible = observed if room == event.room else self.arrival_is_visible(room, outside=outside)
-            if visible:
-                self.project_arrival(replace(event, room=room))
-                self.record_history(
-                    f"At {event.time}, {self.perceived_name(event.body_id)} entered the {room}.", display=True)
-            corpses = tuple(record for record in self.item_deaths.values()
-                            if record.day == self.round_number and record.room_id == room)
-            known_corpse_ids = {record.body_id for record in corpses}
-            if self.tactical_night is not None:
-                corpses += tuple(ItemDeathRecord(attack['attack_id'], attack['corpse_body_id'],
-                                 self.round_number, DeathCause.ATTACK, room, attack['corpse_name'])
-                                 for attack in self.night_attacks if attack['killed'] and attack['room'] == room
-                                 and attack['corpse_body_id'] not in known_corpse_ids)
-            if not corpses:
-                break
-            known = self._arrival_known_corpse_rooms.setdefault(event.body_id, set())
-            known.add(room)
-            living_ids = tuple(body.body_id for body in self.body_states() if body.is_npc and body.alive)
-            destination, reopened = flight_destination(
-                self.rooms, self.old_crime_scenes, self.night_arrivals.destinations,
-                living_ids, event.body_id, known)
-            for reopened_room in reopened:
-                self.old_crime_scenes.remove(reopened_room)
-                self.night_rooms = tuple(room for room in self.rooms if room not in self.old_crime_scenes)
-                self.room_buttons[reopened_room].setEnabled(True)
-                self.record_history(f"Reopened room: {reopened_room}.", display=True)
-            for corpse in corpses:
-                victim = corpse.observed_name or self.perceived_name(corpse.body_id)
-                scene = (f"Blood and scattered remains lay across the floor. Among them, you recognised {victim}; their body had been torn apart."
-                         if corpse.cause == DeathCause.TRAP else f"You found {victim}'s body lying dead on the floor.")
-                self.remember_arrival(f"{event.event_id}:discovery:{room}:{corpse.body_id}", event.body_id,
-                    f"At {event.time}, you stepped into the {room}. {scene} You backed out of the room and hurried to the {destination}.",
-                    source="eyewitness")
-                reports.append((room, corpse.body_id, victim, corpse.cause))
-            self.room_assignments[room].remove(guest)
-            if visible:
-                self._arrival_observed_bodies[room].remove(event.body_id)
-                self.project_arrival_departure(room, event.time)
-            self.night_arrivals.destinations[event.body_id] = destination
-            self.room_assignments[destination].append(guest)
-            self.trace_action("arrival_fled_corpse", arrival=event, room=room, destination=destination)
-            room = destination
-        terminal = self.resolve_room_entry_items(
-            f"{self.run_id}:{event.event_id}:entry:{room}", room, {event.body_id}, disclose=visible)
-        self.trace_action("night_arrival_resolved", arrival=event, room=room, observed=visible)
-        if not terminal and self.characters.get(guest, {}).get("alive"):
-            recipients = [self.body_id(name) for name in self.room_assignments[room]
-                          if name != guest and self.characters.get(name, {}).get("alive")]
-            if self.night_arrivals.committed_room == room and self.player_alive:
-                recipients.append(self.body_id(self.player_name))
-            discoverer = self.perceived_name(event.body_id)
-            for original_room, corpse_body_id, victim, cause in reports:
-                for recipient in recipients:
-                    self._arrival_known_corpse_rooms.setdefault(recipient, set()).add(original_room)
-                    report = (f"They described {victim}'s body torn apart, with blood and scattered remains across the floor."
-                              if cause == DeathCause.TRAP else f"They described finding {victim}'s body lying dead on the floor.")
-                    self.remember_arrival(
-                        f"{event.event_id}:report:{original_room}:{corpse_body_id}", recipient,
-                        f"At {event.time}, {discoverer} told you what they had found in the {original_room}. {report}",
-                        source="hearsay", speaker_body_id=event.body_id, observed_dead_body_id=corpse_body_id)
-            self.night_arrival_resolved.emit({"arrival": event, "room": room,
-                                             "corpse_body_ids": tuple(body_id for _, body_id, _, _ in reports)})
-        self.update_room_button_states()
-        return terminal
+        return self.resolve_guest_entry(event, observed=observed, outside=outside)
 
     def prepare_room_entry(self, selected_room):
         """Commit before rewards, finish unseen arrivals, then take the camera snapshot."""
@@ -4401,14 +4340,17 @@ class GameWindow(NightGameplay, QMainWindow):
         self.vote_snapshot = None
         self.vote_requests_started = False
         self.proxy_voters = {body.label for body in self.vote_bodies
-                             if self.item_rules.proxy_voters.get(body.body_id) == self.round_number}
+                             if self.item_rules.proxy_voters.get(body.body_id) == self.round_number
+                             and body.body_id not in self.item_rules.blocked_voters}
         self.ballot_actor = self.player_name
         self.voting_resolved = False
         self.expected_voters = {self.player_name} | {
             char for char, data in self.characters.items() if data["alive"]
         }
-        self.votes = {}
+        self.votes = {body.label: "NONE" for body in self.vote_bodies
+                      if body.body_id in self.item_rules.blocked_voters}
         if self.item_rules.skip_next_vote:
+            self.votes = {}
             self.vote_snapshot = self.item_rules.open_vote(
                 self.vote_id, self.vote_bodies, self.body_id(self.player_name), day=max(1, self.round_number))
             self.vote_requests_started = True
@@ -4421,10 +4363,27 @@ class GameWindow(NightGameplay, QMainWindow):
             self.trace_state("voting_started")
             self.tally_votes()
             return
-        self.awaiting_player_vote = True
-        self.append_output_text("Voting phase has begun. Choose your vote below.")
-        self.display_vote_buttons()
+        coalition_active = any(body.body_id == self.item_rules.coalition_subject_id for body in self.vote_bodies)
+        if coalition_active:
+            self.votes[self.player_name] = "NONE"
+            self.append_output_text("Voting phase has begun. Your Coalition Contract determines your ballot.")
+        elif self.player_name in self.votes:
+            self.append_output_text("Voting phase has begun. You cannot cast your own ballot this round.")
+        else:
+            self.append_output_text("Voting phase has begun. Choose your vote below.")
+        self.advance_controlled_ballot()
         self.start_vote_requests()
+
+    def advance_controlled_ballot(self):
+        remaining = ([self.player_name] if self.player_name not in self.votes else [])
+        remaining.extend(sorted(self.proxy_voters - self.votes.keys() - {self.player_name}))
+        self.awaiting_player_vote = bool(remaining)
+        self.ballot_actor = remaining[0] if remaining else None
+        if remaining:
+            self.display_vote_buttons()
+        elif self.vote_buttons_widget is not None:
+            self.vote_buttons_widget.hide()
+        return bool(remaining)
 
     def start_vote_requests(self):
         if (self.phase != "voting" or self.game_over or self.vote_requests_started
@@ -4437,7 +4396,7 @@ class GameWindow(NightGameplay, QMainWindow):
         self.vote_requests_started = True
         self.trace_state("voting_started")
         contexts = tuple(self.build_character_context(char) for char in self.expected_voters
-                         if char != self.player_name and char not in self.proxy_voters)
+                         if char != self.player_name and char not in self.votes)
         if not contexts:
             self.tally_votes()
             return
@@ -4527,7 +4486,7 @@ class GameWindow(NightGameplay, QMainWindow):
         if self.phase != "voting" or self.game_over:
             return
         actor = self.ballot_actor
-        if (self.voting_resolved
+        if (self.voting_resolved or actor is None
                 or actor in self.votes or (voter is not None and voter != actor)
                 or (vote_id is not None and vote_id != self.vote_id)):
             return
@@ -4547,14 +4506,7 @@ class GameWindow(NightGameplay, QMainWindow):
         self.votes[actor] = selected_character
         self.trace.record("ballot_received", {"voter": actor, "target": selected_character,
                                              "round": self.round_number, "source": "player"})
-        remaining = sorted(self.proxy_voters - self.votes.keys())
-        self.awaiting_player_vote = bool(remaining)
-
-        # Hide the voting buttons after the player has voted
-        self.vote_buttons_widget.hide()
-        if remaining:
-            self.ballot_actor = remaining[0]
-            self.display_vote_buttons()
+        if self.advance_controlled_ballot():
             return
         self.start_vote_requests()
 
@@ -4585,19 +4537,27 @@ class GameWindow(NightGameplay, QMainWindow):
         self.retry_action = None
         self.retry_button.hide()
 
+        raw_ballots = {self.body_ids[voter]: self.body_ids[target] if target != "NONE" else "NONE"
+                       for voter, target in self.votes.items()}
+        effective = self.vote_snapshot.effective_ballots(raw_ballots) if not self.vote_snapshot.skipped else {}
+        result = self.item_rules.resolve_vote(self.vote_id, raw_ballots)
+        self.votes = {self.label_for_body(voter): self.label_for_body(target) if target != "NONE" else "NONE"
+                      for voter, target in effective.items()}
         for character in sorted(self.expected_voters):
+            if self.body_id(character) in self.vote_snapshot.blocked_voters:
+                continue
             if self.votes[character] == "NONE":
                 message = f"{self.perceived_actor(character)} voted to skip.\n"
             else:
                 message = f"{self.perceived_actor(character)} voted for {self.perceived_actor(self.votes[character])}.\n"
             self.add_public_event(message, "Voting")
 
-        result = self.item_rules.resolve_vote(self.vote_id, {
-            self.body_ids[voter]: self.body_ids[target] if target != "NONE" else "NONE"
-            for voter, target in self.votes.items()
-        })
         self.apply_item_events(result.events)
-        if result.outcome == "skip":
+        if result.outcome == "no_ballots":
+            self.add_public_event("No one could cast a ballot. No one was voted out.", "Voting")
+        elif result.outcome == "no_majority":
+            self.add_public_event("No nominee received more than half of the eligible voting weight. No one was voted out.", "Voting")
+        elif result.outcome == "skip":
             self.add_public_event("The group decided not to rush to conclusions and no one was voted out.", "Voting")
         elif result.outcome == "tie":
             names = [self.perceived_name(body_id) if body_id != "NONE" else "NONE"
@@ -4617,10 +4577,13 @@ class GameWindow(NightGameplay, QMainWindow):
                     self.innocents_executed += 1
                     if self.innocents_executed == 2:
                         self.queue_progress("two_innocents_executed")
+        for reward in self.catalogue_progress.record_survived_vote(
+                self.vote_snapshot, result, effective, owner_alive=self.player_alive):
+            self.queue_progress(reward)
         if self.player_alive and not self.game_over:
             if result.outcome != "skipped":
                 self.queue_progress("survived_vote")
-                if self.vote_snapshot.bonus > 0:
+                if self.vote_snapshot.weights.get(self.vote_snapshot.owner_body_id, 0) > 1:
                     self.queue_progress("survived_spare_paper_vote")
                 living_ids = {body.body_id for body in self.body_states() if body.alive and body.is_npc}
                 if self.witness_body_ids & living_ids:
@@ -4870,6 +4833,13 @@ class GameWindow(NightGameplay, QMainWindow):
         self.direct_replies.begin_discussion(self.round_number)
         self.refresh_recipient_choices()
         self.phase = "conversation"
+        self.room_buttons_widget.hide()
+        self.arrival_clock.hide()
+        self.loiter_button.hide()
+        self.arrival_status.hide()
+        if hasattr(self, "night_actions_panel"):
+            self.night_actions_panel.hide()
+        self.message_log.show()
         self.refresh_conversation_stage()
         self.npc_equipment_label.hide()
         self.set_action_output_mode(False)

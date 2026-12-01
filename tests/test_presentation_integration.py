@@ -22,6 +22,7 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QComboBox, QDialog, QPushButton
 
 import main as game
+from tests.offline_night import offline_night_decisions
 
 
 class PresentationIntegrationTests(unittest.TestCase):
@@ -46,6 +47,7 @@ class PresentationIntegrationTests(unittest.TestCase):
         self.stack.enter_context(patch.object(game, "QMediaPlayer"))
         self.stack.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
         self.stack.enter_context(patch.object(game.GameWindow, "run_conversation_loop"))
+        self.enterContext(offline_night_decisions())
         self.window = game.GameWindow()
         self.app._main_window = self.window
         self.windows = [self.window]

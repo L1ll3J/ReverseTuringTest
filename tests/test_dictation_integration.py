@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import QApplication, QTextEdit
 
 import ai_runtime
 import main as game
+from tests.offline_night import offline_night_decisions
 from dev_trace import TraceRun
 
 
@@ -115,6 +116,7 @@ class DictationIntegrationTests(unittest.TestCase):
         self.windows = []
         self.releases = []
         self.patches.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
+        self.enterContext(offline_night_decisions())
         self.window = self.make_window()
 
     def tearDown(self):

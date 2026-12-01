@@ -25,8 +25,11 @@ def room_capacity(rooms, closed_rooms, guest_count):
     return tuple(room for room in rooms if room in available or room in reopened), reopened
 
 
-def assign_guest_rooms(body_ids, rooms, reservations=None, *, rng=None, first_night=False):
+def assign_guest_rooms(body_ids, rooms, reservations=None, *, rng=None, first_night=False, plans=None):
     """Apply caller-resolved reservations before random, capacity-bounded placements."""
+    if plans is not None:
+        from night_activity import allocate_plans
+        return allocate_plans(body_ids, rooms, reservations or {}, plans)
     rng = rng if rng is not None else random
     guests, rooms = tuple(body_ids), tuple(rooms)
     if len(set(guests)) != len(guests) or not rooms or len(guests) > 2 * len(rooms):

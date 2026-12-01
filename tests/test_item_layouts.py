@@ -2,9 +2,10 @@
 
 import unittest
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QPoint
 from PyQt5.QtGui import QFontMetrics
 from PyQt5.QtWidgets import QLabel
+from items import DraftState
 
 import test_item_integration as fixtures
 
@@ -37,6 +38,25 @@ class ItemLayoutIntegrationTests(unittest.TestCase):
             for label in page.findChildren(QLabel):
                 if label.objectName().startswith(("inlineItemName_", "inlineItemDescription_", "inlineItemFlavour_")):
                     self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
+
+    def test_new_purple_rewards_and_leave_action_fit_at_720p(self):
+        self.window.showNormal()
+        self.window.resize(1280, 720)
+        self.night()
+        self.window.item_drafts = DraftState(self.window.player_owner_id,
+            ("blood_capsule", "spite_powder", "majority_charter"))
+        self.window.choose_room("Basement")
+        self.app.processEvents()
+        page = self.window.draft_page
+        self.assertEqual((self.window.width(), self.window.height()), (1280, 720))
+        self.assertEqual(page.offer_grid.columns, 3)
+        self.assertEqual(page.scroll.verticalScrollBar().maximum(), 0)
+        self.assertEqual(page.scroll.horizontalScrollBar().maximum(), 0)
+        bottom = page.leave_button.mapTo(page.scroll.viewport(), QPoint(0, page.leave_button.height())).y()
+        self.assertLessEqual(bottom, page.scroll.viewport().height())
+        for label in page.findChildren(QLabel):
+            if label.objectName().startswith(("inlineItemName_", "inlineItemDescription_", "inlineItemFlavour_")):
+                self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
 
     def test_locked_weapon_descriptions_and_goals_fit_after_reflow(self):
         self.window.showNormal()

@@ -1,0 +1,11 @@
+<task name="night_plan">
+  Choose where your character intends to settle for the night. Let your
+  personality, relationships, remembered experiences, and the conversation
+  shape your priorities. You know your own intentions and the available rooms;
+  other people's unobserved plans and whereabouts remain unknown.
+
+  Rank your preferred room and any acceptable alternatives in room_order,
+  with each room appearing at most once. These are preferences, not claims
+  about where anyone else will be. An existing booking is your settled
+  destination: when your_booking is supplied, return only that room.
+</task>
