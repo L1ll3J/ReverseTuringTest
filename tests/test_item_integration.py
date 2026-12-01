@@ -1435,6 +1435,28 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertNotIn("Later private revelation.", self.window.history_records[-2].text)
         self.assertIn(view.experiences[-1].text, self.window.inventory_page.feedback_label.text())
         self.assertFalse(self.window.inventory_page.feedback_label.isHidden())
+        self.app.processEvents()
+        feedback = self.window.inventory_page.feedback_label
+        feedback.setFocus()
+        feedback.setSelection(0, len("Listening Glass"))
+        self.assertIs(self.app.focusWidget(), feedback)
+        selected = feedback.selectedText()
+        with patch.object(sys, "excepthook") as errors:
+            self.window.overlay_host.close_button.setFocus()
+            self.app.processEvents()
+            feedback.setFocus()
+            feedback.setSelection(0, len("Listening Glass"))
+            QTest.mouseClick(self.window.overlay_host.help_button, Qt.LeftButton)
+            self.app.processEvents()
+            QTest.mouseClick(self.window.overlay_host.help_button, Qt.LeftButton)
+            self.app.processEvents()
+            errors.assert_not_called()
+        self.assertEqual(feedback.selectedText(), selected)
+        self.assertIs(self.app.focusWidget(), feedback)
+        QTest.mouseClick(self.window.overlay_host.close_button, Qt.LeftButton)
+        self.app.processEvents()
+        self.assertIsNone(self.window.inventory_page)
+        self.assertTrue(self.window.can_use_items())
 
     def test_forged_note_binds_next_actual_victim_and_is_announced_once(self):
         self.night()
