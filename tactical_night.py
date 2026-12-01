@@ -23,7 +23,7 @@ class NightAction:
 class TacticalNight:
     """Six default action beats shared by movement, preparation and attacks."""
 
-    _ATTACK_COST = {"bare": 2, "pen": 2, "stopwatch": 2, "voodoo": 2,
+    _ATTACK_COST = {"bare": 2, "pen": 2, "stopwatch": 3, "voodoo": 3,
                     "knife": 1, "blackmagic": 2}
 
     def __init__(self, night: int, start_minute=19 * 60 + 45, beats=6,
