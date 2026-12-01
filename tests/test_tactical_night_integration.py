@@ -72,3 +72,41 @@ class TacticalIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.phase, 'conversation')
         self.assertTrue(self.window.tactical_night.closed)
         self.assertTrue(self.window.public_events)
+
+    def test_pen_note_is_frozen_at_the_attack_not_changed_during_aftermath(self):
+        self.open_night(initial_count=2)
+        self.window.selected_weapon = self.weapon('pen')
+        self.window.pending_pen_note_text = 'The earlier note.'
+        self.enter('Kitchen')
+        self.press('attack')
+        self.window.pending_pen_note_text = 'A later edit.'
+        with patch('main.random.random', return_value=0.99):
+            self.press('end')
+        self.window.keep_weapon_button.click()
+        notes = [event.text for event in self.window.public_events if 'note was found' in event.text]
+        self.assertEqual(len(notes), 1)
+        self.assertIn('The earlier note.', notes[0])
+        self.assertNotIn('A later edit.', notes[0])
+
+    def test_note_written_after_attack_does_not_retroactively_reach_the_body(self):
+        self.open_night(initial_count=2)
+        self.window.selected_weapon = self.weapon('pen')
+        self.enter('Kitchen')
+        self.press('attack')
+        self.window.pending_pen_note_text = 'Too late.'
+        self.press('end')
+        self.window.keep_weapon_button.click()
+        self.assertFalse(any('note was found' in event.text for event in self.window.public_events))
+
+    def test_timed_photo_includes_a_body_after_a_witnessed_murder(self):
+        self.window.npc_items = NPCItemState({'Jerry':'camera'})
+        self.open_night(initial_count=2, plan={'Hank':'Attic','Dave':'Kitchen','Jerry':'Attic',
+                                              'Debra':'Library','Owen':'Cellar'})
+        self.enter('Attic')
+        self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id('Hank')))
+        self.press('attack')
+        photo, = self.window.npc_items._photos_by_night[self.window.round_number]
+        self.assertEqual(photo.corpses, ('Hank',))
+        self.assertEqual(set(photo.occupants), {'Jerry','Alex'})
+        self.assertTrue(any('Visible dead bodies: Hank' in record.text
+                            for record in self.window.characters['Jerry']['experiences']))
