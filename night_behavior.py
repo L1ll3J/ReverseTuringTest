@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from ai_context import MemoryRecord, PublicState
 from ai_runtime import AIRequestError
+from game_rules import DeathCause
 from dev_trace import call_with_trace
 from night_activity import NightActivity, NightFact, NightTrigger
 from night_decisions import NightPlan, NightReaction, NightSituation
@@ -231,10 +232,18 @@ class NightBehavior:
             if corpse == body:
                 continue
             time = self.format_night_time(minute)
-            text = f"At {time}, you found {name}'s body lying dead in the {room}."
+            torn_apart = any(record.body_id == corpse and record.day == self.round_number
+                             and record.cause == DeathCause.TRAP for record in self.item_deaths.values())
+            if torn_apart:
+                text = (f'At {time}, you stepped into the {room}. Blood and scattered remains lay across the floor. '
+                        f'Among them, you recognised {name}; their body had been torn apart.')
+                account = f"At {time}, I found {name}'s body torn apart in the {room}, with blood and scattered remains across the floor."
+            else:
+                text = f"At {time}, you found {name}'s body lying dead in the {room}."
+                account = f"At {time}, I found {name}'s body in the {room}."
             self._night_bad_rooms.setdefault(self.identity_state.mind_for_body(body), set()).add(room)
             self.notice_night_event(body, f'{event_id}:corpse:{corpse}', minute, text,
-                account=f"At {time}, I found {name}'s body in the {room}.", must_leave=True, dead_body=corpse)
+                account=account, must_leave=True, dead_body=corpse)
 
     def deliver_room_reports(self, room, minute):
         people = self.night_people(room)
@@ -259,12 +268,16 @@ class NightBehavior:
         if self.night_activity.moves_used(ticket.mind_id) >= self.night_activity.max_moves:
             return ('Outside',) if current is not None else ()
         bad = self._night_bad_rooms.get(ticket.mind_id, set())
+        rooms = tuple(room for room in self.night_rooms if room != current and room not in bad)
+        return (*rooms, 'Outside') if current is not None else rooms
+
+    def unoccupied_night_destinations(self, ticket):
+        # Commit capacity separately so private bookings never enter another guest's request.
         living = {body.body_id for body in self.body_states() if body.alive and body.is_npc}
         bookings = self.night_arrivals.destinations
-        rooms = tuple(room for room in self.night_rooms if room != current and room not in bad
-                      and sum(body in living and body != ticket.body_id and destination == room
-                              for body, destination in bookings.items()) < 2)
-        return (*rooms, 'Outside') if current is not None else rooms
+        return tuple(room for room in self.reaction_destinations(ticket)
+                     if room == 'Outside' or sum(body in living and body != ticket.body_id and destination == room
+                         for body, destination in bookings.items()) < 2)
 
     def process_night_reactions(self):
         pending = []
@@ -310,7 +323,7 @@ class NightBehavior:
                 if reaction.share:
                     activity.intend_share(ticket.mind_id, ticket.facts)
                 if reaction.action == 'leave':
-                    destinations = self.reaction_destinations(ticket)
+                    destinations = self.unoccupied_night_destinations(ticket)
                     desired = reaction.room
                     if desired not in destinations:
                         plan = self._night_plans.get(ticket.body_id)
