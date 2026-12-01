@@ -274,6 +274,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.exchange_player_mind(dave_body)
         self.window.selected_weapon = self.weapon()
         self.window.run_action_phase()
+        self.wait_for_room_arrivals("Kitchen")
         self.assertEqual(self.window.mind_id("Alex"), dave_mind)
         self.assertIn("Alex", self.window.room_assignments["Kitchen"])
         self.assertNotIn("Dave", self.window.characters)
@@ -315,6 +316,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.use_inventory_item(entry.instance_id, target_body, room_id="Kitchen"))
         self.window.selected_weapon = self.weapon("voodoo")
         self.window.run_action_phase()
+        self.wait_for_room_arrivals("Kitchen")
         self.assertTrue(self.window.commit_attack("Dave", "Kitchen"))
         attack, = self.window.night_attacks
         self.assertEqual(attack["attacker_body_id"], original_body)
@@ -332,8 +334,13 @@ class ItemIntegrationTests(unittest.TestCase):
         entry = self.window.inventory.grant("room_reservation")
         self.assertTrue(self.window.use_inventory_item(entry.instance_id, target_body, room_id="Attic"))
         self.arm_optional("booby_trap", room="Attic")
+        self.planned_rooms = {
+            "Attic": [], "Kitchen": ["Dave", "Jerry"], "Library": ["Hank", "Owen"],
+            "Basement": ["Debra"], "Cellar": [],
+        }
         self.window.selected_weapon = self.weapon()
         self.window.run_action_phase()
+        self.wait_for_room_arrivals("Attic")
         self.assertFalse(self.window.characters["Dave"]["alive"])
         record, = (record for record in self.window.item_deaths.values() if record.body_id == target_body)
         self.assertEqual((record.room_id, record.day, record.cause), ("Attic", 2, game.DeathCause.TRAP))
@@ -844,10 +851,15 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.round_number, 2)
         self.assertIsNone(self.window.item_rules.speech_override(self.window.body_id("Dave")))
         memories = self.window.characters["Dave"]["experiences"]
-        self.assertEqual(memories[-2].text, MUFFLE_EXPIRED)
-        event = next(event for event in self.window.night_arrivals.initial
+        self.assertEqual(memories[-1].text, MUFFLE_EXPIRED)
+        event = next(event for event in self.window.night_arrivals.events
                      if event.body_id == self.window.body_id("Dave"))
-        self.assertEqual(memories[-1].text, f"At {event.time}, you entered the {event.room}.")
+        self.wait_for_room_arrivals(event.room)
+        texts = [record.text for record in memories]
+        entry = f"At {event.time}, you entered the {event.room}."
+        self.assertEqual(texts.count(MUFFLE_EXPIRED), 1)
+        self.assertEqual(texts.count(entry), 1)
+        self.assertLess(texts.index(MUFFLE_EXPIRED), texts.index(entry))
 
     def test_spare_paper_stacks_weights_freeze_and_resolve_once(self):
         self.conversation()
@@ -904,22 +916,26 @@ class ItemIntegrationTests(unittest.TestCase):
             event = next(event for event in self.window.night_arrivals.events
                          if event.body_id == self.window.body_id(witness))
             memories = [record.text for record in self.window.characters[witness]["experiences"]]
-            expected = [f"At {event.time}, you entered the {room}.",
-                        f"At {event.time}, {victim} was already in the {room} when you entered."]
-            if witness == "Jerry":
-                expected.append(f"At {event.time}, Alex was already in the {room} when you entered.")
-            if witness == "Owen":
-                expected.append(f"At {entered_kitchen_at}, you saw Alex enter the {room}.")
-            for record in expected:
-                self.assertIn(record, memories)
-                self.assertEqual(memories.count(record), 1)
-            self.assertEqual(len(memories), len(expected) + 1 + (witness == "Jerry"))
-            attack = next(attack for attack in self.window.night_attacks if attack["target_label"] == victim)
-            self.assertIn(f"At {attack['time']}, you saw Alex kill {victim} in the {room}.", memories)
-            if witness == "Jerry":
-                self.assertTrue(any("you saw Alex leave the Attic" in text for text in memories))
+            victim_entry = next(arrival for arrival in self.window.night_arrivals.events
+                                if arrival.body_id == self.window.body_id(victim))
+            player_entry = "19:45" if witness == "Jerry" else entered_kitchen_at
+            expected = [f"At {event.time}, you entered the {room}."]
+            if victim_entry.minute <= event.minute:
+                expected.append(f"At {event.time}, {victim} was already in the {room} when you entered.")
             else:
-                self.assertTrue(any("you saw Alex enter the Kitchen" in text for text in memories))
+                expected.append(f"At {victim_entry.time}, you saw {victim} enter the {room}.")
+            if event.time <= player_entry:
+                expected.append(f"At {player_entry}, you saw Alex enter the {room}.")
+            else:
+                expected.append(f"At {event.time}, Alex was already in the {room} when you entered.")
+            attack = next(attack for attack in self.window.night_attacks if attack["target_label"] == victim)
+            expected.append(f"At {attack['time']}, you saw Alex kill {victim} in the {room}.")
+            self.assertIn(self.window.body_id(witness), {body for _, body, _ in attack["observers"]})
+            for record in expected:
+                self.assertEqual(memories.count(record), 1)
+            self.assertTrue(any(f"At {attack['time']}, you left the {room}" in text for text in memories))
+            if witness == "Jerry":
+                self.assertFalse(any("you saw Alex leave the Attic" in text for text in memories))
         self.assertEqual(self.window.profile.counters["player_kill"], 2)
         self.assertEqual(self.window.item_drafts.seen_rooms, {"Attic", "Kitchen"})
         self.assertEqual(len(self.window.inventory.entries), 1)
@@ -970,7 +986,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.item_rules.affinities[0].subject_body_id, original_player_id)
         self.assertIn(old_statement, self.window.public_dialogue)
         self.assertEqual(old_statement.speaker, "Alex")
-        record = self.window.characters["Jerry"]["experiences"][-1].text
+        record, = (record.text for record in self.window.characters["Jerry"]["experiences"]
+                   if "At 19:50, you saw Alex stab Dave in the Attic." in record.text)
         self.assertIn("At 19:50, you saw Alex stab Dave in the Attic.", record)
         self.assertIn("both Alex and Dave were alive", record)
         self.assertNotIn("body was lying dead", record)
@@ -1487,6 +1504,12 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertFalse(self.window.characters["Dave"]["alive"])
         self.assertEqual(self.window.phase, "action")
         self.assertEqual(self.window.item_rules.bonus_actions, 1)
+        self.assertFalse(self.window.night_action_buttons["bonus_attack"].isEnabled())
+        self.assertEqual(self.window.night_target.count(), 0)
+        witness_room = next(room for room, names in self.window.room_assignments.items() if "Jerry" in names)
+        self.assertNotEqual(witness_room, "Attic")
+        self.window.choose_room(witness_room)
+        self.settle_offer()
         self.assertTrue(self.window.night_action_buttons["bonus_attack"].isEnabled())
         self.assertTrue(self.window.room_buttons_widget.isVisible())
         self.assertEqual(self.window.npc_equipment_label.text(), "")
@@ -1554,6 +1577,12 @@ class ItemIntegrationTests(unittest.TestCase):
         self.settle_offer()
         self.window.choose_room("Attic")
         self.assertIsNone(self.window.draft_page)
+        self.assertEqual(self.window.night_target.count(), 0)
+        self.assertEqual(self.window.item_rules.bonus_actions, 1)
+        witness_room = next(room for room, names in self.window.room_assignments.items() if "Jerry" in names)
+        self.assertNotEqual(witness_room, "Attic")
+        self.window.choose_room(witness_room)
+        self.settle_offer()
         self.attack("Jerry", bonus=True)
         self.assertEqual(self.window.item_rules.bonus_actions, 0)
         self.assertFalse(self.window.characters["Jerry"]["alive"])
@@ -2240,9 +2269,13 @@ class ItemIntegrationTests(unittest.TestCase):
         self.night()
         for name in ("Hank", "Owen", "Debra"):
             self.window.characters[name]["alive"] = False
+        self.assertNotIn(1, self.window.npc_items._photos_by_night)
+        while self.window.tactical_night.minute < self.window._camera_due[self.window.body_id("Dave")]:
+            self.action("wait")
         photo, = self.window.npc_items._photos_by_night[1]
-        # Dave arrived first and took this photograph before Alex entered.
-        self.assertEqual((photo.owner, photo.captured_at, photo.occupants), ("Dave", "19:45", ("Dave",)))
+        self.assertEqual((photo.owner, photo.captured_at, set(photo.occupants)),
+                         ("Dave", "19:52", {"Jerry", "Dave"}))
+        self.assertNotIn("Alex", photo.occupants)
         self.window.choose_room("Attic")
         self.settle_offer()
         self.attack("Dave")

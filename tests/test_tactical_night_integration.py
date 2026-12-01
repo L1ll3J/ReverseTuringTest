@@ -98,7 +98,7 @@ class TacticalIntegrationTests(unittest.TestCase):
         self.window.keep_weapon_button.click()
         self.assertFalse(any('note was found' in event.text for event in self.window.public_events))
 
-    def test_timed_photo_includes_a_body_after_a_witnessed_murder(self):
+    def test_witness_flees_before_rescheduled_photo_in_actual_destination(self):
         self.window.npc_items = NPCItemState({'Jerry':'camera'})
         self.open_night(initial_count=2, plan={'Hank':'Attic','Dave':'Kitchen','Jerry':'Attic',
                                               'Debra':'Library','Owen':'Cellar'})
@@ -106,7 +106,25 @@ class TacticalIntegrationTests(unittest.TestCase):
         self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id('Hank')))
         self.press('attack')
         photo, = self.window.npc_items._photos_by_night[self.window.round_number]
-        self.assertEqual(photo.corpses, ('Hank',))
-        self.assertEqual(set(photo.occupants), {'Jerry','Alex'})
-        self.assertTrue(any('Visible dead bodies: Hank' in record.text
-                            for record in self.window.characters['Jerry']['experiences']))
+        self.assertEqual(photo.room, 'Kitchen')
+        self.assertEqual(photo.captured_at, '19:57')
+        self.assertEqual(photo.corpses, ())
+        self.assertEqual(set(photo.occupants), {'Jerry', 'Dave'})
+        self.assertNotIn('Jerry', self.window.room_assignments['Attic'])
+        texts = [record.text for record in self.window.characters['Jerry']['experiences']]
+        witness = 'At 19:50, you saw Alex kill Hank in the Attic.'
+        departure = 'At 19:50, you left the Attic and headed towards Kitchen.'
+        arrival = 'At 19:52, you entered the Kitchen.'
+        capture = ('At 19:57, you took a photograph in the Kitchen. '
+                   'The photograph shows Dave, Jerry there at that moment.')
+        for text in (witness, departure, arrival, capture):
+            self.assertEqual(texts.count(text), 1)
+        self.assertLess(texts.index(witness), texts.index(departure))
+        self.assertLess(texts.index(departure), texts.index(arrival))
+        self.assertLess(texts.index(arrival), texts.index(capture))
+        self.assertFalse(any('Visible dead bodies: Hank' in text for text in texts))
+        self.assertFalse(any('take a photograph' in record.text for record in self.window.history_records))
+        self.press('end')
+        self.assertEqual(self.window._night_world_minute, 20 * 60 + 30)
+        self.assertEqual(self.window.characters['Jerry']['experiences'][-1].text,
+                         'At 20:30, you were in the Kitchen.')

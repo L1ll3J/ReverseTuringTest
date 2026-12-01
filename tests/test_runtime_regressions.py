@@ -1107,7 +1107,10 @@ class RuntimeRegressionTests(unittest.TestCase):
                       (("Hank", "Kitchen"), ("Jerry", "Attic"), ("Dave", "Attic"))}
         def schedule(day, assigned):
             state = NightArrivals(day, assigned, initial_count=3)
-            state.events = tuple(replace(event, minute=19*60+42 if event.body_id == self.window.body_id("Hank") else 19*60+40+index) for index, event in enumerate(state.events))
+            state.events = tuple(sorted(
+                (replace(event, minute=19*60+42 if event.body_id == self.window.body_id("Hank")
+                         else 19*60+40+index) for index, event in enumerate(state.events)),
+                key=lambda event: (event.minute, event.event_id)))
             return state
         with patch.object(game, 'assign_guest_rooms', return_value=placements), patch.object(game, 'NightArrivals', side_effect=schedule):
             self.window.run_action_phase()
