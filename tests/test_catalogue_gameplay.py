@@ -233,6 +233,25 @@ class CatalogueGameplayTests(unittest.TestCase):
     def test_blocked_player_without_proxies_starts_character_votes_without_own_input(self):
         self.check_blocked_player_ballot_routing(())
 
+    def test_all_blocked_bodies_complete_vote_without_input_or_ai_and_unearned_paper_unlock(self):
+        for character in tuple(self.window.characters):
+            self.use("cold_feet", character)
+        self.use("spare_paper")
+        self.use("majority_charter")
+        self.use("soul", "Dave")
+        self.use("cold_feet", "Alex")
+        with patch.object(self.window, "start_ai_request") as requests:
+            self.window.run_voting_phase()
+        self.assertTrue(self.window.voting_resolved)
+        self.assertFalse(self.window.awaiting_player_vote)
+        self.assertIsNone(self.window.ballot_actor)
+        self.assertFalse(requests.called)
+        self.assertTrue(all(vote == "NONE" for vote in self.window.votes.values()))
+        self.assertTrue(any("No one could cast a ballot" in event.text for event in self.window.public_events))
+        self.assertNotIn("coalition_contract", self.window.profile.unlocked)
+        self.assertNotIn("presidential_decree", self.window.profile.unlocked)
+        self.assertNotIn("cold_feet", self.window.profile.unlocked)
+
     def test_skipped_vote_does_not_award_survival_challenges_or_consume_armed_ballot_rules(self):
         self.use("cold_feet","Dave")
         self.use("coalition_contract","Jerry")

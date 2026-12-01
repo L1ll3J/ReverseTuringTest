@@ -123,6 +123,36 @@ class CatalogueExpansionTests(unittest.TestCase):
         self.assertFalse(replay.is_new)
         self.assertEqual(replay.events,result.events)
 
+    def test_all_blocked_vote_resolves_once_and_consumes_actual_vote_effects(self):
+        for target in ("a", "b", "c"):
+            self.use("cold_feet", target)
+        self.use("spare_paper")
+        self.use("majority_charter")
+        self.use("coalition_contract", "b")
+        self.use("stay_of_execution", "b")
+        swapped = tuple(replace(body, is_npc=True, mind_id="am") if body.body_id == "p" else
+                        replace(body, is_npc=False, mind_id="pm") if body.body_id == "a" else body
+                        for body in self.bodies)
+        self.context = replace(self.context, actor_body_id="a", bodies=swapped)
+        self.use("cold_feet", "p")
+        snapshot = self.rules.open_vote("blocked", swapped, "a", day=1)
+        self.assertTrue(all(weight == 0 for weight in snapshot.weights.values()))
+        result = self.rules.resolve_vote("blocked", {})
+        self.assertEqual(result.outcome, "no_ballots")
+        self.assertEqual(dict(result.counts), {})
+        self.assertIsNone(result.executed_body_id)
+        self.assertEqual(result.tied_targets, ())
+        self.assertEqual([event.event_type for event in result.events], ["ballot_withheld"] * 4)
+        replay = self.rules.resolve_vote("blocked", {})
+        self.assertFalse(replay.is_new)
+        self.assertEqual(replay.events, result.events)
+        following = self.rules.open_vote("following", swapped, "a", day=2)
+        self.assertTrue(all(weight == 1 for weight in following.weights.values()))
+        self.assertEqual(following.bonus, 0)
+        self.assertFalse(following.majority_required)
+        self.assertEqual(following.execution_stays, ())
+        self.assertIsNone(following.coalition_subject_id)
+
     def test_coalition_uses_proxy_ballot_and_own_extra_copies(self):
         self.use("coalition_contract","a")
         self.use("spare_paper")
@@ -132,6 +162,23 @@ class CatalogueExpansionTests(unittest.TestCase):
         self.assertEqual(snapshot.coalition_subject_id,"a")
         replay=self.rules.resolve_vote("v",{"p":"c","b":"c","c":"NONE"})
         self.assertFalse(replay.is_new)
+
+    def test_blocked_owner_cannot_regain_a_ballot_from_coalition_and_replay_is_stable(self):
+        self.use("coalition_contract", "b")
+        self.use("cold_feet", "a")
+        swapped = tuple(replace(body, is_npc=True, mind_id="am") if body.body_id == "p" else
+                        replace(body, is_npc=False, mind_id="pm") if body.body_id == "a" else body
+                        for body in self.bodies)
+        snapshot = self.rules.open_vote("blocked-owner", swapped, "a", day=1)
+        ballots = {"p": "NONE", "b": "c", "c": "NONE"}
+        effective = dict(snapshot.effective_ballots(ballots))
+        self.assertEqual(effective["a"], "NONE")
+        self.assertEqual(dict(snapshot.effective_ballots(effective)), effective)
+        result = self.rules.resolve_vote("blocked-owner", ballots)
+        replay = self.rules.resolve_vote("blocked-owner", effective)
+        self.assertFalse(replay.is_new)
+        self.assertEqual(replay.counts, result.counts)
+        self.assertEqual(replay.events, result.events)
 
     def test_coalition_self_vote_becomes_abstention_and_cannot_stack_or_cycle(self):
         self.use("coalition_contract","a")

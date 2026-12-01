@@ -4553,7 +4553,9 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
             self.add_public_event(message, "Voting")
 
         self.apply_item_events(result.events)
-        if result.outcome == "no_majority":
+        if result.outcome == "no_ballots":
+            self.add_public_event("No one could cast a ballot. No one was voted out.", "Voting")
+        elif result.outcome == "no_majority":
             self.add_public_event("No nominee received more than half of the eligible voting weight. No one was voted out.", "Voting")
         elif result.outcome == "skip":
             self.add_public_event("The group decided not to rush to conclusions and no one was voted out.", "Voting")
@@ -4581,7 +4583,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         if self.player_alive and not self.game_over:
             if result.outcome != "skipped":
                 self.queue_progress("survived_vote")
-                if self.vote_snapshot.bonus > 0:
+                if self.vote_snapshot.weights.get(self.vote_snapshot.owner_body_id, 0) > 1:
                     self.queue_progress("survived_spare_paper_vote")
                 living_ids = {body.body_id for body in self.body_states() if body.alive and body.is_npc}
                 if self.witness_body_ids & living_ids:

@@ -213,7 +213,8 @@ class VoteSnapshot:
             if voter in result and result[voter] != "NONE":
                 raise ItemRuleError("A blocked voter cannot submit a ballot")
             result[voter] = "NONE"
-        if self.coalition_subject_id is not None and self.coalition_subject_id in result:
+        if (self.owner_body_id not in self.blocked_voters
+                and self.coalition_subject_id is not None and self.coalition_subject_id in result):
             target = result[self.coalition_subject_id]
             result[self.owner_body_id] = "NONE" if target == self.owner_body_id else target
         return MappingProxyType(result)
@@ -1096,8 +1097,10 @@ class PlayerItemRules:
                 events.append(self._event("weighted_vote", snapshot.day, item_id="spare_paper", target_body_id=voter,
                                           public_text=WEIGHTED_BALLOT_PUBLIC.format(
                                               voter=labels[voter], target=labels.get(target, "NONE"), weight=weight)))
-        leaders = tuple(sorted(target for target, count in counts.items() if count == max(counts.values())))
-        outcome = "tie" if len(leaders) > 1 else ("skip" if leaders[0] == "NONE" else "execution")
+        leaders = tuple(sorted(target for target, count in counts.items()
+                               if count == max(counts.values()))) if counts else ()
+        outcome = ("no_ballots" if not leaders else "tie" if len(leaders) > 1
+                   else "skip" if leaders[0] == "NONE" else "execution")
         if outcome == "execution" and snapshot.majority_required and counts[leaders[0]] * 2 <= sum(weights.values()):
             outcome = "no_majority"
         executed = leaders[0] if outcome == "execution" else None
