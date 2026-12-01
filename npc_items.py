@@ -50,12 +50,16 @@ class CameraSnapshot:
     owner_body_id: str | None = None
     occupant_body_ids: tuple[str, ...] = ()
     captured_at: str | None = None
+    corpses: tuple[str, ...] = ()
+    corpse_body_ids: tuple[str, ...] = ()
 
     def __post_init__(self):
         _validate_capture_time(self.captured_at)
         object.__setattr__(self, "occupants", tuple(self.occupants))
         object.__setattr__(self, "flavour", tuple(self.flavour))
         object.__setattr__(self, "occupant_body_ids", tuple(self.occupant_body_ids))
+        object.__setattr__(self, "corpses", tuple(self.corpses))
+        object.__setattr__(self, "corpse_body_ids", tuple(self.corpse_body_ids))
         if self.captured_at is not None:
             object.__setattr__(self, "capture_stage", "night_clock")
 
@@ -63,10 +67,11 @@ class CameraSnapshot:
         people = " and ".join(self.occupants)
         scene = " ".join(self.flavour)
         timing = f"at {self.captured_at} " if self.captured_at is not None else ""
+        bodies = f"Visible dead bodies: {' and '.join(self.corpses)}. " if self.corpses else ""
         return (
             f"The Detective presents a genuine photograph taken by {self.owner} "
             f"{timing}during night {self.round_number}. Visible room: {self.room}. "
-            f"Visible people: {people}. {scene} "
+            f"Visible people: {people}. {bodies}{scene} "
             "It is a single still image of that moment; it shows no movements "
             "before or after. No readable clock, date or writing is visible. "
             "No additional people, identifiable silhouettes or reflections are visible. "
@@ -160,6 +165,7 @@ class NPCItemState:
         time: str,
         appearance_names: Mapping[str, str] | None = None,
         body_ids: Mapping[str, str] | None = None,
+        corpses: Mapping[str, Iterable[str]] | None = None,
     ) -> CameraSnapshot | None:
         """Capture an actual clock event once, retaining its original scene on replay.
 
@@ -181,17 +187,21 @@ class NPCItemState:
             return None
         rooms = {room: tuple(people) for room, people in room_assignments.items()}
         photo = self._snapshot(round_number, owner, rooms, living,
-                               dict(appearance_names or {}), dict(body_ids or {}), time=time)
+                               dict(appearance_names or {}), dict(body_ids or {}), time=time,
+                               corpses=corpses)
         self._photos_by_night[round_number] = (photo,)
         return photo
 
     @staticmethod
-    def _snapshot(round_number, owner, rooms, living, names, identifiers, *, time=None):
+    def _snapshot(round_number, owner, rooms, living, names, identifiers, *, time=None, corpses=None):
         locations = [room for room, people in rooms.items() if owner in people]
         if len(locations) != 1:
             raise ValueError("A living camera holder must occupy exactly one room")
         room = locations[0]
         occupants = tuple(sorted(set(rooms[room]) & living))
+        visible_corpses = tuple(sorted(set((corpses or {}).get(room, ()))))
+        if living.intersection(visible_corpses):
+            raise ValueError("A photograph cannot show the same person alive and dead")
         canonical_owner = names.get(owner, owner)
         owner_detail = OWNER_DETAILS.get(owner)
         flavour = tuple(detail for detail in (
@@ -202,6 +212,8 @@ class NPCItemState:
             owner_body_id=identifiers.get(owner),
             occupant_body_ids=tuple(identifiers[person] for person in occupants) if identifiers else (),
             captured_at=time,
+            corpses=tuple(names.get(person, person) for person in visible_corpses),
+            corpse_body_ids=tuple(identifiers[person] for person in visible_corpses) if identifiers else (),
         )
 
     def present_morning(self, round_number: int, publish: Callable[[str], None]) -> tuple[CameraSnapshot, ...]:

@@ -215,6 +215,43 @@ class NPCItemTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             CameraSnapshot(1, "Hank", "Kitchen", ("Hank",), (), captured_at="25:00")
 
+    def test_timed_photo_records_only_explicit_corpses_in_the_captured_room(self):
+        state = NPCItemState({"Debra": "camera"})
+        rooms = {"Kitchen": ["Debra", "Alex", "Hank", "Absent"], "Attic": ["Jerry"]}
+        corpses = {"Kitchen": ["Hank"], "Attic": ["Jerry"]}
+        names = {"Debra": "Owen", "Hank": "Dave"}
+        identifiers = {person: "body:" + person for person in ("Debra", "Alex", "Hank", "Jerry")}
+        photo = state.capture_moment(1, "Debra", rooms, ("Debra", "Alex"), time="20:00",
+                                     corpses=corpses, appearance_names=names, body_ids=identifiers)
+        self.assertEqual(photo.occupants, ("Alex", "Owen"))
+        self.assertEqual(photo.corpses, ("Dave",))
+        self.assertEqual(photo.corpse_body_ids, ("body:Hank",))
+        description = photo.public_description()
+        self.assertIn("Visible dead bodies: Dave.", description)
+        self.assertNotIn("Jerry", description)
+        self.assertNotIn("Absent", description)
+        self.assertNotIn("body:Hank", description)
+        names["Hank"] = "Alex"
+        corpses["Kitchen"].clear()
+        identifiers.clear()
+        replay = state.capture_moment(1, "Debra", {"Attic": ["Debra"]}, ("Debra",), time="20:10")
+        self.assertIs(replay, photo)
+        self.assertEqual(photo.public_description(), description)
+        self.assertEqual(photo.corpses, ("Dave",))
+        self.assertEqual(state.trace_state()["photos"][0]["corpse_body_ids"], ("body:Hank",))
+
+    def test_corpses_are_optional_and_living_subjects_cannot_be_explicit_corpses(self):
+        state = NPCItemState({"Debra": "camera"})
+        rooms = {"Kitchen": ["Debra", "Hank"]}
+        with self.assertRaises(ValueError):
+            state.capture_moment(1, "Debra", rooms, ("Debra", "Hank"), time="20:00",
+                                 corpses={"Kitchen": ["Hank"]})
+        self.assertEqual(state.trace_state()["photos"], [])
+        photo = state.capture_moment(1, "Debra", rooms, ("Debra",), time="20:00")
+        self.assertEqual((photo.corpses, photo.corpse_body_ids), ((), ()))
+        self.assertNotIn("Visible dead bodies:", photo.public_description())
+        self.assertNotIn("Hank", photo.public_description())
+
 
 if __name__ == "__main__":
     unittest.main()
