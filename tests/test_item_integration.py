@@ -415,7 +415,10 @@ class ItemIntegrationTests(unittest.TestCase):
             self.assertNotIn("booby_trap", next_window.run_item_pool)
             self.assertIn("presidential_decree", next_window.run_item_pool)
             self.assertEqual(next_window.item_drafts.eligible_item_ids, next_window.run_item_pool)
-            with patch.object(next_window.item_drafts._rng, "random", return_value=.99):
+            def prefer_earned_reward(candidates):
+                return next((item for item in ("presidential_decree", "revolver") if item in candidates), candidates[0])
+            with patch.object(next_window.item_drafts._rng, "random", return_value=.99), patch.object(
+                    next_window.item_drafts._rng, "choice", side_effect=prefer_earned_reward):
                 next_window.choose_room("Attic")
             offer = next_window.item_drafts.pending_offer
             self.assertIsNotNone(offer)
