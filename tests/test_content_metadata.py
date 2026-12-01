@@ -14,8 +14,8 @@ class ContentMetadataTests(unittest.TestCase):
     def test_metadata_matches_every_implemented_item_without_unfinished_entries(self):
         items = {entry.content_id: entry for entry in CONTENT_CATALOGUE if entry.category == "item"}
         self.assertEqual(tuple(items), tuple(ITEM_CATALOGUE))
-        self.assertEqual(len(items), 25)
-        self.assertEqual(sum(entry.default for entry in items.values()), 18)
+        self.assertEqual(len(items), 33)
+        self.assertEqual(sum(entry.default for entry in items.values()), 21)
         self.assertTrue(items["love_potion"].default)
         self.assertTrue(items["soul"].default)
         for item_id, entry in items.items():
@@ -28,6 +28,11 @@ class ContentMetadataTests(unittest.TestCase):
 
     def test_optional_routes_use_completed_conditions_and_enable_only_after_unlock(self):
         routes = {
+            "red_glove": "survived_stolen_self_vote",
+            "cupids_dare": "love_and_soul_used",
+            "letter_of_introduction": "two_banana_recipients",
+            "cold_feet": "survived_voluntary_abstention",
+            "coalition_contract": "survived_spare_paper_vote",
             "guardian_angel": "coin_survived_run_alive",
             "booby_trap": "marked_kill_completed",
             "presidential_decree": "survived_spare_paper_vote",
