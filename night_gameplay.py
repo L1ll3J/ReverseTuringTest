@@ -199,8 +199,18 @@ class NightGameplay:
         self._tactical_busy = False
         if self.game_over:
             return
-        self.observe_house_room(room, tuple(name for name in self.room_assignments[room]
-                                           if self.characters.get(name, {}).get('alive')))
+        observed = tuple(name for name in self.room_assignments[room]
+                         if self.characters.get(name, {}).get('alive'))
+        self.observe_house_room(room, observed)
+        if observed:
+            names = ', '.join(self.perceived_actor(name) for name in observed)
+            self.record_history(f'At {clock.time}, you saw {names} in the {room}.', display=True)
+        else:
+            has_corpse = any(record.day == self.round_number and record.room_id == room
+                             for record in self.item_deaths.values()) or any(
+                                 attack['killed'] and attack['room'] == room for attack in self.night_attacks)
+            fact = 'held no living guests' if has_corpse else 'was empty'
+            self.record_history(f'At {clock.time}, the {room} {fact}.', display=True)
         self.trace_action('night_step', step=action)
         self.offer_room_item(room, self.resume_tactical_night)
 
