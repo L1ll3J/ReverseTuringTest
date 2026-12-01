@@ -37,6 +37,12 @@ class DialogueLine:
     speaker: str
     text: str
     addressee: str | None = None
+    speaker_mind_id: str | None = None
+
+    def __post_init__(self):
+        if self.speaker_mind_id is not None and (
+                not isinstance(self.speaker_mind_id, str) or not self.speaker_mind_id.strip()):
+            raise ValueError("A dialogue author requires a nonempty mind identifier")
 
 
 APPEARANCE_LABELS = """<appearance_labels>
@@ -99,6 +105,7 @@ class CharacterContext:
     dialogue: tuple[DialogueLine, ...]
     current_feelings: tuple[CurrentFeeling, ...] = ()
     self_identity: SelfIdentity | None = None
+    mind_id: str | None = None
 
     @property
     def reference(self) -> str:
@@ -111,6 +118,8 @@ class CharacterContext:
             raise ValueError("Self identity must be a typed snapshot")
         if any(not isinstance(feeling, CurrentFeeling) for feeling in self.current_feelings):
             raise ValueError("Current feelings must be typed snapshots")
+        if self.mind_id is not None and (not isinstance(self.mind_id, str) or not self.mind_id.strip()):
+            raise ValueError("A character author requires a nonempty mind identifier")
 
 
 @dataclass(frozen=True)
@@ -153,20 +162,21 @@ def _append_records(
         ET.SubElement(section, "record", attributes).text = record.text
 
 
+def _utterance(line: DialogueLine) -> ET.Element:
+    attributes = {"round": str(line.round_number), "speaker": line.speaker}
+    if line.addressee is not None:
+        attributes["addressee"] = line.addressee
+    element = ET.Element("utterance", attributes)
+    element.text = line.text
+    return element
+
+
 def _append_dialogue(parent: ET.Element, dialogue: tuple[DialogueLine, ...]) -> None:
     section = ET.SubElement(parent, "public_dialogue")
-    for line in dialogue:
-        attributes = {"round": str(line.round_number), "speaker": line.speaker}
-        if line.addressee is not None:
-            attributes["addressee"] = line.addressee
-        ET.SubElement(
-            section,
-            "utterance",
-            attributes,
-        ).text = line.text
+    section.extend(_utterance(line) for line in dialogue)
 
 
-def render_character_context(context: CharacterContext) -> str:
+def render_character_context(context: CharacterContext, *, include_dialogue: bool = True) -> str:
     root = ET.Element(
         "character_context",
         {"character": context.reference, "round": str(context.state.round_number)},
@@ -186,8 +196,19 @@ def render_character_context(context: CharacterContext) -> str:
         root, "dispositions", context.dispositions, "disposition", context.reference
     )
     _append_records(root, "public_events", context.public_events, "public_event")
-    _append_dialogue(root, context.dialogue)
+    if include_dialogue:
+        _append_dialogue(root, context.dialogue)
     return ET.tostring(root, encoding="unicode")
+
+
+def render_character_messages(context: CharacterContext) -> list[dict[str, str]]:
+    """Replay committed speech from this mind's perspective, without exposing author IDs."""
+    messages = [{"role": "user", "content": render_character_context(context, include_dialogue=False)}]
+    for line in context.dialogue:
+        own_speech = context.mind_id is not None and line.speaker_mind_id == context.mind_id
+        messages.append({"role": "assistant" if own_speech else "user",
+                         "content": ET.tostring(_utterance(line), encoding="unicode")})
+    return messages
 
 
 def render_selector_context(

@@ -125,13 +125,14 @@ class AIRuntimeTests(unittest.TestCase):
         self.response({"target": "Alex"})
         self.assertEqual(self.runtime.vote(self.context), "Alex")
         vote = self.client.responses.parse.call_args.kwargs
-        self.assertEqual(speech["input"][1], vote["input"][1])
+        self.assertEqual(speech["input"][1:], vote["input"][1:])
         self.assertEqual(ET.fromstring(speech["input"][0]["content"]).find("task").get("name"), "speech")
         self.assertEqual(ET.fromstring(vote["input"][0]["content"]).find("task").get("name"), "vote")
         for request in (speech, vote):
             self.assertIn("private-observation-secret", request["input"][1]["content"])
             self.assertIn('round="1"', request["input"][1]["content"])
-            self.assertIn("I was in the library.", request["input"][1]["content"])
+            self.assertNotIn("public_dialogue", request["input"][1]["content"])
+            self.assertEqual(ET.fromstring(request["input"][2]["content"]).text, "I was in the library.")
             self.assertFalse(request["store"])
             self.assertEqual(request["reasoning"], {"effort": "low"})
             self.assertEqual(request["timeout"], 45)
@@ -302,12 +303,20 @@ class AIRuntimeTests(unittest.TestCase):
             SimpleNamespace(type="message", content=[SimpleNamespace(type="output_text", text='{"target":"Alex"}')]),
         ]
         self.response({"target": "Alex"}, output=output)
-        self.runtime.vote(self.context)
+        context = replace(self.context, mind_id="private-jerry-mind", dialogue=(
+            DialogueLine(1, "Alex", "Where were you?", "Jerry", "private-player-mind"),
+            DialogueLine(1, "Jerry", "I was in the library.", None, "private-jerry-mind"),
+            DialogueLine(2, "Dave", "Jerry, answer me.", "Jerry", "private-dave-mind"),
+        ))
+        self.runtime.vote(context)
         text = trace.run_dir.joinpath("events.jsonl").read_text(encoding="utf-8")
         records = [json.loads(line) for line in text.splitlines()]
         start = next(record for record in records if record["kind"] == "request_started")
         actual = self.client.responses.parse.call_args.kwargs
         self.assertEqual(start["payload"]["input"], actual["input"])
+        self.assertEqual([message["role"] for message in actual["input"]],
+                         ["system", "user", "user", "assistant", "user"])
+        self.assertNotIn("private-jerry-mind", str(actual["input"]))
         self.assertEqual(start["payload"]["output_schema"], actual["text_format"].model_json_schema())
         self.assertEqual(start["payload"]["actor"], "Jerry")
         self.assertEqual(start["payload"]["task"], "vote")
