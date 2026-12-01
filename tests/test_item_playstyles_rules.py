@@ -123,6 +123,27 @@ class PlaystyleRulesTests(unittest.TestCase):
         self.assertEqual(second.events[0].recipient_mind_id, "bm")
         self.assertFalse(self.rules.resolve_entry("two", "Cellar", (self.bodies[2],), 2).is_new)
 
+    def test_unused_previous_night_preparation_can_be_replaced_but_not_duplicated(self):
+        for item, trigger in (("tin_can_chime", "entry_chime_triggered"),
+                              ("banana_peel", "entrant_slipped")):
+            with self.subTest(item=item):
+                inventory = Inventory("owner")
+                rules = PlayerItemRules("owner", inventory)
+                first = inventory.grant(item)
+                rules.use_item(first.instance_id, self.context, room_id="Cellar")
+                rules.begin_night(2, self.bodies)
+                second = inventory.grant(item)
+                context = replace(self.context, day=2)
+                effect = rules.use_item(second.instance_id, context, room_id="Cellar")[0]
+                self.assertEqual(effect.due_day, 3)
+                duplicate = inventory.grant(item)
+                with self.assertRaises(ItemRuleError):
+                    rules.use_item(duplicate.instance_id, context, room_id="Cellar")
+                self.assertIn(duplicate, inventory.entries)
+                rules.begin_night(3, self.bodies)
+                result = rules.resolve_entry("new-night", "Cellar", (self.bodies[1],), 3)
+                self.assertEqual([event.event_type for event in result.events], [trigger])
+
     def test_sound_cover_is_body_bound_once_per_attack_and_night(self):
         self.use("thunder_bottle")
         self.assertFalse(self.rules.consume_sound_cover("early", "p", 1))

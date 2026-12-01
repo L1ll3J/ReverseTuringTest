@@ -564,7 +564,7 @@ class PlayerItemRules:
             raise ItemRuleError("A sound cover is already prepared for this body and night")
         if entry.item_id in {"tin_can_chime", "banana_peel"}:
             effects = self._entry_chimes if entry.item_id == "tin_can_chime" else self._peels
-            if room_id in effects:
+            if effects.get(room_id) == context.day + 1:
                 raise ItemRuleError("This room already has that preparation")
         loan_choices = ()
         if entry.item_id == "loan_shark":
