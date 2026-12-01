@@ -9,6 +9,7 @@ import test_night_behavior as night_fixtures
 import test_runtime_regressions as runtime_fixtures
 from ai_context import FeelingKind, SpeechProposal
 from house_view import RoomObservation, observation_text
+from game_rules import ItemEvent
 from identity_state import IdentityState
 from item_playstyles_gameplay import ItemPlaystylesGameplay
 from night_perceptions import SoundEvent, SoundKind, SoundObserver, project_sound
@@ -296,6 +297,29 @@ class NightPlaystyleTests(unittest.TestCase):
         self.assertIn(start, tea[0])
         self.assertIn(window.tactical_night.time, tea[0])
         self.assertFalse(any('shared tea' in record.text for record in self.memories('Debra')))
+
+    def test_slip_event_has_local_witnesses_and_departure_is_recorded_only_when_it_occurs(self):
+        self.open_night()
+        self.enter('Kitchen')
+        window = self.window
+        body = window.body_id('Dave')
+        self.assertIn('Dave', window.room_assignments['Kitchen'])
+        minute = window.tactical_night.minute
+        event = ItemEvent('visible-slip', 'entrant_slipped', window.round_number,
+                          item_id='banana_peel', target_body_id=body, target_name='Dave',
+                          recipient_mind_id=window.mind_id('Dave'), room_id='Kitchen',
+                          phase='action', minute=minute)
+        # Exercise projection of an engine result against real current occupants.
+        window.apply_item_events((event,))
+        witness = [record.text for record in self.memories('Hank')]
+        self.assertTrue(any('saw Dave slip on a banana peel' in text for text in witness))
+        self.assertFalse(any('Dave leave' in text for text in witness))
+        self.assertFalse(any('slip on a banana peel' in record.text for record in self.memories('Debra')))
+        self.assertIn('Dave', window.room_assignments['Kitchen'])
+        window.advance_reactive_world(minute + 2)
+        self.assertNotIn('Dave', window.room_assignments['Kitchen'])
+        self.assertTrue(any('saw Dave leave the Kitchen' in record.text for record in self.memories('Hank')))
+        self.assertFalse(any('slip on a banana peel' in record.text for record in window.public_events))
 
     def test_npc_peel_forces_actual_move_without_inventing_a_corpse(self):
         self.prepare('banana_peel', 'Attic')

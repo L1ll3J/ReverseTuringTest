@@ -207,13 +207,18 @@ class ItemPlaystylesGameplay:
         self._slip_bruises.add(body)
         time = self.format_night_time(minute)
         text = f'At {time}, you slipped on a banana peel as you entered the {room}, bruising yourself.'
+        for observer, mind, _ in tuple(self.night_people(room)):
+            if observer != body:
+                self.notice_night_event(observer, event.event_id + ':slip', minute,
+                    f'At {time}, you saw {event.target_name} slip on a banana peel at the entrance to the {room}, bruising themselves.',
+                    mind=mind)
         if body == self.body_id(self.player_name):
             self.record_history(text, display=True)
             self.close_tea_interval(minute, leaving_body=body)
             for observer, mind, _ in tuple(self.night_people(room)):
                 if observer != body:
                     self.notice_night_event(observer, event.event_id + ':departure', minute,
-                        f'At {time}, you saw {event.target_name} slip, then leave the {room} and head outside.',
+                        f'At {time}, you saw {event.target_name} leave the {room} and head outside.',
                         mind=mind)
             self.night_arrivals.committed_room = None
             self.tactical_night.retreat_outside(event.event_id)
