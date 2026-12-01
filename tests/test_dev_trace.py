@@ -1,5 +1,7 @@
 """Local trace capture contracts, including real Qt job and action boundaries."""
 
+from dataclasses import replace
+import random
 import concurrent.futures
 from hashlib import sha256
 import json
@@ -23,6 +25,7 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
 from dev_trace import TraceRun, development_mode, source_fingerprint
+from night_arrivals import NightArrivals
 import main as game
 
 
@@ -204,15 +207,12 @@ class GameTraceTests(unittest.TestCase):
         self.assertTrue(condition(), "Queued trace operation did not complete")
 
     def test_hard_mode_records_night_assignments_and_actual_simple_kill(self):
-        bare = next(weapon for weapon in self.window.weapons if weapon["id"] == "bare")
-        with patch.object(self.window, "run_conversation_loop"):
-            self.window.select_weapon_and_start(bare)
-            self.window.item_drafts = None
-            while not self.window.night_arrivals.complete:
-                self.window.loiter_button.click()
-            room = next(room for room, occupants in self.window.room_assignments.items() if len(occupants) == 1)
-            victim = self.window.room_assignments[room][0]
+        self.prepare_night('bare', {'Attic':['Jerry'], 'Kitchen':['Dave'], 'Library':['Hank'],
+                                    'Basement':['Debra'], 'Cellar':['Owen']})
+        room, victim = 'Attic', 'Jerry'
+        with patch.object(self.window, 'run_conversation_loop'):
             self.window.choose_room(room)
+            self.act('attack', victim)
         records = events(self.window.trace)
         assigned = next(record for record in records if record["kind"] == "action_applied" and record["payload"]["action"] == "night_arrivals_started")
         self.assertEqual(len(assigned["payload"]["arrivals"]), 5)
@@ -263,17 +263,29 @@ class GameTraceTests(unittest.TestCase):
     def prepare_night(self, weapon_id, assignments):
         self.window.selected_weapon = next(weapon for weapon in self.window.weapons if weapon["id"] == weapon_id)
         plan = {self.window.body_id(name): room for room, names in assignments.items() for name in names}
-        with patch.object(game, "assign_guest_rooms", return_value=plan):
+        def schedule(night, assigned):
+            state = NightArrivals(night, assigned, rng=random.Random(3), initial_count=min(3, len(assigned)))
+            state.events = tuple(replace(event, minute=19*60+30+index*2 if index < 3 else 19*60+46+index-3) for index, event in enumerate(state.events))
+            return state
+        with patch.object(game, 'assign_guest_rooms', return_value=plan), patch.object(game, 'NightArrivals', side_effect=schedule):
             self.window.run_action_phase()
         self.window.item_drafts = None
+        self.window.loiter_button.click()
+
+    def act(self, kind, target=None):
+        if target is not None:
+            self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id(target)))
+        self.window.night_action_buttons[kind].click()
 
     def test_remote_explosion_records_all_actual_deaths_and_resolved_crime_scene(self):
         self.prepare_night("c4", {"Attic": [], "Kitchen": ["Jerry", "Dave"],
                                   "Library": ["Hank"], "Basement": ["Debra"], "Cellar": ["Owen"]})
-        self.window.c4_target_room = "Kitchen"
-        self.window.apply_weapon_gating()
         with patch.object(self.window, "run_conversation_loop"):
+            self.window.choose_room("Kitchen")
+            self.act('plant')
             self.window.choose_room("Attic")
+            self.act('detonate')
+            self.act('end')
             self.assertIsNotNone(self.window.weapon_aftermath_panel)
             self.window.keep_weapon_button.click()
         records = events(self.window.trace)
@@ -281,16 +293,15 @@ class GameTraceTests(unittest.TestCase):
         self.assertCountEqual(explosion["payload"]["victims"], ["Jerry", "Dave"])
         snapshot = next(record for record in records if record["kind"] == "state_snapshot" and record["payload"]["reason"] == "explosion_resolved")["payload"]["state"]
         self.assertEqual(snapshot["new_crime_scenes"], ["Kitchen"])
-        self.assertEqual(snapshot["_override_murder_room"], "Kitchen")
+        self.assertEqual(snapshot["night_clock"]["planted_room"], "Kitchen")
         self.assertTrue(all(not snapshot["characters"][victim]["alive"] for victim in ("Jerry", "Dave")))
 
     def test_controlled_kill_records_controller_target_and_actual_locations(self):
-        self.prepare_night("blackmagic", {"Attic": [], "Kitchen": ["Dave"],
-                                          "Library": ["Jerry"], "Basement": ["Hank"], "Cellar": ["Debra", "Owen"]})
-        self.window.black_magic_controller, self.window.black_magic_target = "Jerry", "Dave"
-        self.window.apply_weapon_gating()
+        self.prepare_night("blackmagic", {"Attic": [], "Kitchen": ["Dave", "Jerry"],
+                                          "Library": [], "Basement": ["Hank"], "Cellar": ["Debra", "Owen"]})
         with patch.object(self.window, "run_conversation_loop"):
-            self.window.choose_room("Attic")
+            self.window.choose_room("Kitchen")
+            self.act("attack", "Dave")
         records = events(self.window.trace)
         resolved = next(record for record in records if record["kind"] == "action_applied" and record["payload"]["action"] == "controlled_kill_resolved")
         self.assertEqual((resolved["payload"]["controller"], resolved["payload"]["victim"]), ("Jerry", "Dave"))
@@ -305,6 +316,7 @@ class GameTraceTests(unittest.TestCase):
         self.window.append_speech("Alex", "An earlier statement.")
         with patch.object(self.window, "run_conversation_loop"):
             self.window.choose_room("Kitchen")
+            self.act("attack", "Dave")
         records = events(self.window.trace)
         identity = next(record for record in records if record["kind"] == "action_applied" and record["payload"]["action"] == "identity_changed")
         self.assertEqual((identity["payload"]["previous_body"], identity["payload"]["current_body"]), ("Alex", "Dave"))

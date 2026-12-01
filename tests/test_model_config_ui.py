@@ -73,8 +73,11 @@ class ModelConfigPanelTests(unittest.TestCase):
         client.responses.parse.return_value = SimpleNamespace(status="completed", output=[], output_parsed={"text": "A reply"})
         client.audio.transcriptions.create.return_value = SimpleNamespace(text="A draft")
         runtime = AIRuntime(config=config, client=client)
-        runtime._perform_request(config.speech_model, "<role />", "<context />", Result, on_response=lambda _response: None)
+        messages = [{"role": "system", "content": "<role />"},
+                    {"role": "user", "content": "<context />"}]
+        runtime._perform_request(config.speech_model, messages, Result, on_response=lambda _response: None)
         request = client.responses.parse.call_args.kwargs
+        self.assertEqual(request["input"], messages)
         self.assertFalse(request["store"])
         self.assertNotIn("stream", request)
         self.assertNotIn("service_tier", request)

@@ -62,11 +62,11 @@ $env:ALIBAI_PROFILE_PATH = Join-Path $env:TEMP 'AlibAi-development\profile.json'
 
 The profile directory is created when a write is needed. Writes use a sibling temporary file, atomic replacement, and a file lock. A sibling `.lock` file is expected. Malformed or unsupported profiles produce an error and remain unchanged; the application offers a progression retry instead of silently resetting them. Keep a backup before manually editing a profile.
 
-The weapon selection screen shows unlock goals. Bare Hands is available initially. Banana of Friendship, Muffle, and Spare Paper form the default item pool. Guardian Angel unlocks by surviving a vote. Newly unlocked content becomes available on the next run. Open the main menu's **Items** tab to browse the item catalogue, see unlock goals, and exclude unlocked optional items from the pool. Return to **Play** to enter your name, choose difficulty, and start. Default items remain in the pool. The weapon picker shows weapons and their unlock goals.
+The weapon selection screen shows unlock goals. Bare Hands is available initially. The starting item pool is defined in `content.py`. Guardian Angel unlocks by surviving a Coin use and finishing that run alive. Newly unlocked content becomes available on the next run. Open the main menu's **Items** tab to browse the item catalogue, see unlock goals, and exclude unlocked optional items from the pool. Return to **Play** to enter your name, choose difficulty, and start. Default items remain in the pool. The weapon picker shows weapons and their unlock goals.
 
-Each room's first entry in a run offers three distinct items to choose from or skip. A selected item stays in inventory until used. One slot can be rerolled once per run when the pool contains an alternative; the initial three-item pool has no alternative. Items are used during conversation decision points, with AI work finished. Invalid uses do not consume the item. The implemented item and unlock definitions live in `items.py`, `game_rules.py`, and `content.py`.
+Each room's first entry in a run offers three distinct items to choose from or skip. A selected item stays in inventory until used. One slot can initially be rerolled once per run when its tier contains an eligible alternative. Held item types are excluded until consumed. Items are used during conversation decision points, with AI work finished. Invalid uses do not consume the item. The implemented item and unlock definitions live in `items.py`, `game_rules.py`, and `content.py`.
 
-NPC Camera equipment is separate from player unlocks. A run has either no Camera or one publicly visible NPC holder. Its night snapshot is presented the following morning, including when the holder has died. It records one bounded scene before the player's attack and does not establish an alibi for the entire night.
+NPC Camera equipment is separate from player unlocks. A run has either no Camera or one NPC holder. Equipment is not exposed by an omniscient player roster. Its night snapshot is presented the following morning, including when the holder has died. It records a bounded scene at its scheduled clock time and does not establish an alibi for the entire night.
 
 ## Opt-in development traces
 
@@ -117,3 +117,41 @@ Remove-Item Env:ALIBAI_DEV_VOTE_MINIMUM -ErrorAction SilentlyContinue
 The regression suites use fake API responses, offscreen Qt widgets, temporary profiles and traces, and fake audio input. They do not establish live model quality or physical microphone compatibility. Use a manual development run to assess dialogue, visual layout, actual device behavior, and API model availability.
 
 Configuration and behavior references: `ai_runtime.py`, `main.py`, `dev_trace.py`, `progression.py`, `content.py`, `dictation.py`, and the corresponding modules under `tests/`.
+
+
+## Tactical night slice
+
+`TacticalNight` owns the six-step budget, action costs and replay receipts. `NightGameplay`
+projects actual actions into the existing house UI and private mind memories. Movement and
+waiting take one step (five minutes). Attacks resolve at the start of their action interval;
+arrivals and photographs then resolve in chronological order through its end. Entering no
+longer auto-attacks or drains future arrivals. Ending spends the remaining time and resolves
+the remaining evening events before the existing weapon-retention and morning flow.
+
+Bare Hands and Pen attack once for two steps. Knife attacks up to twice for one step each;
+actual kills leave blood, and cleanup costs two steps. Stopwatch and Voodoo attack once for
+three steps. Dark Magic requires two other living people in the player's current room; the
+controlled attacker remembers the control. C4 requires physical planting (two steps), an
+intervening move or wait, and detonation (one step), with a one-night cooldown. Its blast is
+simultaneous, can hit the player, and does not identify a remote attacker to its witnesses.
+Love spends two steps on a real shared encounter and mild lasting affection; it has no
+innate lethal action. Existing inventory effects remain available during discussion.
+
+Camera holders take one scheduled photograph five minutes after arrival, or at 19:45 for
+an earlier arrival. Dead holders cannot take a new photograph. Existing photographs survive
+the holder's death. The operator and actual people present remember the capture; its exact
+time and scene become public when the Detective presents it the next morning.
+
+Private experiences are retained independently of speaker selection. Attack recipients are
+frozen by mind and body at the event, before possession or death. Late arrivals can discover
+a corpse and carry a hearsay report elsewhere; they do not become retroactive witnesses.
+Guardian-prevented attempts are experiences too. Only an explicit memory-wipe effect moves
+the NPC recall boundary. There is no automatic summarisation or dialogue compression.
+
+Speech and vote requests contain system instructions, one private XML state snapshot, and
+a chronological chain of committed dialogue. Actual prior speech by that NPC's mind uses
+`assistant`; other people's speech, impersonation and unknown authors use `user`, each as
+labelled XML data. Authorship identifiers are internal and never rendered into model input.
+Unselected drafts are never committed dialogue. Traces record exactly the submitted messages.
+
+This section supersedes the older arrival and minimal-item milestone descriptions above.

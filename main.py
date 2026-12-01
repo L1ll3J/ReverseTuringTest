@@ -14,6 +14,7 @@ from conversation_flow import DirectReplyPolicy, GroupTurnSnapshot, TurnPreparat
 from conversation_widgets import DialogueView, ConversationStage, StageParticipant, character_art_path
 from message_view import DisplayRecord, MessageLog
 from house_view import HouseView, RoomObservation, ROOM_LABELS, ARTWORK_SIZE
+from night_gameplay import NightGameplay
 from night_arrivals import NightArrivals, assign_guest_rooms, flight_destination, room_capacity
 from weapon_aftermath import (WeaponAftermath, NightFacts, OBJECT_NAMES, OBJECT_DESCRIPTIONS,
                               PUBLIC_FINDING, PRIVATE_FINDING)
@@ -123,7 +124,7 @@ class AIWorker(QThread):
             self.result_ready.emit(result)
 
 
-class GameWindow(QMainWindow):
+class GameWindow(NightGameplay, QMainWindow):
     development_trace_notice = pyqtSignal(str, str)
     history_record_added = pyqtSignal(object)
     night_arrival_resolved = pyqtSignal(object)
@@ -165,23 +166,26 @@ class GameWindow(QMainWindow):
             {"id": "pen", "name": "Pen", "desc": "Before a kill, write a fake 'last note' your victim will be found with. "+
                                                   f"{int(self.weapon_pen_backfire*100)}% chance to implicate yourself.", "image": "icons/weapons/pen.png"},
             {"id": "knife", "name": "Knife",
-            "desc": "Your first kill leaves you bloodied. Clean up to hide the blood, or push on for one attack in another room.",
+            "desc": "Two fast attacks, 1 step each. Kills leave blood; cleaning up costs 2 steps. Movement costs time too.",
             "image": "icons/weapons/knife.png"},
 
             {"id": "c4", "name": "C4",
-            "desc": "Not very subtle. \n Allows you to kill from a distance. \n One night cooldown.",
+            "desc": "Plant in your room (2 steps), leave or wait, then detonate (1). The blast hits everyone there. One night cooldown.",
             "image": "icons/weapons/c4.png"},
 
             {"id": "stopwatch", "name": "Stopwatch",
-            "desc": "Witnesses to night kills will vouch for you instead of accuse.",
+            "desc": "A slow attack costs 3 steps. Witnesses remember a blur and feel compelled to vouch for you.",
             "image": "icons/weapons/polished-stopwatch.png"},
             {"id": "voodoo", "name": "Voodoo Blade", "desc": "Possess the body of whoever you stab; the body you previously inhabited is the one that is found dead.", "image": "icons/weapons/polished-voodoo.png"},
-            {"id": "blackmagic", "name": "Dark Magic", "desc": "Mind-control someone to kill for you each night, but they'll know it was you.", "image": "icons/weapons/polished-blackmagic.png"},
+            {"id": "blackmagic", "name": "Dark Magic", "desc": "Compel one person in your room to attack another (2 steps). They remember your control. You must be there.", "image": "icons/weapons/polished-blackmagic.png"},
             {"id": "love", "name": "Love",
-            "desc": "\n Can't we all just get along?",
+            "desc": "Spend 2 steps building affection and a real shared encounter. No innate attack: rely on items for kills.",
             "image": "icons/weapons/love.png"}
         ]
 
+
+        for weapon in self.weapons:
+            weapon["desc"] = self.NIGHT_WEAPON_DESCRIPTIONS[weapon["id"]]
 
         # For ESC menu
         self._esc_overlay = None
@@ -199,6 +203,7 @@ class GameWindow(QMainWindow):
         self.old_crime_scenes = []
         self.room_assignments = {}
         self.night_arrivals = None
+        self.tactical_night = None
         self._night_known_alive_bodies = None
         self._arrival_entry_events = set()
         self._arrival_memory_receipts = set()
@@ -1035,7 +1040,7 @@ class GameWindow(QMainWindow):
                           is_new=decision.is_new)
         return decision
 
-    def commit_attack(self, target, room, attacker=None, weapon_id=None):
+    def commit_attack(self, target, room, attacker=None, weapon_id=None, *, observer_snapshot=None):
         if not self.characters.get(target, {}).get("alive"):
             return False
         self.ensure_body_ids()
@@ -1046,10 +1051,18 @@ class GameWindow(QMainWindow):
                   "player_attack": attacker == self.player_name,
                   "target_label": target, "target_body_id": self.body_id(target),
                   "corpse_label": target, "corpse_body_id": self.body_id(target),
+                  "pen_note": self.pending_pen_note_text if weapon_id == "pen" else None,
                   "attacker_name": self.perceived_actor(attacker), "target_name": self.perceived_actor(target),
                   "corpse_name": self.perceived_actor(target), "player_name": self.perceived_actor(self.player_name),
                   "observed_names": {self.body_id(name): self.perceived_actor(name)
                                      for name in (*self.room_assignments.get(room, ()), attacker, target)}}
+        attack['time'] = self.night_arrivals.clock if self.night_arrivals else 'night'
+        observer_handles = set(self.room_assignments.get(room, ())) | {attacker, target}
+        if self.night_arrivals is not None and self.night_arrivals.committed_room == room:
+            observer_handles.add(self.player_name)
+        attack['observers'] = observer_snapshot if observer_snapshot is not None else tuple((self.mind_id(name), self.body_id(name), self.perceived_actor(name))
+                                    for name in sorted(observer_handles)
+                                    if name in self.body_ids and (name == self.player_name or self.characters.get(name, {}).get('alive')))
         if weapon_id == "voodoo":
             if (not attack["player_attack"] or self.ai_busy or self.game_over
                     or self.phase != "action" or not self.player_alive):
@@ -1089,11 +1102,17 @@ class GameWindow(QMainWindow):
             decision = self.resolve_death(target, attack["attack_id"], caused_by_player=True)
         attack["killed"] = decision.killed
         if not decision.killed:
-            if weapon_id == "voodoo":
+            if self.tactical_night is not None:
+                self.night_attacks.append(attack)
+                self.remember_attack_snapshot(attack)
+                self.record_history(f"You attacked {attack['target_name']} in the {room}, but they survived.", display=True)
+            elif weapon_id == "voodoo":
                 self.night_attacks.append(attack)
                 self.trace_action("voodoo_survived", room=room, attack=attack)
             return False
         self.night_attacks.append(attack)
+        if self.tactical_night is not None:
+            self.remember_attack_snapshot(attack)
         if weapon_id == "knife" and attack["player_attack"]:
             self.knife_used_bloodlust = True
         if weapon_id == "pen":
@@ -1146,6 +1165,11 @@ class GameWindow(QMainWindow):
                   "pen_last_victim_name", "had_to_change_rooms", "awaiting_player_vote", "voting_resolved",
                   "ai_busy", "request_serial")
         state = {name: getattr(self, name, None) for name in fields}
+        if self.tactical_night is not None:
+            clock = self.tactical_night
+            state['night_clock'] = {'minute': clock.minute, 'remaining': clock.remaining,
+                                    'location': clock.location, 'attacks': clock.attacks,
+                                    'planted_room': clock.planted_room, 'closed': clock.closed}
         state["expected_voters"] = sorted(getattr(self, "expected_voters", ()))
         state["last_addressee"] = self.public_dialogue[-1].addressee if self.public_dialogue else None
         state["weapon_aftermath"] = {"nights": tuple(self.weapon_aftermath.nights.values()),
@@ -1322,7 +1346,8 @@ class GameWindow(QMainWindow):
                                 (*experiences, *private.experiences), dispositions,
                                 self.recalled_public_events(), self.recalled_dialogue(), private.current_feelings,
                                 SelfIdentity(self.identity_state.mind_name(self.mind_id(character)),
-                                             self.perceived_actor(character), self.display_actor(character)))
+                                             self.perceived_actor(character), self.display_actor(character)),
+                                mind_id=self.mind_id(character))
 
     def advance_love_histories(self, *, discussion):
         changed = False
@@ -1360,10 +1385,11 @@ class GameWindow(QMainWindow):
         canonical_speaker = self.perceived_actor(speaker) if perceived_speaker is None else perceived_speaker
         display_speaker = (self.display_actor(speaker) if perceived_speaker is None
                            or self.perceived_actor(speaker) == perceived_speaker else perceived_speaker)
-        line = DialogueLine(self.round_number, speaker, speech, addressee)
+        author = self.mind_id(speaker) if origin == "ordinary" and speaker in self.body_ids else None
+        line = DialogueLine(self.round_number, speaker, speech, addressee, author)
         self.public_dialogue.append(line)
         perception = DialogueLine(self.round_number, canonical_speaker, speech,
-                                  self.perceived_actor(addressee))
+                                  self.perceived_actor(addressee), author)
         self.dialogue_perceptions[id(line)] = (line, perception)
         self.last_speech_origin = (line, origin)
         if origin == "ordinary":
@@ -2828,10 +2854,13 @@ class GameWindow(QMainWindow):
             desc_text = ("Bloodied. Choose another room." if self.knife_used_bloodlust
                          else "Kill, then clean up or push on.")
         elif wpn["id"] == "c4":
-            desc_text = "Plant explosives." if self.c4_cooldown_nights == 0 else f"On Cooldown. \n (that stuff aint cheap)"
+            desc_text = "Plant here, move, then detonate." if self.c4_cooldown_nights == 0 else f"On Cooldown. \n (that stuff aint cheap)"
         else:
-            desc_text = "No active effect."
+            desc_text = "Choose an action below. Moving costs 1 step."
 
+        if self.tactical_night is not None:
+            desc_text = self.NIGHT_WEAPON_HINTS[wpn["id"]]
+            card.setToolTip(self.NIGHT_WEAPON_DESCRIPTIONS[wpn["id"]])
         desc = QLabel(desc_text, card)
         desc.setObjectName("actionWeaponDescription")
         description_font = readable_body_font()
@@ -2846,6 +2875,8 @@ class GameWindow(QMainWindow):
 
         # Click behavior
         def on_card_click(_evt=None):
+            if self.tactical_night is not None and wpn["id"] != "pen":
+                return
             if not interactive:
                 return
             if wpn["id"] == "pen":
@@ -2921,6 +2952,8 @@ class GameWindow(QMainWindow):
         wpn = getattr(self, "selected_weapon", None)
         if not wpn:
             return False
+        if self.tactical_night is not None:
+            return False
         if wpn["id"] == "c4":
             return self.c4_cooldown_nights == 0  # mandatory only when usable
         return wpn["id"] in ("pen", "blackmagic")
@@ -2951,6 +2984,9 @@ class GameWindow(QMainWindow):
         self.update_room_button_states()
 
     def apply_weapon_gating(self):
+        if self.tactical_night is not None:
+            self.refresh_night_actions()
+            return
         if self.weapon_is_mandatory():
             self.set_room_buttons_enabled(self.weapon_configured())
         else:
@@ -3016,6 +3052,7 @@ class GameWindow(QMainWindow):
             tuple(body.body_id for body in living_bodies), available_rooms, reserved,
             first_night=self.round_number == 1)
         self.night_arrivals = NightArrivals(self.round_number, planned_rooms)
+        self.start_tactical_night()
         self._arrival_entry_events = set()
         self._arrival_memory_receipts = set()
         self._arrival_known_corpse_rooms = {}
@@ -3030,6 +3067,7 @@ class GameWindow(QMainWindow):
         for event in self.night_arrivals.initial:
             if self.apply_arrival(event, observed=self.show_room_allocations):
                 return
+        self.advance_night_world(self.tactical_night.minute)
         self.refresh_known_equipment()
         self.trace_action("night_arrivals_started", arrivals=self.night_arrivals.events,
                           initial_count=self.night_arrivals.initial_count)
@@ -3059,9 +3097,13 @@ class GameWindow(QMainWindow):
         self.layout.activate()
         self.position_weapon_panel()
         self.weapon_action_panel.raise_()
+        self.refresh_night_actions()
 
 
     def update_arrival_controls(self):
+        if self.tactical_night is not None:
+            self.refresh_night_actions()
+            return
         state = self.night_arrivals
         if state is None:
             self.loiter_button.hide()
@@ -3175,6 +3217,12 @@ class GameWindow(QMainWindow):
                     f"At {event.time}, {self.perceived_name(event.body_id)} entered the {room}.", display=True)
             corpses = tuple(record for record in self.item_deaths.values()
                             if record.day == self.round_number and record.room_id == room)
+            known_corpse_ids = {record.body_id for record in corpses}
+            if self.tactical_night is not None:
+                corpses += tuple(ItemDeathRecord(attack['attack_id'], attack['corpse_body_id'],
+                                 self.round_number, DeathCause.ATTACK, room, attack['corpse_name'])
+                                 for attack in self.night_attacks if attack['killed'] and attack['room'] == room
+                                 and attack['corpse_body_id'] not in known_corpse_ids)
             if not corpses:
                 break
             known = self._arrival_known_corpse_rooms.setdefault(event.body_id, set())
@@ -3190,10 +3238,12 @@ class GameWindow(QMainWindow):
                 self.record_history(f"Reopened room: {reopened_room}.", display=True)
             for corpse in corpses:
                 victim = corpse.observed_name or self.perceived_name(corpse.body_id)
+                scene = (f"Blood and scattered remains lay across the floor. Among them, you recognised {victim}; their body had been torn apart."
+                         if corpse.cause == DeathCause.TRAP else f"You found {victim}'s body lying dead on the floor.")
                 self.remember_arrival(f"{event.event_id}:discovery:{room}:{corpse.body_id}", event.body_id,
-                    f"At {event.time}, you stepped into the {room}. Blood and scattered remains lay across the floor. Among them, you recognised {victim}; their body had been torn apart. You backed out of the room and hurried to the {destination}.",
+                    f"At {event.time}, you stepped into the {room}. {scene} You backed out of the room and hurried to the {destination}.",
                     source="eyewitness")
-                reports.append((room, corpse.body_id, victim))
+                reports.append((room, corpse.body_id, victim, corpse.cause))
             self.room_assignments[room].remove(guest)
             if visible:
                 self._arrival_observed_bodies[room].remove(event.body_id)
@@ -3211,15 +3261,17 @@ class GameWindow(QMainWindow):
             if self.night_arrivals.committed_room == room and self.player_alive:
                 recipients.append(self.body_id(self.player_name))
             discoverer = self.perceived_name(event.body_id)
-            for original_room, corpse_body_id, victim in reports:
+            for original_room, corpse_body_id, victim, cause in reports:
                 for recipient in recipients:
                     self._arrival_known_corpse_rooms.setdefault(recipient, set()).add(original_room)
+                    report = (f"They described {victim}'s body torn apart, with blood and scattered remains across the floor."
+                              if cause == DeathCause.TRAP else f"They described finding {victim}'s body lying dead on the floor.")
                     self.remember_arrival(
                         f"{event.event_id}:report:{original_room}:{corpse_body_id}", recipient,
-                        f"At {event.time}, {discoverer} told you what they had found in the {original_room}. They described {victim}'s body torn apart, with blood and scattered remains across the floor.",
+                        f"At {event.time}, {discoverer} told you what they had found in the {original_room}. {report}",
                         source="hearsay", speaker_body_id=event.body_id, observed_dead_body_id=corpse_body_id)
             self.night_arrival_resolved.emit({"arrival": event, "room": room,
-                                             "corpse_body_ids": tuple(body_id for _, body_id, _ in reports)})
+                                             "corpse_body_ids": tuple(body_id for _, body_id, _, _ in reports)})
         self.update_room_button_states()
         return terminal
 
@@ -3290,6 +3342,9 @@ class GameWindow(QMainWindow):
         self.project_arrival_departure(event.room, event.time)
 
     def choose_room(self, selected_room):
+        if self.tactical_night is not None:
+            self.tactical_move(selected_room)
+            return
         if (self.phase != "action" or self.game_over or self.pending_room_action is not None
                 or self._room_choice_in_progress or selected_room not in self.room_buttons
                 or self.room_buttons_widget.isHidden()
@@ -3629,6 +3684,9 @@ class GameWindow(QMainWindow):
         self.position_weapon_panel()
 
     def finish_night(self):
+        if self.tactical_night is not None:
+            self.end_tactical_night()
+            return
         if (self.phase != "action" or self.game_over or self.pending_room_action is not None
                 or self.knife_stage in {"choice", "room", "attack"}):
             return
@@ -3662,10 +3720,11 @@ class GameWindow(QMainWindow):
         pen = next((attack for attack in self.night_attacks
                     if attack["weapon_id"] == "pen" and attack.get("killed", True)), None)
         note, signature = None, None
-        if pen is not None and self.pending_pen_note_text:
+        pen_note = pen.get("pen_note", self.pending_pen_note_text) if pen is not None else None
+        if pen_note:
             roll = random.random()
             signature = (pen["attacker_name"] if roll < self.weapon_pen_backfire else pen["corpse_name"])
-            note = self.pending_pen_note_text
+            note = pen_note
             self.trace.record("random_outcome", {"kind": "pen_signature", "roll": roll,
                               "threshold": self.weapon_pen_backfire, "signed_name": signature})
         return self.weapon_aftermath.freeze(NightFacts(
@@ -3765,6 +3824,9 @@ class GameWindow(QMainWindow):
             self.weapon_aftermath.published(drop.receipt_id)
 
     def update_witness_memories(self, victim):
+        if self.tactical_night is not None:
+            self.publish_tactical_night()
+            return
         # One authoritative pass after every attack has resolved avoids contradictory alibis.
         if self._night_memories_written:
             return
@@ -5043,7 +5105,7 @@ class GameWindow(QMainWindow):
         hl = QHBoxLayout(header)
         hl.setContentsMargins(8, 4, 8, 4)
         header.setStyleSheet("background-color:#2E2E2E; padding:5px; border:3px solid white;")
-        title = QLabel("Pen — Forge a note")
+        title = QLabel("Pen - Forge a note")
         title.setStyleSheet(f"color:white; font-family:{font_family}; font-size:20px;")
         close_btn = QPushButton("X")
         close_btn.setFixedSize(30, 30)
@@ -5158,7 +5220,7 @@ class GameWindow(QMainWindow):
         header = QWidget()
         header.setStyleSheet("background-color:#2E2E2E; padding:5px; border:3px solid white;")
         hl = QHBoxLayout(header); hl.setContentsMargins(8,4,8,4); hl.setSpacing(8)
-        title = QLabel("Black Magic — Choose victims")
+        title = QLabel("Black Magic - Choose victims")
         title.setStyleSheet(f"color:white; font-family:{font_family}; font-size:20px;")
         close_btn = QPushButton("X"); close_btn.setFixedSize(30,30)
         close_btn.setStyleSheet(
@@ -5286,7 +5348,7 @@ class GameWindow(QMainWindow):
         header = QWidget()
         header.setStyleSheet("background-color:#2E2E2E; padding:5px; border:3px solid white;")
         hl = QHBoxLayout(header); hl.setContentsMargins(8,4,8,4)
-        title = QLabel("C4 — Plant explosives")
+        title = QLabel("C4 - Plant explosives")
         title.setStyleSheet("color:white; font-size:20px;")
         close_btn = QPushButton("X"); close_btn.setFixedSize(30,30)
         close_btn.setStyleSheet("QPushButton{background:#E74C3C;color:white;font-size:16px;border-radius:5px;} QPushButton:hover{background:#C0392B;}")
@@ -5560,17 +5622,17 @@ class HowToPlayPage(QWidget):
             'Spare Paper. Open Items on the main menu to view the catalogue and switch unlocked optional items '
             'off before your next run.'
             '\n\n'
-            'At night\nSome guests have already entered. Normal mode reveals those arrivals; Hard mode does not. '
-            'Loiter to watch the next guest enter, or choose a room to enter yourself. Guests passing you outside '
-            'may remember seeing you. After entering, you only see later arrivals in your own room. '
-            'With ordinary weapons, one occupant means a kill; with two, choose your '
-            'victim. An empty room means trying another room. Crime scenes close for later nights. Other weapons '
-            'have their own actions, explained on their cards.'
+            'At night\nYou have six steps before morning. Each move and wait costs one step and advances '
+            'the clock by five minutes. Entering a room does not attack anyone. Choose a person in your room '
+            'and use an action in the sidebar. Weapon cards explain attack costs and drawbacks. '
+            'Arrivals, photographs and discoveries happen while time passes. People remember the entries, '
+            'departures and events they actually see. Normal reveals initial arrivals; Hard keeps them hidden. '
+            'End night when ready, including if you choose not to kill. Crime scenes close on later nights.'
             '\n\n'
             'Room finds and inventory\nThe first time you enter each room during a run, choose one of three items '
             'or leave them all behind. Choosing or leaving is permanent. If your pool contains an alternative, '
             'you start with one slot reroll per run. Rerolls stay in the same tier. Keep your items for as long as you like, including the final '
-            "discussion. The Knife's second attack enters its target's room; a distant C4 explosion does not."
+            "discussion. Move to a room to search it; returning does not give a second offer."
             '\n\n'
             'During discussion\nListen, pass, or interject with your own alibi. When someone directly addresses '
             'you, reply before passing or calling a vote. Choose To: Group or a living suspect; you can also '
@@ -5585,7 +5647,7 @@ class HowToPlayPage(QWidget):
             'death once, including an execution, and stays with the protected body through a swap.'
             '\n\n'
             'Evidence\nThe Detective presents discoveries before discussion. A camera photograph is a genuine'
-            ' still image taken after arrivals and before your night action, rather than proof of where someone stayed throughout '
+            ' still image of its recorded moment, taken during the night as the clock advances, rather than proof of where someone stayed throughout '
             'the night.'
             '\n\n'
             'Voting\nAfter enough discussion, Call Vote becomes available. Choose another living suspect or '

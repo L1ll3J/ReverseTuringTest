@@ -1,19 +1,22 @@
-"""Offline Knife choices through real entry, reward, death and aftermath controls."""
+"""Knife tradeoffs through clock actions, physical entries and the real reward controls."""
+from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
 from PyQt5.QtCore import QCoreApplication, QEvent
+from PyQt5.QtTest import QTest
 
+import main as game
 import test_item_integration as fixtures
 from items import DraftState
+from night_arrivals import NightArrivals
+from npc_items import NPCItemState
 
 
 class KnifeCleanupTests(unittest.TestCase):
     setUpClass = fixtures.ItemIntegrationTests.__dict__["setUpClass"]
     tearDown = fixtures.ItemIntegrationTests.tearDown
     weapon = fixtures.ItemIntegrationTests.weapon
-    night = fixtures.ItemIntegrationTests.night
-    settle_offer = fixtures.ItemIntegrationTests.settle_offer
     conversation = fixtures.ItemIntegrationTests.conversation
     give = fixtures.ItemIntegrationTests.give
     arm_optional = fixtures.ItemIntegrationTests.arm_optional
@@ -21,23 +24,57 @@ class KnifeCleanupTests(unittest.TestCase):
 
     def setUp(self):
         fixtures.ItemIntegrationTests.setUp(self, keep_weapons=False)
+        self.window.npc_items = NPCItemState()
 
     def start(self, *, normal=True):
-        self.window.show_room_allocations = normal
-        if self.window.phase == "weapon_select":
-            self.night("knife")
-        else:
-            self.window.selected_weapon = self.weapon("knife")
-            self.window.run_action_phase()
-            self.window.item_drafts = DraftState(self.window.player_owner_id, ("banana", "muffle", "spare_paper"))
+        w = self.window
+        w.show_room_allocations = normal
+        plan = {w.body_id(name): room for name, room in (
+            ("Dave", "Attic"), ("Jerry", "Attic"), ("Hank", "Kitchen"),
+            ("Owen", "Kitchen"), ("Debra", "Library")) if w.characters.get(name, {}).get("alive")}
+        with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(
+                game, "NightArrivals", side_effect=lambda day, assignments: NightArrivals(
+                    day, assignments, rng=fixtures.ArrivalFixtureRng(), initial_count=min(3, len(assignments)))), patch.object(
+                w.profile_store, "read", return_value=replace(w.profile, unlocked=frozenset({"knife"}))):
+            if w.phase == "weapon_select":
+                w.select_weapon_and_start(self.weapon("knife"))
+            else:
+                w.selected_weapon = self.weapon("knife")
+                w.run_action_phase()
+        w.item_drafts = DraftState(w.player_owner_id, ("banana", "muffle", "spare_paper"))
+        w.show()
+        self.app.processEvents()
+
+    def enter(self, room, *, accept=True):
+        self.window.room_buttons[room].click()
+        offer = self.window.item_drafts.pending_offer
+        if accept and offer is not None:
+            self.window.draft_page.leave_button.click()
+        self.app.processEvents()
+
+    def action(self, kind, target=None):
+        w = self.window
+        if target is not None:
+            index = w.night_target.findData(w.body_id(target))
+            self.assertGreaterEqual(index, 0)
+            w.night_target.setCurrentIndex(index)
+        button = w.loiter_button if kind == "wait" else w.night_action_buttons[kind]
+        self.assertTrue(button.isEnabled(), kind)
+        button.click()
+        self.app.processEvents()
+
+    def finish(self, *, ditch=False):
+        self.action("end")
+        self.assertIsNotNone(self.window.weapon_aftermath_panel)
+        (self.window.ditch_weapon_button if ditch else self.window.keep_weapon_button).click()
+        self.assertEqual(self.window.phase, "conversation")
 
     def first_kill(self):
-        self.window.choose_room("Attic")
-        self.settle_offer()
-        self.window.kill_victim("Dave")
-        self.assertEqual(self.window.knife_stage, "choice")
+        self.enter("Attic")
+        self.action("attack", "Dave")
         self.assertTrue(self.window.knife_used_bloodlust)
-        self.assertIsNotNone(self.window.knife_choice_panel)
+        self.assertEqual(self.window.tactical_night.attacks, 1)
+        self.assertEqual(self.window.tactical_night.remaining, 4)
 
     def protect(self, name):
         self.conversation()
@@ -46,92 +83,96 @@ class KnifeCleanupTests(unittest.TestCase):
         self.give("guardian_angel")
         self.window.exchange_player_mind(original)
 
-    def test_knife_starts_passive_without_target_setup_or_blood(self):
+    def texts(self, name):
+        return [record.text for record in self.window.characters[name]["experiences"]]
+
+    def test_knife_starts_without_target_setup_or_blood(self):
         self.start()
         self.assertNotIn("knife", self.window._weapon_windows)
         self.assertTrue(self.window.weapon_configured())
         self.assertFalse(self.window.knife_used_bloodlust)
         self.assertIsNone(self.window.knife_choice_panel)
-        text = self.window.selected_weapon["desc"]
-        self.assertIn("first kill", text)
-        self.assertIn("another room", text)
+        self.assertIn("two attacks", self.window.selected_weapon["desc"])
+        self.assertIn("Cleaning up costs 2", self.window.selected_weapon["desc"])
+        self.assertFalse(self.window.night_action_buttons["attack"].isEnabled())
+        self.assertFalse(self.window.night_action_buttons["cleanup"].isEnabled())
 
-    def test_choice_wraps_its_hint_without_clipping_at_supported_sizes(self):
-        from PyQt5.QtWidgets import QLabel
-        from PyQt5.QtTest import QTest
+    def test_tactical_controls_and_wrapped_hint_fit_supported_sizes(self):
         self.start()
         self.first_kill()
         for width, height in ((1280, 800), (1920, 1080), (2560, 1440)):
             self.window.showNormal()
             self.window.resize(width, height)
             QTest.qWait(10)
-            panel = self.window.knife_choice_panel
-            hint = panel.findChild(QLabel, "knifeChoiceHint")
+            viewport = self.window.house_sidebar.viewport()
+            panel = self.window.night_actions_panel
+            point = panel.mapTo(viewport, panel.rect().topLeft())
+            self.assertGreaterEqual(point.x(), 0)
+            self.assertGreaterEqual(point.y(), 0)
+            self.assertLessEqual(point.x() + panel.width(), viewport.width() + 1)
+            self.assertLessEqual(point.y() + panel.height(), viewport.height())
+            hint = self.window.arrival_status
             self.assertGreaterEqual(hint.height(), hint.heightForWidth(hint.width()))
-            self.assertLessEqual(panel.geometry().bottom(), self.window.centralWidget().height())
+            for kind in ("attack", "cleanup", "end"):
+                control = self.window.night_action_buttons[kind]
+                self.assertTrue(control.isVisible())
+                self.assertGreaterEqual(control.height(), 38)
 
-    def test_cleanup_removes_visible_blood_but_not_the_kill_or_witness(self):
+    def test_cleanup_removes_morning_blood_but_not_kill_witness_or_cleanup_observation(self):
         self.start()
         self.first_kill()
-        self.window.knife_cleanup_button.click()
-        self.assertEqual(self.window.knife_stage, "done")
+        cleanup_at = self.window.tactical_night.time
+        self.action("cleanup")
+        self.assertEqual(self.window.tactical_night.remaining, 2)
         self.assertFalse(self.window.knife_used_bloodlust)
         self.assertEqual(len(self.window.night_attacks), 1)
-        self.assertIsNotNone(self.window.weapon_aftermath_panel)
+        self.finish()
         self.assertFalse(self.window.weapon_aftermath.nights[self.window.round_number].bloodlust)
-        self.window.keep_weapon_button.click()
-        self.assertTrue(any("You witnessed Alex kill Dave" in record.text
-                            for record in self.window.characters["Jerry"]["experiences"]))
+        self.assertTrue(any("Alex kill Dave" in text for text in self.texts("Jerry")))
+        self.assertIn(f"At {cleanup_at}, you saw Alex clean blood from themselves in the Attic.", self.texts("Jerry"))
         self.assertFalse(any("covered in blood" in event.text for event in self.window.public_events))
 
-    def test_push_on_enters_different_room_and_kills_only_one_of_two_occupants(self):
+    def test_second_attack_enters_another_room_and_kills_only_one_occupant(self):
         self.start()
-        with patch.object(self.window.npc_items, "capture_night", wraps=self.window.npc_items.capture_night) as camera:
-            self.first_kill()
-            clock = self.window.night_arrivals.clock
-            self.window.knife_push_button.click()
-            self.assertFalse(self.window.room_buttons["Attic"].isEnabled())
-            before = tuple(self.window.rooms_visited)
-            self.window.choose_room("Attic")
-            self.assertEqual(tuple(self.window.rooms_visited), before)
-            self.window.choose_room("Kitchen")
-            self.assertEqual(self.window.item_drafts.pending_offer.room_id, "Kitchen")
-            self.settle_offer()
-            self.assertIsNotNone(self.window._victim_selection_context)
-            self.window.kill_victim("Hank")
-        self.assertEqual(camera.call_count, 1)
+        self.first_kill()
+        before = tuple(self.window.rooms_visited)
+        self.enter("Attic")
+        self.assertEqual(tuple(self.window.rooms_visited), before)
+        entered_at = self.window.tactical_night.time
+        self.enter("Kitchen", accept=False)
+        self.assertEqual(self.window.item_drafts.pending_offer.room_id, "Kitchen")
+        self.window.draft_page.leave_button.click()
+        self.action("attack", "Hank")
         self.assertEqual([attack["target_label"] for attack in self.window.night_attacks], ["Dave", "Hank"])
         self.assertTrue(self.window.characters["Owen"]["alive"])
         self.assertTrue(self.window.knife_used_bloodlust)
-        self.assertEqual(self.window.knife_stage, "done")
-        self.assertIn(f"At {clock}, you entered the Kitchen.", [record.text for record in self.window.history_records])
-        self.assertIn(f"At {clock}, you saw Alex enter the Kitchen.",
-                      [record.text for record in self.window.characters["Owen"]["experiences"]])
-        self.window.kill_victim("Owen")
-        self.window.finish_primary_kill("Owen", "Kitchen")
+        self.assertEqual(self.window.tactical_night.attacks, 2)
+        self.assertIn(f"At {entered_at}, you entered the Kitchen.", [record.text for record in self.window.history_records])
+        self.assertIn(f"At {entered_at}, you saw Alex enter the Kitchen.", self.texts("Owen"))
+        self.assertFalse(self.window.night_action_buttons["attack"].isEnabled())
+        self.window.night_action_buttons["attack"].click()
         self.assertTrue(self.window.characters["Owen"]["alive"])
         self.assertEqual(len(self.window.night_attacks), 2)
 
-    def test_hard_empty_followup_ends_optional_attack_without_another_room(self):
+    def test_hard_empty_second_room_costs_move_and_requires_explicit_end(self):
         self.start(normal=False)
         self.first_kill()
-        self.window.knife_push_button.click()
-        self.window.choose_room("Cellar")
-        self.settle_offer()
-        self.assertEqual(self.window.knife_stage, "done")
+        self.enter("Cellar")
+        self.assertEqual(self.window.tactical_night.remaining, 3)
         self.assertEqual(len(self.window.night_attacks), 1)
         self.assertEqual(self.window.rooms_visited, ["Attic", "Cellar"])
-        self.assertTrue(self.window.room_buttons_widget.isHidden())
-        self.assertIsNotNone(self.window.weapon_aftermath_panel)
+        self.assertTrue(self.window.room_buttons_widget.isVisible())
+        self.assertIsNone(self.window.weapon_aftermath_panel)
+        self.assertFalse(self.window.night_action_buttons["attack"].isEnabled())
+        self.finish()
         self.assertTrue(self.window.weapon_aftermath.nights[self.window.round_number].bloodlust)
 
-    def test_entry_trap_kills_before_followup_reward_or_attack(self):
+    def test_entry_trap_kills_before_second_room_reward_or_attack(self):
         self.conversation()
         self.arm_optional("booby_trap", room="Cellar")
         self.start(normal=False)
         self.first_kill()
-        self.window.knife_push_button.click()
-        self.window.choose_room("Cellar")
+        self.enter("Cellar", accept=False)
         self.assertFalse(self.window.player_alive)
         self.assertTrue(self.window.game_over)
         self.assertIsNone(self.window.draft_page)
@@ -139,136 +180,128 @@ class KnifeCleanupTests(unittest.TestCase):
         self.assertEqual(len(self.window.night_attacks), 1)
         self.assertIsNone(self.window.knife_choice_panel)
 
-    def test_guardian_saves_trap_entry_then_empty_followup_ends_with_original_blood(self):
+    def test_guardian_saves_trap_entry_and_preserves_blood_reward_and_explicit_end(self):
         self.conversation()
         self.give("guardian_angel")
         self.arm_optional("booby_trap", room="Cellar")
         self.start()
         self.first_kill()
-        self.window.knife_push_button.click()
-        self.window.choose_room("Cellar")
+        self.enter("Cellar", accept=False)
         self.assertTrue(self.window.player_alive)
         self.assertFalse(self.window.item_rules.protection_armed)
         self.assertIsNotNone(self.window.draft_page)
-        self.settle_offer()
+        self.window.draft_page.leave_button.click()
         self.assertEqual(len(self.window.night_attacks), 1)
         self.assertTrue(self.window.knife_used_bloodlust)
-        self.assertIsNotNone(self.window.weapon_aftermath_panel)
+        self.assertIsNone(self.window.weapon_aftermath_panel)
+        self.finish()
 
-    def test_guardian_prevented_first_kill_offers_end_night_without_blood(self):
+    def test_guardian_prevented_first_attack_records_attempt_without_blood(self):
         self.protect("Dave")
         self.start()
-        self.window.choose_room("Attic")
-        self.settle_offer()
-        self.window.kill_victim("Dave")
+        self.enter("Attic")
+        self.action("attack", "Dave")
         self.assertTrue(self.window.characters["Dave"]["alive"])
         self.assertFalse(self.window.knife_used_bloodlust)
-        self.assertIsNotNone(self.window.knife_choice_panel)
-        self.assertEqual(self.window.knife_cleanup_button.text(), "End night")
-        self.assertEqual(self.window.night_attacks, [])
-        self.window.knife_cleanup_button.click()
-        self.assertIsNotNone(self.window.weapon_aftermath_panel)
+        self.assertEqual(len(self.window.night_attacks), 1)
+        self.assertFalse(self.window.night_attacks[0]["killed"])
+        self.assertFalse(self.window.night_action_buttons["cleanup"].isEnabled())
+        for name in ("Dave", "Jerry"):
+            self.assertTrue(any("Alex attack Dave" in text and "Dave survived" in text for text in self.texts(name)))
+        self.finish()
         self.assertFalse(any("cleaned the blood" in record.text for record in self.window.history_records))
 
-    def test_first_actual_kill_on_followup_has_blood_without_another_cleanup(self):
+    def test_first_actual_kill_on_second_attack_can_spend_remaining_steps_on_cleanup(self):
         self.protect("Dave")
         self.start()
-        self.window.choose_room("Attic")
-        self.settle_offer()
-        self.window.kill_victim("Dave")
+        self.enter("Attic")
+        self.action("attack", "Dave")
         self.assertFalse(self.window.knife_used_bloodlust)
-        self.window.knife_push_button.click()
-        self.window.choose_room("Kitchen")
-        self.settle_offer()
-        self.window.kill_victim("Hank")
+        self.enter("Kitchen")
+        self.action("attack", "Hank")
         self.assertTrue(self.window.characters["Dave"]["alive"])
-        self.assertEqual([attack["target_label"] for attack in self.window.night_attacks], ["Hank"])
+        self.assertEqual([attack["killed"] for attack in self.window.night_attacks], [False, True])
         self.assertTrue(self.window.knife_used_bloodlust)
-        self.assertEqual(self.window.knife_stage, "done")
-        self.assertIsNone(self.window.knife_choice_panel)
-        self.assertIsNotNone(self.window.weapon_aftermath_panel)
+        self.assertEqual(self.window.tactical_night.remaining, 2)
+        self.action("cleanup")
+        self.assertFalse(self.window.knife_used_bloodlust)
+        self.assertEqual(self.window.tactical_night.remaining, 0)
+        self.finish()
 
-    def test_guardian_prevented_followup_keeps_first_blood_and_consumes_attempt(self):
+    def test_guardian_prevented_second_attack_keeps_first_blood_and_consumes_allowance(self):
         self.protect("Hank")
         self.start()
         self.first_kill()
-        self.window.knife_push_button.click()
-        self.window.choose_room("Kitchen")
-        self.settle_offer()
-        self.window.kill_victim("Hank")
+        self.enter("Kitchen")
+        self.action("attack", "Hank")
         self.assertTrue(self.window.characters["Hank"]["alive"])
-        self.assertEqual(self.window.knife_stage, "done")
         self.assertTrue(self.window.knife_used_bloodlust)
-        self.assertEqual(len(self.window.night_attacks), 1)
-        self.window.kill_victim("Owen")
+        self.assertEqual(len(self.window.night_attacks), 2)
+        self.assertFalse(self.window.night_attacks[-1]["killed"])
+        self.assertFalse(self.window.night_action_buttons["attack"].isEnabled())
+        self.window.night_action_buttons["attack"].click()
         self.assertTrue(self.window.characters["Owen"]["alive"])
+        self.assertEqual(self.window.tactical_night.attacks, 2)
 
-    def test_cleanup_preserves_earned_watch_basic_action_without_knife_recursion(self):
+    def test_cleanup_preserves_earned_watch_basic_attack_without_knife_recursion(self):
         self.conversation()
         self.give("watch_this_drive", "Dave")
         self.start()
         self.first_kill()
-        self.assertFalse(self.window.bonus_action_pending)
-        self.window.knife_cleanup_button.click()
-        self.assertTrue(self.window.bonus_action_pending)
-        self.assertIsNone(self.window.weapon_aftermath_panel)
-        self.window.choose_room("Kitchen")
-        self.settle_offer()
-        self.window.kill_victim("Hank")
+        self.assertEqual(self.window.item_rules.bonus_actions, 1)
+        self.action("cleanup")
+        self.enter("Kitchen")
+        self.action("bonus_attack", "Hank")
         self.assertEqual([attack["weapon_id"] for attack in self.window.night_attacks], ["knife", "bare"])
         self.assertFalse(self.window.knife_used_bloodlust)
-        self.assertIsNone(self.window.knife_choice_panel)
+        self.assertEqual(self.window.tactical_night.attacks, 1)
         self.assertEqual(self.window.item_rules.bonus_actions, 0)
-        self.assertIsNotNone(self.window.weapon_aftermath_panel)
+        self.assertFalse(self.window.night_action_buttons["bonus_attack"].isEnabled())
+        self.finish()
 
-    def test_push_on_finishes_before_watch_bonus_and_ditch(self):
+    def test_two_knife_attacks_then_watch_bonus_allow_ditch_in_actual_final_room(self):
         self.conversation()
         self.give("watch_this_drive", "Dave")
         self.start()
         self.first_kill()
-        self.window.knife_push_button.click()
-        self.window.choose_room("Kitchen")
-        self.settle_offer()
-        self.window.kill_victim("Hank")
-        self.assertTrue(self.window.bonus_action_pending)
-        self.assertIsNone(self.window.weapon_aftermath_panel)
-        self.window.choose_room("Attic")
+        self.enter("Kitchen")
+        self.action("attack", "Hank")
+        self.enter("Attic")
         self.assertIsNone(self.window.draft_page)
-        self.window.kill_victim("Jerry")
+        self.action("bonus_attack", "Jerry")
         self.assertEqual([attack["weapon_id"] for attack in self.window.night_attacks], ["knife", "knife", "bare"])
-        self.assertIsNotNone(self.window.weapon_aftermath_panel)
-        self.window.ditch_weapon_button.click()
+        self.assertEqual(self.window.tactical_night.attacks, 2)
+        self.assertEqual(self.window.item_rules.bonus_actions, 0)
+        self.finish(ditch=True)
         self.assertEqual(self.window.weapon_aftermath.drop.room, "Attic")
         self.assertTrue(self.window.weapon_aftermath.nights[self.window.round_number].bloodlust)
 
-    def test_new_night_resets_choice_and_blood_without_rewriting_prior_aftermath(self):
+    def test_new_night_resets_actions_and_blood_without_rewriting_prior_aftermath(self):
         self.start()
         self.first_kill()
-        self.window.knife_push_button.click()
-        self.window.choose_room("Cellar")
-        self.settle_offer()
+        self.enter("Cellar")
         prior_day = self.window.round_number
-        self.window.keep_weapon_button.click()
-        self.window.run_action_phase()
-        self.assertEqual(self.window.knife_stage, "ready")
-        self.assertIsNone(self.window.knife_first_room)
+        self.finish()
+        self.start()
+        self.assertEqual(self.window.tactical_night.attacks, 0)
+        self.assertEqual(self.window.tactical_night.remaining, 6)
         self.assertFalse(self.window.knife_used_bloodlust)
         self.assertTrue(self.window.weapon_aftermath.nights[prior_day].bloodlust)
 
-    def test_stale_choice_cannot_change_restarted_run_or_next_stage(self):
+    def test_stale_action_cannot_change_next_stage_or_restarted_run(self):
         self.start()
         self.first_kill()
-        old = (self.window.run_id, self.window.round_number, self.window.body_id(self.window.player_name))
-        self.window.knife_push_button.click()
-        self.window.choose_knife_followup(*old, False)
-        self.assertEqual(self.window.knife_stage, "room")
-        self.assertTrue(self.window.knife_used_bloodlust)
-        self.window.restart_game()
-        self.window.choose_knife_followup(*old, False)
-        self.assertEqual(self.window.phase, "start")
-        self.assertEqual(self.window.knife_stage, "ready")
+        clock = self.window.tactical_night
+        old = (self.window.run_id, self.window.round_number, clock.remaining, clock.location)
+        self.action("cleanup")
+        self.window.tactical_action("attack", old)
+        self.assertEqual(self.window.tactical_night.attacks, 1)
         self.assertFalse(self.window.knife_used_bloodlust)
-        self.assertIsNone(self.window.knife_choice_panel)
+        self.window.restart_game()
+        self.window.tactical_action("cleanup", old)
+        self.assertEqual(self.window.phase, "start")
+        self.assertIsNone(self.window.tactical_night)
+        self.assertFalse(self.window.knife_used_bloodlust)
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 

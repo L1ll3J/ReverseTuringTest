@@ -1,11 +1,10 @@
-"""Offline production arrival ordering, private observations and settled camera facts."""
-from dataclasses import replace
+"""Offline clock-driven arrivals, information boundaries and physical night controls."""
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from PyQt5.QtTest import QTest
 
-from test_item_integration import ItemIntegrationTests
+import test_item_integration as fixtures
 import main as game
 from items import DraftState
 from night_arrivals import NightArrivals
@@ -21,12 +20,15 @@ class ArrivalRng:
 
 
 class NightArrivalIntegrationTests(unittest.TestCase):
-    setUpClass = ItemIntegrationTests.__dict__['setUpClass']
-    setUp = ItemIntegrationTests.setUp
-    tearDown = ItemIntegrationTests.tearDown
-    weapon = ItemIntegrationTests.weapon
-    conversation = ItemIntegrationTests.conversation
-    arm_optional = ItemIntegrationTests.arm_optional
+    setUpClass = fixtures.ItemIntegrationTests.__dict__['setUpClass']
+    tearDown = fixtures.ItemIntegrationTests.tearDown
+    weapon = fixtures.ItemIntegrationTests.weapon
+    conversation = fixtures.ItemIntegrationTests.conversation
+    arm_optional = fixtures.ItemIntegrationTests.arm_optional
+
+    def setUp(self):
+        fixtures.ItemIntegrationTests.setUp(self)
+        self.window.npc_items = NPCItemState()
 
     def open_night(self, *, initial_count=1, normal=True, plan=None, actual_assignment=False):
         self.window.show_room_allocations = normal
@@ -37,7 +39,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         with patch.object(game, 'assign_guest_rooms', **assignment_patch), patch.object(
                 game, 'NightArrivals', side_effect=lambda night, assigned: NightArrivals(
                     night, assigned, rng=ArrivalRng(), initial_count=initial_count)):
-            if self.window.phase == "weapon_select":
+            if self.window.phase == 'weapon_select':
                 self.window.select_weapon_and_start(self.weapon())
             else:
                 self.window.weapon_scroll.hide()
@@ -47,50 +49,70 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.app.processEvents()
         return self.window.night_arrivals
 
+    def enter(self, room, *, settle=True):
+        self.window.choose_room(room)
+        if settle and self.window.item_drafts is not None and self.window.item_drafts.pending_offer is not None:
+            self.window.draft_page.leave_button.click()
+
+    def act(self, kind, target=None):
+        if target is not None:
+            index = self.window.night_target.findData(self.window.body_id(target))
+            self.assertGreaterEqual(index, 0)
+            self.window.night_target.setCurrentIndex(index)
+        self.window.night_action_buttons[kind].click()
+
+    def equip(self, weapon):
+        self.window.selected_weapon = self.weapon(weapon)
+        self.window.refresh_night_actions()
+
+    def texts(self, name):
+        return [record.text for record in self.window.characters[name]['experiences']]
+
+    def history(self):
+        return [record.text for record in self.window.history_records
+                if record.round_number == self.window.round_number]
+
     def test_normal_initial_subset_and_hard_unknown_projection_without_count_leak(self):
         state = self.open_night(initial_count=2)
         self.assertEqual(sum(map(len, self.window.room_assignments.values())), 2)
         self.assertEqual(self.window.house_view.observations['kitchen'].known_names, ('Hank','Dave'))
-        self.assertEqual(self.window.arrival_clock.text(), '19:45')
+        self.assertEqual(self.window.arrival_clock.text(), '19:45   6/6 steps')
         self.assertFalse(self.window.npc_items._photos_by_night)
-        self.window.show_room_allocations = False
         state = self.open_night(initial_count=1, normal=False)
-        self.assertEqual(self.window.arrival_clock.text(), '19:45')
+        self.assertEqual(state.clock, '19:45')
         self.assertTrue(all(not fact.known_names and fact.unknown_remainder
                             for fact in self.window.house_view.observations.values()))
-        self.assertNotIn('Hank', '\n'.join(record.text for record in self.window.history_records
-                                          if record.round_number == state.night))
-        self.assertNotIn('1', self.window.arrival_status.text())
+        self.assertNotIn('Hank', '\n'.join(self.history()))
+        self.assertEqual(self.window.night_target.count(), 0)
+        self.assertFalse(self.window.night_target.isVisible())
 
-    def test_loiter_advances_clock_reveals_one_guest_and_private_observation_only_once(self):
+    def test_wait_advances_five_minutes_and_each_observed_guest_remembers_the_encounter_once(self):
         state = self.open_night(normal=False)
-        cursor = state.cursor
-        event = state.events[cursor]
+        initial_cursor = state.cursor
+        due = [event for event in state.events[initial_cursor:] if event.minute <= 19 * 60 + 50]
         self.window.loiter_button.click()
-        self.assertEqual(state.cursor, cursor + 1)
-        self.assertEqual(self.window.arrival_clock.text(), event.time)
+        self.assertEqual(state.cursor, initial_cursor + len(due))
+        self.assertEqual(state.clock, '19:50')
+        self.assertEqual(self.window.tactical_night.remaining, 5)
         self.assertEqual(self.window.house_view.observations['kitchen'].known_names, ('Dave',))
-        memories = self.window.characters['Dave']['experiences']
-        expected = f'At {event.time}, you saw Alex outside the house as you went through the front door towards the kitchen. They glanced towards you.'
-        own_entry = f'At {event.time}, you entered the Kitchen.'
-        copresent = f'At {event.time}, Hank was already in the Kitchen when you entered.'
-        self.assertEqual([record.text for record in memories], [own_entry, expected, copresent])
-        self.window.loiter_outside(state.night, cursor)
-        self.assertEqual(state.cursor, cursor + 1)
-        self.assertEqual([record.text for record in memories], [own_entry, expected, copresent])
-        first = state.initial[0]
-        self.assertEqual([record.text for record in self.window.characters['Hank']['experiences']],
-                         [f'At {first.time}, you entered the Kitchen.',
-                          f'At {event.time}, you saw Dave enter the Kitchen.'])
-        self.assertFalse(self.window.characters['Jerry']['experiences'])
+        for event in due:
+            name = self.window.label_for_body(event.body_id)
+            own = f'At {event.time}, you entered the {event.room}.'
+            outside = f'At {event.time}, you saw Alex outside the house as you {event.route}. They glanced towards you.'
+            self.assertEqual(self.texts(name).count(own), 1)
+            self.assertEqual(self.texts(name).count(outside), 1)
+            before = tuple(self.texts(name))
+            self.window.apply_arrival(event)
+            self.assertEqual(tuple(self.texts(name)), before)
+        self.assertIn('You waited from 19:45 to 19:50.', self.history())
 
     def test_initial_guests_remember_their_actual_entry_in_both_modes(self):
         for normal in (True, False):
             with self.subTest(normal=normal):
                 state = self.open_night(initial_count=2, normal=normal)
                 for event in state.initial:
-                    mind_id = self.window.identity_state.mind_for_body(event.body_id)
-                    memories = [record for record in self.window.mind_data[mind_id]['experiences']
+                    mind = self.window.identity_state.mind_for_body(event.body_id)
+                    memories = [record for record in self.window.mind_data[mind]['experiences']
                                 if record.round_number == state.night]
                     first, second = state.initial
                     expected = ([f'At {first.time}, you entered the Kitchen.',
@@ -100,97 +122,100 @@ class NightArrivalIntegrationTests(unittest.TestCase):
                     self.assertEqual([record.text for record in memories], expected)
                     self.assertTrue(all(record.source == 'eyewitness' for record in memories))
                     self.window.apply_arrival(event, observed=normal)
-                    self.assertEqual([record.text for record in self.window.mind_data[mind_id]['experiences']
+                    self.assertEqual([record.text for record in self.window.mind_data[mind]['experiences']
                                       if record.round_number == state.night], expected)
 
-    def test_room_commits_before_rewards_and_camera_contains_final_human_room_before_attack(self):
-        self.window.npc_items = NPCItemState({'Hank':'camera'})
+    def test_room_commits_before_rewards_without_attacking_or_finishing_all_arrivals(self):
         state = self.open_night(normal=False)
-        self.window.choose_room('Kitchen')
+        self.enter('Kitchen', settle=False)
         self.assertEqual(state.committed_room, 'Kitchen')
-        self.assertTrue(state.complete)
+        self.assertEqual(self.window.tactical_night.location, 'Kitchen')
+        self.assertFalse(state.complete)
         self.assertIsNotNone(self.window.pending_room_action)
         self.assertEqual(self.window.night_attacks, [])
-        photo, = self.window.npc_items._photos_by_night[state.night]
-        self.assertEqual(set(photo.occupants), {'Alex','Dave','Hank'})
-        self.assertEqual(set(photo.occupant_body_ids), {self.window.body_id(name) for name in photo.occupants})
-        self.assertEqual(photo.capture_stage, 'before_player_action')
+        self.assertTrue(self.window.characters['Hank']['alive'])
+        self.assertTrue(self.window.characters['Dave']['alive'])
         self.assertTrue(self.window.house_view.observations['attic'].unknown_remainder)
         self.assertFalse(self.window.house_view.observations['attic'].known_names)
-        transcript = '\n'.join(record.text for record in self.window.history_records)
-        self.assertNotIn('Jerry entered', transcript)
-        event = next(event for event in state.events if event.body_id == self.window.body_id('Jerry'))
-        memories = self.window.characters['Jerry']['experiences']
-        self.assertEqual([record.text for record in memories],
-                         [f'At {event.time}, you entered the Attic.'])
-        self.window.loiter_outside(state.night, 1)
-        self.window.apply_arrival(event)
-        self.assertEqual(len(memories), 1)
+        self.assertNotIn('Jerry entered', '\n'.join(self.history()))
         self.window.draft_page.leave_button.click()
-        self.assertIs(self.window.npc_items._photos_by_night[state.night][0], photo)
+        self.assertEqual(self.window.phase, 'action')
         self.assertEqual(self.window.night_attacks, [])
+
+    def test_camera_on_clock_records_actual_human_room_and_photographer_experience(self):
+        self.window.npc_items = NPCItemState({'Jerry':'camera'})
+        state = self.open_night(normal=False)
+        self.enter('Attic')
+        self.assertNotIn(state.night, self.window.npc_items._photos_by_night)
+        self.window.loiter_button.click()
+        photo, = self.window.npc_items._photos_by_night[state.night]
+        self.assertEqual(set(photo.occupants), {'Alex','Jerry'})
+        self.assertEqual(set(photo.occupant_body_ids), {self.window.body_id(name) for name in photo.occupants})
+        self.assertEqual(photo.capture_stage, 'night_clock')
+        self.assertEqual(photo.captured_at, '19:54')
+        self.assertTrue(any('you took a photograph' in text for text in self.texts('Jerry')))
+        self.assertTrue(any('you saw Jerry take a photograph' in text for text in self.history()))
+        self.assertEqual(self.window.night_attacks, [])
+        self.window.loiter_button.click()
+        self.assertIs(self.window.npc_items._photos_by_night[state.night][0], photo)
 
     def test_human_possessing_camera_body_cannot_take_automatic_npc_photo(self):
         self.conversation()
-        self.window.npc_items = NPCItemState({'Hank': 'camera'})
-        camera_body = self.window.body_id('Hank')
-        self.window.exchange_player_mind(camera_body)
-        self.window.selected_weapon = self.weapon()
+        self.window.npc_items = NPCItemState({'Hank':'camera'})
+        self.window.exchange_player_mind(self.window.body_id('Hank'))
         self.window.run_action_phase()
-        self.assertTrue(self.window.prepare_room_entry('Kitchen'))
+        self.enter('Kitchen')
+        self.act('end')
         self.assertEqual(self.window.player_name, 'Hank')
-        self.assertEqual(self.window.npc_items._photos_by_night[self.window.round_number], ())
-        self.assertEqual(dict(self.window.npc_items.equipment), {'Hank': 'camera'})
+        self.assertFalse(self.window.npc_items._photos_by_night.get(self.window.round_number, ()))
+        self.assertEqual(dict(self.window.npc_items.equipment), {'Hank':'camera'})
 
-    def test_solo_trap_then_flight_tells_only_actual_copresent_guest_and_camera_settles(self):
+    def test_midnight_voodoo_possession_cancels_the_targets_later_automatic_photo(self):
+        self.window.npc_items = NPCItemState({'Jerry':'camera'})
+        state = self.open_night(normal=False)
+        self.equip('voodoo')
+        self.enter('Attic')
+        self.act('attack', 'Jerry')
+        self.assertEqual(self.window.player_name, 'Jerry')
+        self.assertFalse(self.window.npc_items._photos_by_night.get(state.night, ()))
+        self.assertEqual(self.window.tactical_night.location, 'Attic')
+        self.assertEqual([attack['corpse_name'] for attack in self.window.night_attacks], ['Alex'])
+
+    def test_solo_trap_then_flight_tells_actual_copresent_guests_and_photo_uses_new_room(self):
         self.conversation()
         self.arm_optional('booby_trap', room='Attic')
-        self.window.npc_items = NPCItemState({'Hank':'camera'})
+        self.window.npc_items = NPCItemState({'Jerry':'camera'})
         state = self.open_night(initial_count=2, normal=False, plan={
             'Dave':'Attic', 'Hank':'Kitchen', 'Jerry':'Attic', 'Debra':'Library', 'Owen':'Cellar'})
         self.assertFalse(self.window.characters['Dave']['alive'])
-        self.assertNotIn('Dave', '\n'.join(record.text for record in self.window.history_records
-                                          if record.round_number == state.night))
+        self.assertNotIn('Dave', '\n'.join(self.history()))
         with patch.object(game, 'flight_destination', return_value=('Kitchen', ())):
-            self.window.choose_room('Kitchen')
-        self.assertTrue(self.window.characters['Jerry']['alive'])
-        self.assertEqual(len(self.window.item_deaths), 1)
+            self.enter('Kitchen')
         self.assertEqual(self.window.room_assignments['Attic'], ['Dave'])
         self.assertEqual(self.window.room_assignments['Kitchen'], ['Hank','Jerry'])
+        self.assertEqual(len(self.window.item_deaths), 1)
         discoverer = self.window.characters['Jerry']['experiences']
         recipient = self.window.characters['Hank']['experiences']
-        arrival = state.events[2]
-        self.assertEqual(len(discoverer), 4)
-        self.assertEqual(discoverer[1].source, 'eyewitness')
-        self.assertIn('you recognised Dave; their body had been torn apart.', discoverer[1].text)
-        self.assertIn('hurried to the Kitchen.', discoverer[1].text)
-        self.assertEqual([record.text for record in discoverer[2:]],
-                         [f'At {arrival.time}, Hank was already in the Kitchen when you entered.',
-                          f'At {arrival.time}, Alex was already in the Kitchen when you entered.'])
+        self.assertTrue(any('you recognised Dave; their body had been torn apart.' in record.text for record in discoverer))
+        self.assertTrue(any('hurried to the Kitchen.' in record.text for record in discoverer))
+        self.assertTrue(any('Hank was already in the Kitchen' in record.text for record in discoverer))
+        self.assertTrue(any('Alex was already in the Kitchen' in record.text for record in discoverer))
         self.assertFalse(any('Dave was already' in record.text for record in discoverer))
-        self.assertEqual(len(recipient), 4)
-        self.assertEqual(recipient[1].text, 'At 19:45, you saw Alex enter the Kitchen.')
-        self.assertEqual(recipient[2].text, f'At {arrival.time}, you saw Jerry enter the Kitchen.')
-        self.assertEqual(recipient[3].source, 'hearsay')
-        self.assertIn('Jerry told you what they had found in the Attic.', recipient[3].text)
-        for name in ('Debra', 'Owen'):
-            event = next(event for event in state.events if event.body_id == self.window.body_id(name))
-            self.assertEqual([record.text for record in self.window.characters[name]['experiences']],
-                             [f'At {event.time}, you entered the {event.room}.'])
+        self.assertTrue(any(record.source == 'hearsay' and 'Jerry told you' in record.text for record in recipient))
+        self.assertFalse(any('told you' in text for name in ('Debra','Owen') for text in self.texts(name)))
+        self.window.loiter_button.click()
         photo, = self.window.npc_items._photos_by_night[state.night]
         self.assertEqual(set(photo.occupants), {'Alex','Hank','Jerry'})
+        self.assertEqual(photo.room, 'Kitchen')
         self.assertNotIn('Dave', photo.occupants)
         self.assertFalse(self.window.house_view.observations['attic'].known_names)
         self.assertNotIn('Dave', self.window.night_weapon_targets())
-        event = state.events[2]
-        before = (len(discoverer), len(recipient))
-        self.window.apply_arrival(event)
-        self.assertEqual((len(discoverer), len(recipient)), before)
-        captured_mind = self.window.mind_id('Hank')
-        captured_memories = self.window.mind_data[captured_mind]['experiences']
+        before = (tuple(discoverer), tuple(recipient))
+        self.window.apply_arrival(state.events[2])
+        self.assertEqual((tuple(discoverer), tuple(recipient)), before)
+        mind = self.window.mind_id('Hank')
         self.window.exchange_player_mind(self.window.body_id('Hank'))
-        self.assertIs(self.window.characters['Alex']['experiences'], captured_memories)
-        self.assertIs(captured_memories[0], recipient[0])
+        self.assertIs(self.window.characters['Alex']['experiences'], self.window.mind_data[mind]['experiences'])
 
     def test_capacity_pressure_reopens_oldest_minimum_before_reservations(self):
         self.window.old_crime_scenes = ['Kitchen','Attic','Basement','Library']
@@ -205,107 +230,81 @@ class NightArrivalIntegrationTests(unittest.TestCase):
 
     def test_reservation_follows_its_mind_after_a_body_exchange(self):
         self.conversation()
-        old_player_body = self.window.body_id('Alex')
-        old_dave_body = self.window.body_id('Dave')
+        old_player_body, old_dave_body = self.window.body_id('Alex'), self.window.body_id('Dave')
         entry = self.window.inventory.grant('room_reservation')
         self.assertTrue(self.window.use_inventory_item(entry.instance_id, old_dave_body, room_id='Attic'))
         self.window.exchange_player_mind(old_dave_body)
-        self.window.selected_weapon = self.weapon()
         with patch.object(game, 'NightArrivals', side_effect=lambda night, assigned: NightArrivals(
                 night, assigned, rng=ArrivalRng(), initial_count=1)):
             self.window.run_action_phase()
-        self.assertEqual(self.window.night_arrivals.destinations[old_player_body], 'Attic')
-        self.assertNotIn(old_dave_body, self.window.night_arrivals.destinations)
-        self.assertIn('Alex', self.window.room_assignments['Attic'])
-        event = next(event for event in self.window.night_arrivals.initial
-                     if event.body_id == old_player_body)
-        occupant_mind = self.window.identity_state.mind_for_body(old_player_body)
+        state = self.window.night_arrivals
+        self.assertEqual(state.destinations[old_player_body], 'Attic')
+        self.assertNotIn(old_dave_body, state.destinations)
+        event = next(event for event in state.events if event.body_id == old_player_body)
+        self.act('end')
+        mind = self.window.identity_state.mind_for_body(old_player_body)
         expected = f'At {event.time}, you entered the Attic.'
-        memories = self.window.mind_data[occupant_mind]['experiences']
-        self.assertEqual([record.text for record in memories].count(expected), 1)
-        self.assertNotEqual(occupant_mind, self.window.player_owner_id)
-        self.assertNotIn(expected, [record.text for record in self.window.history_records])
+        self.assertEqual([record.text for record in self.window.mind_data[mind]['experiences']].count(expected), 1)
+        self.assertNotEqual(mind, self.window.player_owner_id)
+        self.assertNotIn(expected, self.history())
 
     def test_unseen_late_arrival_is_known_only_to_actual_copresent_guests(self):
         state = self.open_night(normal=False, plan={
-            'Dave': 'Kitchen', 'Jerry': 'Kitchen', 'Hank': 'Attic', 'Debra': 'Library', 'Owen': 'Cellar'})
+            'Dave':'Kitchen', 'Jerry':'Kitchen', 'Hank':'Attic', 'Debra':'Library', 'Owen':'Cellar'})
         early, late = state.events[:2]
-        self.assertEqual([record.text for record in self.window.characters['Dave']['experiences']],
-                         [f'At {early.time}, you entered the Kitchen.'])
-        self.window.choose_room('Basement')
-        dave = self.window.characters['Dave']['experiences']
-        jerry = self.window.characters['Jerry']['experiences']
-        self.assertEqual([record.text for record in dave],
-                         [f'At {early.time}, you entered the Kitchen.',
-                          f'At {late.time}, you saw Jerry enter the Kitchen.'])
-        self.assertEqual([record.text for record in jerry],
-                         [f'At {late.time}, you entered the Kitchen.',
-                          f'At {late.time}, Dave was already in the Kitchen when you entered.'])
-        self.assertFalse(any(early.time in record.text for record in jerry))
-        self.assertFalse(any('Kitchen' in record.text for record in self.window.characters['Hank']['experiences']))
-        self.assertFalse(any('Jerry entered' in record.text for record in self.window.history_records))
+        self.enter('Basement')
+        self.assertEqual(self.texts('Dave'), [f'At {early.time}, you entered the Kitchen.',
+                                           f'At {late.time}, you saw Jerry enter the Kitchen.'])
+        self.assertEqual(self.texts('Jerry'), [f'At {late.time}, you entered the Kitchen.',
+                                            f'At {late.time}, Dave was already in the Kitchen when you entered.'])
+        self.assertFalse(any(early.time in text for text in self.texts('Jerry')))
+        self.assertFalse(any('Kitchen' in text for text in self.texts('Hank')))
+        self.assertFalse(any('Jerry entered' in text for text in self.history()))
         self.window.apply_arrival(late)
-        self.assertEqual((len(dave), len(jerry)), (2, 2))
+        self.assertEqual((len(self.texts('Dave')), len(self.texts('Jerry'))), (2, 2))
 
-    def test_player_entry_time_precedes_unseen_arrivals_and_is_recorded_once(self):
+    def test_player_entry_time_precedes_later_arrivals_and_is_recorded_once(self):
         state = self.open_night(normal=False)
         entered_at = state.clock
         late = state.events[state.cursor]
-        self.window.choose_room('Kitchen')
-        self.assertNotEqual(state.clock, entered_at)
-        dave = self.window.characters['Dave']['experiences']
-        self.assertEqual([record.text for record in dave],
-                         [f'At {late.time}, you entered the Kitchen.',
-                          f'At {late.time}, Hank was already in the Kitchen when you entered.',
-                          f'At {late.time}, Alex was already in the Kitchen when you entered.'])
-        self.assertIn(f'At {entered_at}, you saw Alex enter the Kitchen.',
-                      [record.text for record in self.window.characters['Hank']['experiences']])
+        self.enter('Kitchen', settle=False)
+        self.assertEqual(state.clock, '19:50')
+        self.assertIn(f'At {late.time}, Alex was already in the Kitchen when you entered.', self.texts('Dave'))
+        self.assertIn(f'At {entered_at}, you saw Alex enter the Kitchen.', self.texts('Hank'))
         expected = f'At {entered_at}, you entered the Kitchen.'
-        history = [record.text for record in self.window.history_records]
-        self.assertEqual(history.count(expected), 1)
-        self.assertLess(history.index(expected), history.index(f'At {late.time}, Dave entered the Kitchen.'))
-        self.assertEqual(history.count(f'At {late.time}, Dave entered the Kitchen.'), 1)
-        self.assertFalse(any('you saw Dave enter' in text for text in history))
-        self.window.prepare_room_entry('Kitchen')
+        self.assertEqual(self.history().count(expected), 1)
+        self.assertLess(self.history().index(expected), self.history().index(f'At {late.time}, Dave entered the Kitchen.'))
+        self.window.choose_room('Kitchen')
         self.window.draft_page.leave_button.click()
-        history = [record.text for record in self.window.history_records]
-        self.assertEqual(history.count(expected), 1)
-        self.assertFalse(any('chosen to stay' in text for text in history))
+        self.window.choose_room('Kitchen')
+        self.assertEqual(self.history().count(expected), 1)
+        self.assertEqual(self.window.tactical_night.remaining, 5)
 
-    def test_loiter_intervals_keep_start_and_end_times_without_replayed_rows(self):
-        state = self.open_night(normal=False)
-        start = state.clock
-        cursor = state.cursor
-        first = state.events[cursor]
-        self.window.loiter_outside(state.night, cursor)
-        first_wait = f'You loitered outside from {start} to {first.time}.'
-        cursor = state.cursor
-        second = state.events[cursor]
-        self.window.loiter_outside(state.night, cursor)
-        second_wait = f'You loitered outside from {first.time} to {second.time}.'
-        self.window.loiter_outside(state.night, cursor)
-        history = [record.text for record in self.window.history_records]
-        self.assertEqual(history.count(first_wait), 1)
-        self.assertEqual(history.count(second_wait), 1)
-        self.assertLess(history.index(first_wait), history.index(f'At {first.time}, Dave entered the Kitchen.'))
-        self.assertFalse(any('Alex was already' in record.text
-                             for record in self.window.characters['Dave']['experiences']))
+    def test_wait_intervals_keep_start_and_end_times_and_stale_control_cannot_repeat(self):
+        self.open_night(normal=False)
+        clock = self.window.tactical_night
+        old = (self.window.run_id, self.window.round_number, clock.remaining, clock.location)
+        self.window.loiter_button.click()
+        self.window.tactical_action('wait', old)
+        self.window.loiter_button.click()
+        self.assertEqual(self.history().count('You waited from 19:45 to 19:50.'), 1)
+        self.assertEqual(self.history().count('You waited from 19:50 to 19:55.'), 1)
+        self.assertEqual(clock.remaining, 4)
+        self.assertFalse(any('Alex was already' in text for text in self.texts('Dave')))
 
     def test_entry_encounters_follow_experiencing_mind_and_keep_captured_appearance(self):
         state = self.open_night(normal=False)
-        original_mind = self.window.mind_id('Hank')
-        original_body = self.window.body_id('Hank')
+        mind, body = self.window.mind_id('Hank'), self.window.body_id('Hank')
         self.window.identity_state = self.window.identity_state.clone_appearance(
             self.window.body_id('Dave'), self.window.body_id('Debra'))
         event = state.events[state.cursor]
         self.window.loiter_button.click()
-        observation = self.window.mind_data[original_mind]['experiences'][-1]
-        self.assertEqual(observation.text, f'At {event.time}, you saw Debra enter the Kitchen.')
-        self.window.exchange_player_mind(original_body)
-        self.assertIn(observation, self.window.mind_data[original_mind]['experiences'])
-        self.assertIs(self.window.characters['Alex'], self.window.mind_data[original_mind])
-        self.assertEqual(observation.text, f'At {event.time}, you saw Debra enter the Kitchen.')
-        self.assertNotIn(observation.text, [record.text for record in self.window.history_records])
+        observation = next(record for record in self.window.mind_data[mind]['experiences']
+                           if record.text == f'At {event.time}, you saw Debra enter the Kitchen.')
+        self.window.exchange_player_mind(body)
+        self.assertIn(observation, self.window.mind_data[mind]['experiences'])
+        self.assertIs(self.window.characters['Alex'], self.window.mind_data[mind])
+        self.assertNotIn(observation.text, self.history())
 
     def test_due_curse_resolves_before_any_arrival_is_scheduled(self):
         self.conversation()
@@ -320,13 +319,12 @@ class NightArrivalIntegrationTests(unittest.TestCase):
 
     def test_waiting_controls_remain_visible_in_sidebar_at_small_and_large_sizes(self):
         self.open_night(normal=False)
-        for width, height in ((800, 600), (1280, 800), (2560, 1440)):
+        for width, height in ((800,600), (1280,800), (2560,1440)):
             self.window.resize(width, height)
             self.window.position_corner_controls()
             self.app.processEvents()
             QTest.qWait(10)
-            viewport = self.window.house_sidebar.viewport()
-            control = self.window.loiter_button
+            viewport, control = self.window.house_sidebar.viewport(), self.window.loiter_button
             point = control.mapTo(viewport, control.rect().topLeft())
             self.assertGreaterEqual(point.x(), 0)
             self.assertGreaterEqual(point.y(), 0)
@@ -335,93 +333,73 @@ class NightArrivalIntegrationTests(unittest.TestCase):
             self.assertGreaterEqual(control.height(), 44)
             self.assertTrue(control.isEnabled())
 
-    def hidden_dead_target_night(self, weapon_id):
+    def hidden_dead_target_night(self, weapon='blackmagic'):
         self.conversation()
         self.arm_optional('booby_trap', room='Attic')
         self.open_night(initial_count=1, normal=False, plan={
             'Dave':'Attic', 'Hank':'Kitchen', 'Jerry':'Library', 'Debra':'Basement', 'Owen':'Cellar'})
         self.assertFalse(self.window.characters['Dave']['alive'])
         self.assertIn('Dave', self.window.night_weapon_targets())
-        self.window.selected_weapon = self.weapon(weapon_id)
-        self.window.build_weapon_action_panel()
-        self.window.apply_weapon_gating()
+        self.equip(weapon)
 
-    def check_hidden_blackmagic_plan(self, controller, target):
-        self.hidden_dead_target_night('blackmagic')
-        self.window.open_blackmagic_dialog()
-        editor = self.window._weapon_windows['blackmagic']
-        control_box, target_box = editor.findChildren(game.QComboBox)
-        for box, name in ((control_box, controller), (target_box, target)):
-            self.assertGreaterEqual(box.findData(self.window.body_id('Dave')), 0)
-            box.setCurrentIndex(box.findData(self.window.body_id(name)))
-        next(button for button in editor.findChildren(game.QPushButton) if button.text() == 'Save').click()
-        self.assertTrue(editor.isHidden())
-        self.assertEqual((self.window.black_magic_controller, self.window.black_magic_target), (controller, target))
-        self.assertTrue(self.window.weapon_configured())
-        self.assertTrue(self.window.room_buttons['Kitchen'].isEnabled())
-        hidden_history = '\n'.join(record.text for record in self.window.history_records
-                                   if record.round_number == self.window.round_number)
-        self.assertNotIn('trap: Dave died.', hidden_history)
-        self.assertNotIn('not powerful enough', hidden_history)
-        self.window.choose_room('Kitchen')
-        self.assertIsNotNone(self.window.pending_room_action)
-        self.window.draft_page.leave_button.click()
+    def test_hidden_dead_actor_is_not_disclosed_by_outside_tactical_target_control(self):
+        self.hidden_dead_target_night()
+        self.assertEqual(self.window.night_target.count(), 0)
+        self.assertFalse(self.window.night_target.isVisible())
+        self.assertTrue(self.window.night_action_buttons['attack'].isHidden())
+        self.assertNotIn('trap: Dave died.', '\n'.join(self.history()))
+
+    def test_hidden_dead_actor_is_not_a_remote_target_when_entering_another_room(self):
+        self.hidden_dead_target_night()
+        self.enter('Kitchen')
+        self.assertEqual(self.window.night_target.count(), 1)
+        self.assertEqual(self.window.night_target.currentData(), self.window.body_id('Hank'))
+        self.assertEqual(self.window.night_target.findData(self.window.body_id('Dave')), -1)
         self.assertEqual(self.window.night_attacks, [])
-        self.assertTrue(self.window.characters['Hank']['alive'])
-        self.assertFalse(any('under your control) kills' in record.text for record in self.window.history_records))
+        self.assertTrue(self.window.night_action_buttons['attack'].isHidden())
+        self.assertNotIn('Dave', '\n'.join(self.history()))
 
-    def test_hidden_dead_blackmagic_controller_stays_selectable_and_saved_plan_noops(self):
-        self.check_hidden_blackmagic_plan('Dave', 'Hank')
-
-    def test_hidden_dead_blackmagic_victim_stays_selectable_and_saved_plan_noops(self):
-        self.check_hidden_blackmagic_plan('Hank', 'Dave')
-
-    def test_available_blackmagic_plan_still_attacks_and_moves_controller(self):
+    def test_dark_magic_requires_two_actual_copresent_people_and_keeps_controller_in_place(self):
         self.open_night(normal=False)
-        self.window.selected_weapon = self.weapon('blackmagic')
-        self.window.open_blackmagic_dialog()
-        editor = self.window._weapon_windows['blackmagic']
-        control_box, target_box = editor.findChildren(game.QComboBox)
-        control_box.setCurrentIndex(control_box.findData(self.window.body_id('Dave')))
-        target_box.setCurrentIndex(target_box.findData(self.window.body_id('Jerry')))
-        next(button for button in editor.findChildren(game.QPushButton) if button.text() == 'Save').click()
-        self.window.choose_room('Kitchen')
-        self.window.draft_page.leave_button.click()
+        self.equip('blackmagic')
+        self.enter('Kitchen')
+        self.act('attack', 'Hank')
         attack, = self.window.night_attacks
-        self.assertEqual((attack['attacker_label'], attack['target_label']), ('Dave', 'Jerry'))
-        self.assertFalse(self.window.characters['Jerry']['alive'])
-        self.assertIn('Dave', self.window.room_assignments['Attic'])
-        self.assertNotIn('Dave', self.window.room_assignments['Kitchen'])
+        self.assertEqual((attack['attacker_label'], attack['target_label']), ('Dave','Hank'))
+        self.assertFalse(self.window.characters['Hank']['alive'])
+        self.assertIn('Dave', self.window.room_assignments['Kitchen'])
+        self.assertNotIn('Dave', self.window.room_assignments['Attic'])
+        self.assertTrue(any('compelled by Alex' in text for text in self.texts('Dave')))
+        self.assertEqual(self.window.tactical_night.remaining, 3)
 
-    def test_hidden_dead_optional_knife_room_adds_no_phantom_attack(self):
+    def test_entering_a_room_with_hidden_trap_corpse_does_not_offer_a_dead_attack_target(self):
         self.hidden_dead_target_night('knife')
-        self.assertIn('Dave', self.window.night_weapon_targets())
-        self.window.choose_room('Kitchen')
-        self.window.draft_page.leave_button.click()
-        self.window.knife_push_button.click()
-        self.window.choose_room('Attic')
-        if self.window.draft_page is not None:
-            self.window.draft_page.leave_button.click()
+        self.enter('Kitchen')
+        self.act('attack', 'Hank')
+        self.enter('Attic')
         self.assertEqual([attack['target_label'] for attack in self.window.night_attacks], ['Hank'])
         self.assertTrue(self.window.knife_used_bloodlust)
-        self.assertEqual(self.window.knife_stage, 'done')
-        self.assertIsNone(self.window.pending_room_action)
+        self.assertEqual(self.window.night_target.findData(self.window.body_id('Dave')), -1)
+        self.assertEqual(self.window.night_target.count(), 0)
+        self.assertFalse(self.window.night_action_buttons['attack'].isVisible())
         self.assertEqual(len(self.window.item_deaths), 1)
+        self.assertTrue(any('found Dave' in text for text in self.history()))
 
-    def test_available_optional_knife_room_resolves_second_attack_and_bloodlust(self):
+    def test_knife_second_physical_room_has_one_attack_reward_and_actual_blood(self):
         self.open_night(normal=False)
-        self.window.selected_weapon = self.weapon('knife')
-        self.window.choose_room('Attic')
-        self.window.draft_page.leave_button.click()
-        self.window.knife_push_button.click()
-        self.window.choose_room('Kitchen')
+        self.equip('knife')
+        self.enter('Attic')
+        self.act('attack', 'Jerry')
+        self.enter('Kitchen', settle=False)
         self.assertEqual(self.window.item_drafts.pending_offer.room_id, 'Kitchen')
         self.window.draft_page.leave_button.click()
-        self.window.kill_victim('Hank')
+        self.act('attack', 'Hank')
         self.assertEqual([attack['target_label'] for attack in self.window.night_attacks], ['Jerry','Hank'])
+        self.assertTrue(self.window.characters['Dave']['alive'])
         self.assertTrue(self.window.knife_used_bloodlust)
+        self.assertEqual(self.window.tactical_night.remaining, 2)
 
-    def test_witnessed_death_is_removed_from_the_hard_night_roster(self):
+    def test_witnessed_trap_death_is_removed_from_the_known_alive_roster(self):
         self.conversation()
         self.arm_optional('booby_trap', room='Attic')
         self.open_night(initial_count=1, normal=False, plan={
@@ -430,32 +408,28 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.window.loiter_button.click()
         self.assertFalse(self.window.characters['Dave']['alive'])
         self.assertNotIn('Dave', self.window.night_weapon_targets())
-        self.window.selected_weapon = self.weapon('blackmagic')
-        self.window.open_blackmagic_dialog()
-        editor = self.window._weapon_windows['blackmagic']
-        for box in editor.findChildren(game.QComboBox):
-            self.assertEqual(box.findData(self.window.body_id('Dave')), -1)
 
-    def test_bonus_new_room_offers_first_reward_without_restarting_arrivals(self):
+    def test_bonus_new_room_offers_first_reward_without_restarting_arrivals_or_photos(self):
+        self.conversation()
+        self.arm_optional('watch_this_drive', target='Hank')
+        self.window.npc_items = NPCItemState({'Jerry':'camera'})
         state = self.open_night()
-        with patch.object(self.window.npc_items, 'capture_night', wraps=self.window.npc_items.capture_night) as capture:
-            self.assertTrue(self.window.prepare_room_entry('Kitchen'))
-            cursor = state.cursor
-            self.window.bonus_action_pending = True
-            with patch.object(self.window, 'finish_room_choice') as finish:
-                self.window.choose_room('Library')
-                offer = self.window.item_drafts.pending_offer
-                self.assertIsNotNone(offer)
-                self.assertEqual(offer.room_id, 'Library')
-                self.window.skip_item_offer(offer.offer_id)
-                finish.assert_called_once_with('Library')
-                self.window.choose_room('Library')
-                self.assertIsNone(self.window.item_drafts.pending_offer)
-                self.assertIsNone(self.window.draft_page)
-                self.assertEqual(finish.call_count, 2)
-            self.assertEqual(capture.call_count, 1)
+        self.enter('Kitchen')
+        self.act('attack', 'Hank')
+        self.assertEqual(self.window.item_rules.bonus_actions, 1)
+        cursor, events = state.cursor, state.events
+        photo, = self.window.npc_items._photos_by_night[state.night]
+        self.enter('Attic', settle=False)
+        offer = self.window.item_drafts.pending_offer
+        self.assertIsNotNone(offer)
+        self.assertEqual(offer.room_id, 'Attic')
+        self.window.draft_page.leave_button.click()
+        self.act('bonus_attack', 'Jerry')
+        self.assertEqual(self.window.item_rules.bonus_actions, 0)
+        self.assertEqual(self.window.night_attacks[-1]['weapon_id'], 'bare')
+        self.enter('Kitchen')
+        self.assertIsNone(self.window.item_drafts.pending_offer)
+        self.assertIsNone(self.window.draft_page)
         self.assertEqual(state.cursor, cursor)
-        self.assertEqual(sum(map(len, self.window.room_assignments.values())), 5)
-
-
-del ItemIntegrationTests
+        self.assertEqual(state.events, events)
+        self.assertIs(self.window.npc_items._photos_by_night[state.night][0], photo)

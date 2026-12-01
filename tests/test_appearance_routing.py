@@ -234,25 +234,29 @@ class AppearanceRoutingTests(unittest.TestCase):
             appearance_names={"Dave": "Debra", "Debra": "Debra"})[0]
         self.assertNotIn("#", photo.public_description())
 
-    def test_multi_occupant_love_captures_perceived_player_in_vouches_and_memories(self):
+    def test_multi_occupant_love_captures_perceived_player_in_affection_and_memories(self):
         self.clone("Alex")
         self.window.selected_weapon = next(weapon for weapon in self.window.weapons if weapon["id"] == "love")
         self.start_planned_night({
             "Kitchen": ["Dave", "Jerry"], "Attic": ["Hank"],
             "Library": ["Debra"], "Basement": ["Owen"], "Cellar": [],
-        })
-        self.window.finish_room_choice("Kitchen")
-        for observer, companion in (("Dave", "Jerry"), ("Jerry", "Dave")):
+        }, initial_count=2)
+        self.window.choose_room("Kitchen")
+        if self.window.draft_page is not None:
+            self.window.draft_page.leave_button.click()
+        self.window.night_action_buttons["socialize"].click()
+        for observer in ("Dave", "Jerry"):
             disposition = self.window.characters[observer]["dispositions"][-1]
             memory = self.window.characters[observer]["experiences"][-1]
-            self.assertIn(f"You VOUCH for {companion} and Debra.", disposition.text)
-            self.assertIn(f"You and {companion} and Debra shared", memory.text)
+            self.assertIn("You enjoyed Debra's company in the Kitchen", disposition.text)
+            self.assertIn("you spent time with Debra in the Kitchen.", memory.text)
             for record in (disposition, memory):
                 self.assertNotIn("Alex", record.text)
                 self.assertNotIn("#", record.text)
         captured = self.window.characters["Dave"]["dispositions"][-1]
         self.clone("Alex", "Hank")
-        self.assertIn("You VOUCH for Jerry and Debra.", captured.text)
+        self.assertIn("You enjoyed Debra's company", captured.text)
+        self.assertNotIn("Hank", captured.text)
 
     def test_hard_room_hover_and_accessibility_match_local_victim_aliases(self):
         self.clone("Dave")

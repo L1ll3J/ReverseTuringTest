@@ -36,6 +36,7 @@ from ai_context import (
     PublicState,
     SpeechProposal,
     render_character_context,
+    render_character_messages,
     render_selector_context,
 )
 
@@ -142,12 +143,14 @@ class AIRuntime:
             addressee=(addressee_type, ...),
             speech=(text_type, ...),
         )
+        messages = render_character_messages(context)
         result = self._request(
             self.config.speech_model,
             self._character_instructions("speech", context),
-            render_character_context(context),
+            messages[0]["content"],
             output_schema,
             trace_scope=trace_scope, task="speech", actor=context.character,
+            messages=messages,
         )
         return SpeechProposal(addressee=result.addressee, speech=result.speech)
 
@@ -169,12 +172,14 @@ class AIRuntime:
     def vote(self, context: CharacterContext, *, trace_scope=None) -> str:
         eligible = self._eligible_targets(context)
         output_schema = _schema("CharacterVote", target=(_literal((*eligible, "NONE")), ...))
+        messages = render_character_messages(context)
         result = self._request(
             self.config.vote_model,
             self._character_instructions("vote", context),
-            render_character_context(context),
+            messages[0]["content"],
             output_schema,
             trace_scope=trace_scope, task="vote", actor=context.character,
+            messages=messages,
         )
         return result.target
 
@@ -264,7 +269,12 @@ class AIRuntime:
                 "messages": messages, "usage": counts}
 
     def _request(self, model, instructions, context_xml, output_schema,
-                 *, trace_scope=None, task="request", actor=None):
+                 *, trace_scope=None, task="request", actor=None, messages=None):
+        inputs = [{"role": "system", "content": instructions}]
+        if messages is None:
+            inputs.append({"role": "user", "content": context_xml})
+        else:
+            inputs.extend(dict(message) for message in messages)
         scope = trace_scope
         if scope is None and self.trace is not None:
             scope = self.trace.new_job(task)
@@ -273,8 +283,7 @@ class AIRuntime:
         if scope is not None:
             scope.record("request_started", {
                 "task": task, "actor": actor, "model": model,
-                "input": [{"role": "system", "content": instructions},
-                          {"role": "user", "content": context_xml}],
+                "input": inputs,
                 "output_schema": output_schema.model_json_schema(),
                 "reasoning": {"effort": self.config.reasoning_effort},
                 "max_output_tokens": self.config.max_output_tokens,
@@ -291,7 +300,7 @@ class AIRuntime:
                 scope.record("request_response", payload, request_id=request_id)
 
         try:
-            result = self._perform_request(model, instructions, context_xml, output_schema,
+            result = self._perform_request(model, inputs, output_schema,
                                            on_response=response_received)
         except AIRequestError as error:
             if scope is not None:
@@ -314,14 +323,11 @@ class AIRuntime:
                          request_id=request_id)
         return result
 
-    def _perform_request(self, model, instructions, context_xml, output_schema, *, on_response):
+    def _perform_request(self, model, inputs, output_schema, *, on_response):
         try:
             response = self._get_client().responses.parse(
                 model=model,
-                input=[
-                    {"role": "system", "content": instructions},
-                    {"role": "user", "content": context_xml},
-                ],
+                input=inputs,
                 text_format=output_schema,
                 reasoning={"effort": self.config.reasoning_effort},
                 max_output_tokens=self.config.max_output_tokens,

@@ -135,6 +135,12 @@ class NightArrivals:
     def clock(self):
         return self._clock
 
+    def set_clock(self, minute):
+        """Synchronise the visible arrival clock with the authoritative night action clock."""
+        if type(minute) is not int or not 0 <= minute < 24 * 60:
+            raise ValueError("A night clock requires a minute within the day")
+        self._clock = f"{minute // 60:02d}:{minute % 60:02d}"
+
     def advance(self, request_id):
         if not isinstance(request_id, str) or not request_id:
             raise ValueError("Waiting requires a stable request identifier")
