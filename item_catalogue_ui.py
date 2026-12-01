@@ -109,7 +109,7 @@ class ItemCataloguePanel(QWidget):
             QWidget#itemCataloguePanel QCheckBox::indicator { width:16px; height:16px; border:1px solid #777777; background:#111111; }
             QWidget#itemCataloguePanel QCheckBox::indicator:checked { background:#dddddd; border-color:#dddddd; }
         ''')
-        self._definitions = dict(definitions)
+        self._definitions = {key: item for key, item in definitions.items() if not item.retired}
         self._unlock_goals = dict(unlock_goals)
         self._on_toggle = on_toggle
         self._body_font = QFont(body_font)
