@@ -1,0 +1,176 @@
+"""Tactical action costs, ordering, replay boundaries and failure atomicity."""
+
+from dataclasses import FrozenInstanceError
+import unittest
+
+from tactical_night import NightAction, TacticalNight
+
+
+class TacticalNightTests(unittest.TestCase):
+    def test_move_attack_and_cleanup_compete_for_same_time(self):
+        night = TacticalNight(1)
+        move = night.perform("move", "move", room="Kitchen")
+        self.assertEqual(move, NightAction("move", "move", "Kitchen", 1185, 1190, 1))
+        night.perform("attack", "attack", weapon_id="knife")
+        self.assertEqual((night.time, night.attacks, night.cleaned), ("19:55", 1, False))
+        night.perform("clean", "cleanup", weapon_id="knife")
+        self.assertEqual((night.time, night.remaining, night.cleaned), ("20:05", 2, True))
+        night.perform("again", "attack", weapon_id="knife")
+        self.assertFalse(night.cleaned)
+        self.assertFalse(night.can_perform("attack", weapon_id="knife"))
+        self.assertFalse(night.can_perform("cleanup", weapon_id="knife"))
+
+    def test_each_ordinary_weapon_spends_two_beats_and_attacks_once(self):
+        for weapon in ("bare", "pen", "stopwatch", "voodoo", "blackmagic"):
+            with self.subTest(weapon=weapon):
+                night = TacticalNight(1)
+                night.perform("move", "move", room="Library")
+                result = night.perform("attack", "attack", weapon_id=weapon)
+                self.assertEqual((result.cost, night.remaining), (2, 3))
+                self.assertFalse(night.can_perform("attack", weapon_id=weapon))
+
+    def test_replay_never_spends_more_time_or_changes_location(self):
+        night = TacticalNight(1)
+        first = night.perform("one", "move", room="Kitchen")
+        night.perform("two", "move", room="Attic")
+        self.assertIs(night.perform("one", "move", room="Kitchen"), first)
+        self.assertEqual((night.location, night.remaining), ("Attic", 4))
+        ended = night.finish("end")
+        self.assertIs(night.perform("one", "move", room="Kitchen"), first)
+        self.assertIs(night.finish("end"), ended)
+        self.assertEqual((night.time, night.remaining, night.closed), ("20:15", 0, True))
+        self.assertFalse(night.can_perform("wait"))
+        with self.assertRaises(ValueError):
+            night.finish("second-end")
+        with self.assertRaises(ValueError):
+            night.perform("three", "wait")
+
+    def test_failed_actions_leave_every_state_field_unchanged(self):
+        night = TacticalNight(1)
+        failures = (("attack", {}), ("move", {}), ("search", {}),
+                    ("detonate", {"weapon_id": "c4"}), ("unknown", {}))
+        for index, (action, arguments) in enumerate(failures):
+            before = dict(night.__dict__)
+            before["_receipts"] = dict(night._receipts)
+            self.assertFalse(night.can_perform(action, **arguments))
+            with self.assertRaises(ValueError):
+                night.perform(str(index), action, **arguments)
+            self.assertEqual(night.__dict__, before)
+        night.perform("valid", "move", room="Kitchen")
+        with self.assertRaises(ValueError):
+            night.perform("valid", "move", room="Library")
+        self.assertEqual((night.location, night.remaining), ("Kitchen", 5))
+
+    def test_c4_requires_plant_then_another_action_before_detonation(self):
+        night = TacticalNight(1)
+        night.perform("move", "move", room="Kitchen")
+        night.perform("plant", "plant", weapon_id="c4")
+        self.assertEqual(night.planted_room, "Kitchen")
+        self.assertFalse(night.can_perform("plant", weapon_id="c4"))
+        self.assertFalse(night.can_perform("detonate", weapon_id="c4"))
+        night.perform("leave", "move", room="Library")
+        shot = night.perform("boom", "detonate", weapon_id="c4")
+        self.assertEqual((shot.room, night.location, night.remaining), ("Kitchen", "Library", 1))
+        self.assertTrue(night.detonated)
+        self.assertFalse(night.can_perform("detonate", weapon_id="c4"))
+
+    def test_detonation_may_happen_in_the_planted_room(self):
+        night = TacticalNight(1)
+        night.perform("move", "move", room="Kitchen")
+        night.perform("plant", "plant", weapon_id="c4")
+        night.perform("wait", "wait")
+        night.perform("boom", "detonate", room="Kitchen", weapon_id="c4")
+        self.assertEqual(night.location, "Kitchen")
+
+    def test_search_and_social_action_use_current_room(self):
+        night = TacticalNight(1)
+        night.perform("move", "move", room="Kitchen")
+        self.assertFalse(night.can_perform("search", room="Attic"))
+        self.assertFalse(night.can_perform("socialize"))
+        night.perform("social", "socialize", weapon_id="love")
+        self.assertFalse(night.can_perform("socialize", weapon_id="love"))
+        self.assertEqual(night.perform("search", "search").room, "Kitchen")
+        self.assertFalse(night.can_perform("attack", weapon_id="love"))
+
+    def test_explicit_action_rooms_cannot_teleport(self):
+        night = TacticalNight(1)
+        night.perform("move", "move", room="Kitchen")
+        for action, weapon in (("wait", "bare"), ("attack", "knife"),
+                               ("plant", "c4"), ("socialize", "love")):
+            self.assertFalse(night.can_perform(action, room="Attic", weapon_id=weapon))
+        self.assertFalse(night.can_perform("move", room="Kitchen"))
+
+    def test_finish_drains_remaining_time_even_if_no_actions_taken(self):
+        night = TacticalNight(2)
+        result = night.finish("end")
+        self.assertEqual((result.started_minute, result.ended_minute, result.cost), (1185, 1215, 6))
+        self.assertIsNone(result.room)
+
+    def test_exhausted_budget_still_requires_finish_and_allows_it_once(self):
+        night = TacticalNight(1, beats=1)
+        night.perform("wait", "wait")
+        self.assertFalse(night.closed)
+        self.assertFalse(night.can_perform("wait"))
+        end = night.finish("end")
+        self.assertEqual((end.cost, end.started_minute, end.ended_minute), (0, 1190, 1190))
+        self.assertTrue(night.closed)
+
+    def test_custom_clock_and_immutable_result(self):
+        night = TacticalNight(1, start_minute=23 * 60 + 59, beats=2, minutes_per_beat=2)
+        result = night.perform("wait", "wait")
+        self.assertEqual(night.time, "00:01")
+        with self.assertRaises(FrozenInstanceError):
+            result.cost = 42
+
+    def test_constructor_and_receipt_validation(self):
+        for kwargs in ({"night": 0}, {"night": True}, {"night": 1, "beats": 0},
+                       {"night": 1, "minutes_per_beat": -1}, {"night": 1, "start_minute": 1440}):
+            with self.assertRaises(ValueError):
+                TacticalNight(**kwargs)
+        night = TacticalNight(1)
+        for receipt in (None, "", " ", 2):
+            with self.assertRaises(ValueError):
+                night.perform(receipt, "wait")
+        for room in ("", " ", 1):
+            self.assertFalse(night.can_perform("move", room=room))
+        self.assertEqual(night.remaining, 6)
+
+    def test_earned_bonus_attack_survives_exhausted_time_but_not_finish(self):
+        night = TacticalNight(1, beats=3)
+        night.perform("move", "move", room="Kitchen")
+        night.perform("attack", "attack")
+        self.assertFalse(night.can_perform("bonus_attack"))
+        self.assertEqual(night.grant_bonus_attack("earned"), 1)
+        self.assertEqual(night.grant_bonus_attack("earned"), 1)
+        self.assertEqual((night.bonus_attacks, night.remaining), (1, 0))
+        self.assertFalse(night.can_perform("bonus_attack", room="Attic"))
+        extra = night.perform("extra", "bonus_attack")
+        self.assertEqual((extra.cost, extra.started_minute, extra.ended_minute), (0, 1200, 1200))
+        self.assertEqual((night.attacks, night.bonus_attacks_used, night.bonus_attacks), (1, 1, 0))
+        self.assertIs(night.perform("extra", "bonus_attack"), extra)
+        self.assertFalse(night.can_perform("bonus_attack"))
+        night.finish("end")
+        with self.assertRaises(ValueError):
+            night.grant_bonus_attack("late")
+        self.assertEqual(night.grant_bonus_attack("earned"), 1)
+
+    def test_bonus_grant_receipts_cannot_collide_with_actions(self):
+        night = TacticalNight(1)
+        night.grant_bonus_attack("same")
+        with self.assertRaises(ValueError):
+            night.perform("same", "wait")
+        with self.assertRaises(ValueError):
+            night.finish("same")
+        self.assertEqual((night.bonus_attacks, night.remaining), (1, 6))
+
+    def test_end_and_perform_cannot_share_receipt(self):
+        night = TacticalNight(1)
+        night.perform("shared", "wait")
+        with self.assertRaises(ValueError):
+            night.finish("shared")
+        self.assertFalse(night.closed)
+        self.assertEqual(night.remaining, 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

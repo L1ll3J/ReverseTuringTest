@@ -1,0 +1,232 @@
+"""Bounded player action clock; world events and consequences belong to the caller.
+
+Call ``perform`` once for each action, then resolve world events in its interval.
+``can_perform`` checks the same rules without consuming time. Room actions use
+current location when room is omitted. Receipt IDs are scoped to this night;
+replaying an identical request returns its original result, even after closure.
+Finishing spends the remaining beats so pending world events can still resolve.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class NightAction:
+    receipt_id: str
+    kind: str
+    room: str | None
+    started_minute: int
+    ended_minute: int
+    cost: int
+
+
+class TacticalNight:
+    """Six default action beats shared by movement, preparation and attacks."""
+
+    _ATTACK_COST = {"bare": 2, "pen": 2, "stopwatch": 2, "voodoo": 2,
+                    "knife": 1, "blackmagic": 2}
+
+    def __init__(self, night: int, start_minute=19 * 60 + 45, beats=6,
+                 minutes_per_beat=5):
+        for name, value, minimum in (("night", night, 1), ("start_minute", start_minute, 0),
+                                     ("beats", beats, 1), ("minutes_per_beat", minutes_per_beat, 1)):
+            if type(value) is not int or value < minimum:
+                raise ValueError(f"{name} must be an integer of at least {minimum}")
+        if start_minute >= 24 * 60:
+            raise ValueError("The starting minute must fall within one day")
+        self.night = night
+        self.minutes_per_beat = minutes_per_beat
+        self._minute = start_minute
+        self._remaining = beats
+        self._closed = False
+        self._location = None
+        self._attacks = 0
+        self._cleaned = False
+        self._bonus_attacks = 0
+        self._bonus_attacks_used = 0
+        self._planted_room = None
+        self._plant_ended = None
+        self._detonated = False
+        self._socialized = False
+        self._receipts = {}
+
+    @property
+    def minute(self):
+        return self._minute
+
+    @property
+    def time(self):
+        return f"{self.minute // 60 % 24:02d}:{self.minute % 60:02d}"
+
+    @property
+    def remaining(self):
+        return self._remaining
+
+    @property
+    def closed(self):
+        return self._closed
+
+    @property
+    def location(self):
+        return self._location
+
+    @property
+    def attacks(self):
+        return self._attacks
+
+    @property
+    def cleaned(self):
+        return self._cleaned
+
+    @property
+    def bonus_attacks(self):
+        return self._bonus_attacks
+
+    @property
+    def bonus_attacks_used(self):
+        return self._bonus_attacks_used
+
+    @property
+    def planted_room(self):
+        return self._planted_room
+
+    @property
+    def detonated(self):
+        return self._detonated
+
+    def _plan(self, action, room, weapon_id):
+        if self.closed or (self.remaining == 0 and action != "bonus_attack"):
+            raise ValueError("No player actions remain this night")
+        if not isinstance(action, str) or not isinstance(weapon_id, str):
+            raise ValueError("Actions and weapons require string identifiers")
+        if room is not None and (not isinstance(room, str) or not room.strip()):
+            raise ValueError("A room requires a nonempty name")
+        if action == "move":
+            if room is None or room == self.location:
+                raise ValueError("Moving requires a different room")
+            cost, destination = 1, room
+        elif action == "wait":
+            if room is not None and room != self.location:
+                raise ValueError("Waiting cannot change location")
+            cost, destination = 1, self.location
+        elif action == "detonate":
+            if (weapon_id != "c4" or self.planted_room is None or self.detonated
+                    or self.minute <= self._plant_ended):
+                raise ValueError("Detonation requires a planted charge and an intervening action")
+            if room is not None and room != self.planted_room:
+                raise ValueError("Only the planted room can be detonated")
+            cost, destination = 1, self.planted_room
+        else:
+            destination = self.location if room is None else room
+            if destination is None or destination != self.location:
+                raise ValueError("This action requires the player's current room")
+            if action == "bonus_attack":
+                if self.bonus_attacks == 0:
+                    raise ValueError("An earned bonus attack is required")
+                cost = 0
+            elif action == "attack":
+                if weapon_id not in self._ATTACK_COST:
+                    raise ValueError("This weapon has no ordinary attack")
+                limit = 2 if weapon_id == "knife" else 1
+                if self.attacks >= limit:
+                    raise ValueError("This weapon's attack allowance is exhausted")
+                cost = self._ATTACK_COST[weapon_id]
+            elif action == "plant":
+                if weapon_id != "c4" or self.planted_room is not None:
+                    raise ValueError("Only one C4 charge may be planted")
+                cost = 2
+            elif action == "socialize":
+                if weapon_id != "love" or self._socialized:
+                    raise ValueError("Love permits one social action per night")
+                cost = 2
+            elif action == "cleanup":
+                if weapon_id != "knife" or self.attacks == 0 or self.cleaned:
+                    raise ValueError("Cleanup requires an uncleaned Knife attack")
+                cost = 2
+            elif action == "search":
+                cost = 1
+            else:
+                raise ValueError("Unknown night action")
+        if cost > self.remaining:
+            raise ValueError("Not enough time remains for that action")
+        return destination, cost
+
+    def can_perform(self, action, *, room=None, weapon_id="bare"):
+        try:
+            self._plan(action, room, weapon_id)
+        except ValueError:
+            return False
+        return True
+
+    @staticmethod
+    def _validate_receipt(receipt_id):
+        if not isinstance(receipt_id, str) or not receipt_id.strip():
+            raise ValueError("A night action requires a nonempty receipt ID")
+
+    def _replay(self, receipt_id, request):
+        self._validate_receipt(receipt_id)
+        existing = self._receipts.get(receipt_id)
+        if existing is None:
+            return None
+        previous_request, result = existing
+        if previous_request != request:
+            raise ValueError("That receipt already identifies a different action")
+        return result
+
+    def perform(self, receipt_id, action, *, room=None, weapon_id="bare"):
+        request = action, room, weapon_id
+        previous = self._replay(receipt_id, request)
+        if previous is not None:
+            return previous
+        destination, cost = self._plan(action, room, weapon_id)
+        result = NightAction(receipt_id, action, destination, self.minute,
+                             self.minute + cost * self.minutes_per_beat, cost)
+        if action == "move":
+            self._location = destination
+        elif action == "attack":
+            self._attacks += 1
+            self._cleaned = False
+        elif action == "bonus_attack":
+            self._bonus_attacks -= 1
+            self._bonus_attacks_used += 1
+        elif action == "cleanup":
+            self._cleaned = True
+        elif action == "plant":
+            self._planted_room = destination
+            self._plant_ended = result.ended_minute
+        elif action == "detonate":
+            self._detonated = True
+        elif action == "socialize":
+            self._socialized = True
+        self._minute = result.ended_minute
+        self._remaining -= cost
+        self._receipts[receipt_id] = request, result
+        return result
+
+    def grant_bonus_attack(self, receipt_id):
+        """Credit one externally earned basic attack without replenishing time."""
+        request = "grant_bonus_attack", None, None
+        previous = self._replay(receipt_id, request)
+        if previous is not None:
+            return previous
+        if self.closed:
+            raise ValueError("This night has already ended")
+        self._bonus_attacks += 1
+        self._receipts[receipt_id] = request, self.bonus_attacks
+        return self.bonus_attacks
+
+    def finish(self, receipt_id):
+        request = "end", None, None
+        previous = self._replay(receipt_id, request)
+        if previous is not None:
+            return previous
+        if self.closed:
+            raise ValueError("This night has already ended")
+        result = NightAction(receipt_id, "end", self.location, self.minute,
+                             self.minute + self.remaining * self.minutes_per_beat,
+                             self.remaining)
+        self._minute = result.ended_minute
+        self._remaining = 0
+        self._closed = True
+        self._receipts[receipt_id] = request, result
+        return result
