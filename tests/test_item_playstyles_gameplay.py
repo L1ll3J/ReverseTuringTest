@@ -245,6 +245,22 @@ class NightPlaystyleTests(unittest.TestCase):
         self.assertIn('cry of distress', local)
         self.assertTrue(any('saw' in record.text and 'kill' in record.text for record in self.memories(people[1])))
 
+    def test_dowsing_outside_reveals_one_event_time_room_without_identity_or_count(self):
+        self.open_night()
+        window = self.window
+        occupied_before = {room for room in window.night_rooms if window.night_people(room)}
+        self.assertTrue(occupied_before)
+        start = window.tactical_night.time
+        entry = window.inventory.grant('dowsing_rod')
+        self.assertTrue(window.use_inventory_item(entry.instance_id))
+        anonymous = [record for record in window.house_view.observations.values() if record.occupied_unknown]
+        self.assertEqual(len(anonymous), 1)
+        self.assertIn(anonymous[0].room_id.title(), occupied_before)
+        self.assertEqual(anonymous[0].known_names, ())
+        self.assertEqual(anonymous[0].observed_at, start)
+        self.assertIn('identity unknown', observation_text(anonymous[0]))
+        self.assertEqual(window.tactical_night.remaining, 5)
+
     def test_inventory_disables_discussion_items_and_has_no_remote_targets(self):
         self.open_night()
         self.enter('Kitchen')
