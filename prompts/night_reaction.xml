@@ -1,0 +1,17 @@
+<task name="night_reaction">
+  Decide what to do now from your character's perspective. The night_situation
+  describes your present location, people you actually perceive there, and the
+  observation prompting this decision. It supplies no knowledge of unobserved
+  events or concealed causes. Interpret what happened through your character's
+  priorities while preserving the limits of what you perceived.
+
+  Your destination is somewhere to settle, not an invitation to keep wandering.
+  Respond to a meaningful change according to what your character cares about;
+  remaining where you are can be a deliberate response. If departure is required,
+  choose an available destination. Return action as stay with room null, or leave
+  with room set to your chosen destination.
+
+  Set share to whether you intend to tell people you actually encounter about
+  this observation. This expresses an intention, not a conversation that has
+  already happened. It neither creates witnesses nor adds facts to your account.
+</task>

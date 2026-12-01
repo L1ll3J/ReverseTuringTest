@@ -25,8 +25,10 @@ from openai import (
     PermissionDeniedError,
     RateLimitError,
 )
-from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints, ValidationError, create_model
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, ValidationError, create_model, model_validator
 from muffled import TONES, TONE_LABELS, response_bank
+from night_decisions import (NightPlan, NightReaction, NightSituation, render_night_plan,
+                             render_night_situation, validate_rooms)
 
 from ai_context import (
     CharacterContext,
@@ -182,6 +184,59 @@ class AIRuntime:
             messages=messages,
         )
         return result.target
+
+    def plan_night(self, context: CharacterContext, available_rooms: tuple[str, ...],
+                   reserved_room: str | None = None, *, trace_scope=None) -> NightPlan:
+        self._eligible_targets(context)
+        try:
+            rooms = validate_rooms(available_rooms)
+            scene = render_night_plan(rooms, reserved_room)
+        except (TypeError, ValueError):
+            raise AIRequestError("Night planning requires valid available rooms and booking.") from None
+        choices = (reserved_room,) if reserved_room is not None else rooms
+
+        def unique_ranking(value):
+            if len(set(value)) != len(value):
+                raise ValueError("Room preferences must be unique")
+            return value
+
+        ranking = Annotated[list[_literal(choices)], Field(min_length=1, max_length=len(choices)),
+                            AfterValidator(unique_ranking)]
+        schema = _schema("CharacterNightPlan", room_order=(ranking, ...))
+        messages = render_character_messages(context)
+        messages.append({"role": "user", "content": scene})
+        result = self._request(
+            self.config.speech_model, self._character_instructions("night_plan", context),
+            messages[0]["content"], schema, messages=messages,
+            trace_scope=trace_scope, task="night_plan", actor=context.character)
+        return NightPlan(tuple(result.room_order))
+
+    def react_night(self, context: CharacterContext, situation: NightSituation,
+                    *, trace_scope=None) -> NightReaction:
+        self._eligible_targets(context)
+        try:
+            scene = render_night_situation(situation)
+        except (TypeError, ValueError):
+            raise AIRequestError("Night reactions require a valid personal situation.") from None
+        actions = ("leave",) if situation.must_leave else (
+            ("stay", "leave") if situation.destinations else ("stay",))
+        room_type = _literal(situation.destinations) | None if situation.destinations else type(None)
+
+        def consistent_action(result):
+            NightReaction(result.action, result.room, result.share)
+            return result
+
+        schema = create_model(
+            "CharacterNightReaction", __config__=ConfigDict(extra="forbid", strict=True),
+            __validators__={"consistent_action": model_validator(mode="after")(consistent_action)},
+            action=(_literal(actions), ...), room=(room_type, ...), share=(bool, ...))
+        messages = render_character_messages(context)
+        messages.append({"role": "user", "content": scene})
+        result = self._request(
+            self.config.speech_model, self._character_instructions("night_reaction", context),
+            messages[0]["content"], schema, messages=messages,
+            trace_scope=trace_scope, task="night_reaction", actor=context.character)
+        return NightReaction(result.action, result.room, result.share)
 
     def select_reply(
         self,
