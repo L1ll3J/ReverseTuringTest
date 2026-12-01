@@ -27,7 +27,7 @@ from dev_trace import TraceRun
 class AIRuntimeTests(unittest.TestCase):
     def install_feeling_templates(self):
         root = Path(__file__).resolve().parents[1]
-        for filename in ("current_infatuation.xml", "current_bitterness.xml"):
+        for filename in ("current_infatuation.xml", "current_bitterness.xml", "current_spite.xml"):
             self.root.joinpath("prompts", filename).write_text(
                 root.joinpath("prompts", filename).read_text(encoding="utf-8"), encoding="utf-8")
 

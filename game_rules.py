@@ -386,6 +386,14 @@ class PlayerItemRules:
         return MappingProxyType(dict(self._proxy_voters))
 
     @property
+    def blocked_voters(self) -> tuple[str, ...]:
+        return tuple(sorted(self._blocked_voters))
+
+    @property
+    def coalition_subject_id(self) -> str | None:
+        return self._coalition_subject_id
+
+    @property
     def skip_next_vote(self) -> bool:
         return self._skip_next_vote
 

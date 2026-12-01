@@ -17,6 +17,7 @@ class MemoryRecord:
 class FeelingKind(str, Enum):
     INFATUATION = "infatuation"
     BITTERNESS = "bitterness"
+    SPITE = "spite"
 
 
 @dataclass(frozen=True)

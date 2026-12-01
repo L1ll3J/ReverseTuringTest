@@ -281,6 +281,7 @@ class AIRuntime:
         templates = {
             FeelingKind.INFATUATION: "prompts/current_infatuation.xml",
             FeelingKind.BITTERNESS: "prompts/current_bitterness.xml",
+            FeelingKind.SPITE: "prompts/current_spite.xml",
         }
         feelings = "".join("\n" + self._load_prompt(templates[feeling.kind]).format(giver=escape(feeling.giver))
                            for feeling in context.current_feelings)

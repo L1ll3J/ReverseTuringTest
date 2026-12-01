@@ -28,6 +28,9 @@ from soul_rules import SoulResolver
 from voodoo_rules import VoodooResolver
 from presentation_aliases import PresentationAliases
 from love_potion import LoveDose, LovePotionHistory
+from private_experiences import PrivateExperienceStore
+from catalogue_gameplay import CatalogueGameplay
+from catalogue_progress import CatalogueProgress
 from muffled import TONES, TONE_LABELS, muffled_sound
 from progression import ProfileStore, ProfileSnapshot, ProgressEvent, ProfileError
 from content import CONTENT_CATALOGUE, UNLOCK_GOALS, available_content
@@ -124,7 +127,7 @@ class AIWorker(QThread):
             self.result_ready.emit(result)
 
 
-class GameWindow(NightGameplay, QMainWindow):
+class GameWindow(CatalogueGameplay, NightGameplay, QMainWindow):
     development_trace_notice = pyqtSignal(str, str)
     history_record_added = pyqtSignal(object)
     night_arrival_resolved = pyqtSignal(object)
@@ -278,6 +281,7 @@ class GameWindow(NightGameplay, QMainWindow):
         self.progress_sequence = 0
         self.items_used = 0
         self.used_item_types = set()
+        self.catalogue_progress = CatalogueProgress()
         self.applied_item_events = set()
         self.applied_death_attempts = set()
         self.item_deaths = {}
@@ -771,7 +775,7 @@ class GameWindow(NightGameplay, QMainWindow):
                               available_rooms=tuple(room for room in self.night_rooms if room not in self.old_crime_scenes), required_player_reply=self.player_reply_required(),
                               memory_views=self.night_memory_views)
 
-    def use_inventory_item(self, instance_id, target_body_id=None, *, message=None, room_id=None, activation_id=None):
+    def use_inventory_item(self, instance_id, target_body_id=None, *, secondary_body_id=None, message=None, room_id=None, activation_id=None):
         if not self.can_use_items():
             return False
         activation_id = activation_id or uuid4().hex
@@ -790,6 +794,7 @@ class GameWindow(NightGameplay, QMainWindow):
                         or self.identity_state.mind_name(target_mind) is None):
                     raise ItemRuleError("This exchange requires both people's original identities")
             events = self.item_rules.use_item(instance_id, context, target_body_id,
+                                             secondary_body_id=secondary_body_id,
                                              message=message, room_id=room_id, drafts=self.item_drafts,
                                              activation_id=activation_id)
         except (ItemRuleError, InventoryError) as error:
@@ -887,6 +892,7 @@ class GameWindow(NightGameplay, QMainWindow):
                         self.item_deaths[decision.attempt_id] = ItemDeathRecord(
                             decision.attempt_id, decision.target_body_id, decision.day, decision.cause, None,
                             self.perceived_name(decision.target_body_id))
+            self.apply_catalogue_event(event, personal_data, personal_handle)
             self.applied_item_events.add(event.event_id)
             self.trace.record("item_effect", {"event": event})
             recipient = self.label_for_body(event.target_body_id)
@@ -932,6 +938,8 @@ class GameWindow(NightGameplay, QMainWindow):
                 target = f" on {event.target_name or self.display_actor(recipient)}" if recipient is not None and recipient != self.player_name else ""
                 self.record_history(f"You used {item_name}{target}.")
 
+        for reward in self.catalogue_progress.record_items(events):
+            self.queue_progress(reward)
         self.update_muffled_player_controls()
         return death_applied
 
@@ -1326,6 +1334,8 @@ class GameWindow(NightGameplay, QMainWindow):
                 continue
             data["recall_experience_start"] = len(data["experiences"])
             data["recall_disposition_start"] = len(data["dispositions"])
+            if "spite_history" in data:
+                data["spite_history"] = data["spite_history"].forget_recollections(self.round_number)
             history = data.get("love_history")
             if history is not None:
                 data["love_history"] = replace(
@@ -1340,11 +1350,13 @@ class GameWindow(NightGameplay, QMainWindow):
         self.ensure_identity_state()
         data = self.characters[character]
         private = data.get("love_history", LovePotionHistory()).experiences.project()
+        spite = data.get("spite_history", PrivateExperienceStore()).project()
         experiences = tuple(data["experiences"][data.get("recall_experience_start", 0):])
         dispositions = tuple(data["dispositions"][data.get("recall_disposition_start", 0):])
         return CharacterContext(character, tuple(data["profile"]), self.public_state(),
-                                (*experiences, *private.experiences), dispositions,
-                                self.recalled_public_events(), self.recalled_dialogue(), private.current_feelings,
+                                (*experiences, *private.experiences, *spite.experiences), dispositions,
+                                (*self.recalled_public_events(), *self.visible_catalogue_conditions()),
+                                self.recalled_dialogue(), (*private.current_feelings, *spite.current_feelings),
                                 SelfIdentity(self.identity_state.mind_name(self.mind_id(character)),
                                              self.perceived_actor(character), self.display_actor(character)),
                                 mind_id=self.mind_id(character))
@@ -4401,14 +4413,17 @@ class GameWindow(NightGameplay, QMainWindow):
         self.vote_snapshot = None
         self.vote_requests_started = False
         self.proxy_voters = {body.label for body in self.vote_bodies
-                             if self.item_rules.proxy_voters.get(body.body_id) == self.round_number}
+                             if self.item_rules.proxy_voters.get(body.body_id) == self.round_number
+                             and body.body_id not in self.item_rules.blocked_voters}
         self.ballot_actor = self.player_name
         self.voting_resolved = False
         self.expected_voters = {self.player_name} | {
             char for char, data in self.characters.items() if data["alive"]
         }
-        self.votes = {}
+        self.votes = {body.label: "NONE" for body in self.vote_bodies
+                      if body.body_id in self.item_rules.blocked_voters}
         if self.item_rules.skip_next_vote:
+            self.votes = {}
             self.vote_snapshot = self.item_rules.open_vote(
                 self.vote_id, self.vote_bodies, self.body_id(self.player_name), day=max(1, self.round_number))
             self.vote_requests_started = True
@@ -4421,9 +4436,20 @@ class GameWindow(NightGameplay, QMainWindow):
             self.trace_state("voting_started")
             self.tally_votes()
             return
-        self.awaiting_player_vote = True
-        self.append_output_text("Voting phase has begun. Choose your vote below.")
-        self.display_vote_buttons()
+        coalition_active = any(body.body_id == self.item_rules.coalition_subject_id for body in self.vote_bodies)
+        if coalition_active:
+            self.votes[self.player_name] = "NONE"
+            self.awaiting_player_vote = bool(self.proxy_voters)
+            self.append_output_text("Voting phase has begun. Your Coalition Contract determines your ballot.")
+            if self.proxy_voters:
+                self.ballot_actor = sorted(self.proxy_voters)[0]
+                self.display_vote_buttons()
+            elif self.vote_buttons_widget is not None:
+                self.vote_buttons_widget.hide()
+        else:
+            self.awaiting_player_vote = True
+            self.append_output_text("Voting phase has begun. Choose your vote below.")
+            self.display_vote_buttons()
         self.start_vote_requests()
 
     def start_vote_requests(self):
@@ -4437,7 +4463,7 @@ class GameWindow(NightGameplay, QMainWindow):
         self.vote_requests_started = True
         self.trace_state("voting_started")
         contexts = tuple(self.build_character_context(char) for char in self.expected_voters
-                         if char != self.player_name and char not in self.proxy_voters)
+                         if char != self.player_name and char not in self.votes)
         if not contexts:
             self.tally_votes()
             return
@@ -4585,19 +4611,25 @@ class GameWindow(NightGameplay, QMainWindow):
         self.retry_action = None
         self.retry_button.hide()
 
+        raw_ballots = {self.body_ids[voter]: self.body_ids[target] if target != "NONE" else "NONE"
+                       for voter, target in self.votes.items()}
+        effective = self.vote_snapshot.effective_ballots(raw_ballots) if not self.vote_snapshot.skipped else {}
+        result = self.item_rules.resolve_vote(self.vote_id, raw_ballots)
+        self.votes = {self.label_for_body(voter): self.label_for_body(target) if target != "NONE" else "NONE"
+                      for voter, target in effective.items()}
         for character in sorted(self.expected_voters):
+            if self.body_id(character) in self.vote_snapshot.blocked_voters:
+                continue
             if self.votes[character] == "NONE":
                 message = f"{self.perceived_actor(character)} voted to skip.\n"
             else:
                 message = f"{self.perceived_actor(character)} voted for {self.perceived_actor(self.votes[character])}.\n"
             self.add_public_event(message, "Voting")
 
-        result = self.item_rules.resolve_vote(self.vote_id, {
-            self.body_ids[voter]: self.body_ids[target] if target != "NONE" else "NONE"
-            for voter, target in self.votes.items()
-        })
         self.apply_item_events(result.events)
-        if result.outcome == "skip":
+        if result.outcome == "no_majority":
+            self.add_public_event("No nominee received more than half of the eligible voting weight. No one was voted out.", "Voting")
+        elif result.outcome == "skip":
             self.add_public_event("The group decided not to rush to conclusions and no one was voted out.", "Voting")
         elif result.outcome == "tie":
             names = [self.perceived_name(body_id) if body_id != "NONE" else "NONE"
@@ -4617,6 +4649,9 @@ class GameWindow(NightGameplay, QMainWindow):
                     self.innocents_executed += 1
                     if self.innocents_executed == 2:
                         self.queue_progress("two_innocents_executed")
+        for reward in self.catalogue_progress.record_survived_vote(
+                self.vote_snapshot, result, effective, owner_alive=self.player_alive):
+            self.queue_progress(reward)
         if self.player_alive and not self.game_over:
             if result.outcome != "skipped":
                 self.queue_progress("survived_vote")
