@@ -136,6 +136,7 @@ class NightGameplay:
         for room, button in self.room_buttons.items():
             button.setEnabled(enabled and room in self.night_rooms and clock.can_perform('move', room=room))
         self.update_room_button_states()
+        self.update_inventory_button()
 
     def advance_night_world(self, until, continuation=None):
         self.advance_reactive_world(until, continuation)
@@ -150,6 +151,7 @@ class NightGameplay:
         action = clock.perform(uuid4().hex, 'move', room=room)
         old_room = self.night_arrivals.committed_room
         time = f'{action.started_minute // 60:02d}:{action.started_minute % 60:02d}'
+        self.close_tea_interval(action.started_minute, leaving_body=self.body_id(self.player_name))
         if old_room is not None:
             for name in self.room_assignments[old_room]:
                 if self.characters.get(name, {}).get('alive'):
@@ -178,6 +180,9 @@ class NightGameplay:
         if self.game_over or self.phase != 'action':
             return
         clock = self.tactical_night
+        if clock.location != room:
+            self.resume_tactical_night()
+            return
         observed = tuple(name for name in self.room_assignments[room]
                          if self.characters.get(name, {}).get('alive'))
         self.observe_house_room(room, observed)
@@ -243,7 +248,7 @@ class NightGameplay:
             attacker_name = self.perceived_actor(attacker) if attacker is not None else None
             target_name = self.perceived_actor(target)
             sound = SoundKind.CRY if attack_weapon == 'knife' and not self.item_rules.is_muffled(target_body) else SoundKind.STRUGGLE
-            self.emit_night_sound(action.receipt_id + ':sound', room, action.started_minute, sound)
+            self.night_attack_sound(action.receipt_id, room, action.started_minute, sound)
             killed = self.commit_attack(target, room, attacker=attacker, weapon_id=attack_weapon)
             if attack_weapon == 'blackmagic':
                 outcome = f'kills {target_name}' if killed else f'attacks {target_name}, who survives'

@@ -381,7 +381,7 @@ class InventoryPage(QWidget):
                 self.room_boxes[entry.instance_id] = room_target
                 controls.addWidget(room_target, 1)
             secondary_target = None
-            if definition.target_kind == "living_npc_pair":
+            if definition.target_kind in {"living_npc_pair", "living_pair"}:
                 secondary_target = GameComboBox()
                 secondary_target.setObjectName(f"inventorySecondaryTarget_{entry.instance_id}")
                 secondary_target.setAccessibleName(f"Second person for {definition.name}")
@@ -425,6 +425,11 @@ class InventoryPage(QWidget):
                 self.message_boxes[entry.instance_id] = message
             reason = unavailable.get(entry.item_id)
             if reason:
+                card.setProperty("unavailable", True)
+                sprite.setEnabled(False)
+                for control in (target, secondary_target, room_target):
+                    if control is not None:
+                        control.setEnabled(False)
                 button.setEnabled(False)
                 button.setToolTip(reason)
                 row.addWidget(self._label(reason, self._body_font))

@@ -299,7 +299,7 @@ class NightBehavior:
             situation = NightSituation(self._night_world_minute, room, self.reaction_destinations(ticket),
                 tuple(name for body, _, name in self.night_people(room) if body != ticket.body_id),
                 '\n'.join(trigger.text for trigger in ticket.triggers),
-                ticket.must_leave and room is not None and bool(self.night_corpses(room)))
+                ticket.must_leave and room is not None)
             contexts[ticket.ticket_id] = (self.build_night_context(self.label_for_body(ticket.body_id)), situation)
         runtime, activity, identity = self.ai_runtime, self.night_activity, self.identity_state
         run, day, minute = self.run_id, self.round_number, self._night_world_minute
@@ -342,6 +342,7 @@ class NightBehavior:
         return True
 
     def depart_night_guest(self, transit):
+        self.close_tea_interval(transit.depart_minute, leaving_body=transit.body_id)
         name = self.label_for_body(transit.body_id)
         appearance = self.perceived_name(transit.body_id)
         room, minute = transit.source_room, transit.depart_minute
@@ -473,28 +474,33 @@ class NightBehavior:
                 f'photo:{self.round_number}:{body}', text, 'eyewitness', body_id=observer)
         self.trace_action('photograph_taken', photograph=photo)
 
-    def emit_night_sound(self, event_id, room, minute, kind):
+    def emit_night_sound(self, event_id, room, minute, kind, *, local_only=False):
         observers = tuple(SoundObserver(body, mind, location, True)
-            for location in self.rooms for body, mind, _ in self.night_people(location))
+            for location in self.rooms if not local_only or location == room
+            for body, mind, _ in self.night_people(location))
         event = SoundEvent(event_id, self.round_number, room, minute, kind)
         origins = {'nearby': 'nearby', 'above': 'from above me', 'below': 'from below me', 'same_floor': 'on the same floor'}
-        sounds = {'explosion': 'an explosion', 'struggle': 'a struggle', 'cry': 'a cry'}
+        sounds = {'explosion': 'an explosion', 'struggle': 'a struggle', 'cry': 'a cry', 'chime': 'a tin-can chime', 'thunder': 'thunder outside'}
         for observation in project_sound(event, observers):
-            account = f'At {event.time}, I heard {sounds[kind.value]} {origins[observation.direction.value]}.'
+            account = (f'At {event.time}, I heard thunder outside.' if kind == SoundKind.THUNDER else
+                       f'At {event.time}, I heard {sounds[kind.value]} {origins[observation.direction.value]}.')
             self.notice_night_event(observation.recipient_body_id, event_id, minute, observation.memory.text,
                 account=account, mind=observation.recipient_mind_id, source='hearing')
-        if kind == SoundKind.EXPLOSION:
+        if kind in (SoundKind.EXPLOSION, SoundKind.THUNDER):
             in_transit = {transit.body_id: transit for transit in self.night_activity.transits}
             for body in self.body_states():
                 if not body.alive or body.body_id not in (set(in_transit) | self._night_outside):
                     continue
                 where = 'while moving through the house' if body.body_id in in_transit else 'from inside the house'
-                text = f'At {event.time}, you heard an explosion {where}.'
+                text = (f'At {event.time}, you heard thunder outside.' if kind == SoundKind.THUNDER else
+                        f'At {event.time}, you heard an explosion {where}.')
                 self.notice_night_event(body.body_id, event_id, minute, text,
-                    account=f'At {event.time}, I heard an explosion {where}.', source='hearing')
+                    account=(f'At {event.time}, I heard thunder outside.' if kind == SoundKind.THUNDER else
+                             f'At {event.time}, I heard an explosion {where}.'), source='hearing')
             if self.player_alive and self.night_arrivals.committed_room is None:
                 self.remember_night_record(self.player_owner_id, event_id,
-                    f'At {event.time}, you heard an explosion from inside the house.', 'hearing')
+                    (f'At {event.time}, you heard thunder outside.' if kind == SoundKind.THUNDER else
+                     f'At {event.time}, you heard an explosion from inside the house.'), 'hearing')
 
     def notice_attack_reaction(self, attack, mind, text):
         body = self.identity_state.body_for_mind(mind)

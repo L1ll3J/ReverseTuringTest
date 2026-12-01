@@ -31,6 +31,7 @@ from presentation_aliases import PresentationAliases
 from love_potion import LoveDose, LovePotionHistory
 from private_experiences import PrivateExperienceStore
 from catalogue_gameplay import CatalogueGameplay
+from item_playstyles_gameplay import ItemPlaystylesGameplay
 from catalogue_progress import CatalogueProgress
 from muffled import TONES, TONE_LABELS, muffled_sound
 from progression import ProfileStore, ProfileSnapshot, ProgressEvent, ProfileError
@@ -128,7 +129,7 @@ class AIWorker(QThread):
             self.result_ready.emit(result)
 
 
-class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
+class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
     development_trace_notice = pyqtSignal(str, str)
     history_record_added = pyqtSignal(object)
     night_arrival_resolved = pyqtSignal(object)
@@ -268,6 +269,11 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         self.inventory = Inventory(self.player_owner_id)
         self.item_rules = PlayerItemRules(self.player_owner_id, self.inventory, guardian_scope="body")
         self.item_activation_contexts = {}
+        self._temporary_appearances = {}
+        self._round_robin_day = None
+        self._round_robin_spoken = set()
+        self._tea_interval = None
+        self._slip_bruises = set()
         self.soul_resolver = SoulResolver()
         self.voodoo_resolver = VoodooResolver()
         self.soul_former_bodies = {}
@@ -730,7 +736,9 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         self.overlay_host.resume_unlocks()
 
     def can_use_items(self):
-        return self.phase == "conversation" and not self.ai_busy and not self.game_over and self.player_alive
+        return ((self.phase == "conversation" and not self.ai_busy and not self.game_over and self.player_alive)
+                or (self.phase == "action" and self.tactical_night is not None
+                    and self.tactical_available() and self.tactical_night.can_perform("item")))
 
     def update_inventory_button(self):
         if not hasattr(self, "inventory_button"):
@@ -756,13 +764,23 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
             "dead_body": [(body.body_id, self.display_label(body.body_id)) for body in bodies if not body.alive],
             "room": [(room, room) for room in self.night_rooms if room not in self.old_crime_scenes],
         }
-        unavailable = {item_id: "Not available in this development build yet."
-                       for item_id in OPTIONAL_ITEM_NARRATION_PENDING}
+        unavailable = self.item_unavailable_reasons()
+        unavailable.update({item_id: "Not available in this development build yet."
+                       for item_id in OPTIONAL_ITEM_NARRATION_PENDING})
+        options["living_pair"] = options["living_body"]
+        if self.phase == "action":
+            local = {body for body, _ in self.item_night_snapshot() if _ == self.tactical_night.location}
+            targets = [pair for pair in targets if pair[0] in local]
+            options["living_npc"] = targets
+            options["npc_pair"] = targets
+            options["living_body"] = [pair for pair in options["living_body"] if pair[0] in local]
+            options["living_pair"] = options["living_body"]
         page = InventoryPage(self.inventory.entries, ITEM_CATALOGUE, targets, self.use_inventory_item,
                              can_use=self.can_use_items(), body_font=readable_body_font(),
                              title_font=self.speaker_font, target_options=options, unavailable=unavailable)
         self.inventory_page = page
-        help_text = "Keep items between nights. Use them while the discussion is waiting for you."
+        help_text = ("Using an item costs one night step. Physical interactions require everyone involved to be in your room."
+                     if self.phase == "action" else "Keep items between nights. Use them while the discussion is waiting for you.")
         if current is not None:
             opened = self.overlay_host.replace_page(page, title="Inventory", help_text=help_text)
         else:
@@ -776,7 +794,9 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         return ItemUseContext(max(1, self.round_number), self.phase, self.ai_busy,
                               self.player_owner_id, self.body_id(self.player_name), self.body_states(),
                               available_rooms=tuple(room for room in self.night_rooms if room not in self.old_crime_scenes), required_player_reply=self.player_reply_required(),
-                              memory_views=self.night_memory_views)
+                              memory_views=self.night_memory_views,
+                              minute=self.tactical_night.minute if self.phase == "action" else None,
+                              body_rooms=self.item_night_snapshot() if self.phase == "action" else ())
 
     def use_inventory_item(self, instance_id, target_body_id=None, *, secondary_body_id=None, message=None, room_id=None, activation_id=None):
         if not self.can_use_items():
@@ -807,6 +827,8 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
                 self.inventory_page.show_feedback(str(error))
             return False
         self.item_activation_contexts[activation_id] = context
+        if all(event.event_id in self.applied_item_events for event in events):
+            return True
         self.invalidate_prepared_turn("item_used", changed=True)
         self.request_serial += 1
         self.retry_action = None
@@ -817,8 +839,18 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         banana_recipient = next((event.recipient_mind_id for event in events
                                  if event.event_type == "banana_given"
                                  and event.event_id not in self.applied_item_events), None)
+        night_action = None
+        if self.phase == "action" and any(event.event_id not in self.applied_item_events for event in events):
+            self._tactical_busy = True
+            night_action = self.tactical_night.perform(activation_id, "item")
+            self._night_world_minute = night_action.started_minute
+            self.overlay_host.close_page()
+        fresh_events = tuple(event for event in events if event.event_id not in self.applied_item_events)
         death_applied = self.apply_item_events(events)
         self.trace_action("inventory_item_used", events=events)
+        if night_action is not None:
+            self.advance_reactive_world(night_action.ended_minute, lambda: self.finish_night_item(night_action))
+            return True
         if death_applied:
             if not self.player_alive:
                 cause = next(event.death_decision.cause for event in events
@@ -832,9 +864,11 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         if self.game_over:
             return True
         self.restore_conversation_decision()
-        if banana_recipient is not None:
+        reaction_mind = banana_recipient or next((event.subject_mind_id or event.recipient_mind_id for event in fresh_events
+            if event.event_type in {"public_punch", "public_kiss", "public_proposal", "emotion_cleared", "question_delegated"}), None)
+        if reaction_mind is not None:
             self.overlay_host.close_page()
-            self.run_single_response(self.label_for_mind(banana_recipient), item_reaction=True)
+            self.run_single_response(self.label_for_mind(reaction_mind), item_reaction=True)
             return True
         if soul_recipient is not None:
             self.overlay_host.close_page()
@@ -874,7 +908,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
             if event.event_id in self.applied_item_events:
                 continue
             if event.public_text:
-                self.add_public_event(event.public_text, source="Observed event")
+                self.project_item_public_event(event)
             if event.event_type == "soul_exchange_requested":
                 self.apply_soul_exchange(event)
             if event.death_decision is not None:
@@ -896,6 +930,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
                             decision.attempt_id, decision.target_body_id, decision.day, decision.cause, None,
                             self.perceived_name(decision.target_body_id))
             self.apply_catalogue_event(event, personal_data, personal_handle)
+            self.apply_playstyles_event(event, personal_data, personal_handle)
             self.applied_item_events.add(event.event_id)
             self.trace.record("item_effect", {"event": event})
             recipient = self.label_for_body(event.target_body_id)
@@ -911,6 +946,12 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
                 if updated is not history:
                     data["love_history"] = updated
                     self.invalidate_prepared_turn("current_feelings_changed", changed=True)
+            if (event.phase == "action" and event.event_type in {
+                    "love_potion_applied", "spite_applied", "muffle_applied", "emotion_cleared", "private_revelation"}
+                    and event.target_body_id is not None):
+                self.notice_night_event(event.target_body_id, event.event_id + ":reaction", event.minute,
+                    event.private_text or "Your immediate situation has changed.",
+                    mind=event.recipient_mind_id, persist=False)
             if event.event_type == "npc_recollections_cleared":
                 self.clear_npc_recollections()
             elif event.event_type == "banana_given":
@@ -989,7 +1030,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
             raise ItemRuleError("A room entry requires known body identifiers")
         owners = {body.body_id: self.player_owner_id for body in entrants
                   if body.body_id == self.body_id(self.player_name)}
-        result = self.item_rules.resolve_entry(entry_id, room_id, entrants, self.round_number, owners=owners)
+        result = self.item_rules.resolve_entry(entry_id, room_id, entrants, self.round_number, owners=owners, minute=getattr(self, "_night_world_minute", None))
         if not result.decisions and not result.events:
             return False
         if (getattr(self, 'night_activity', None) is not None
@@ -2527,6 +2568,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
             unknown_remainder=self.house_view.observations[room_id].unknown_remainder,
             observed_at=self.house_view.observations[room_id].observed_at,
             light_on=self.house_view.observations[room_id].light_on,
+            occupied_unknown=self.house_view.observations[room_id].occupied_unknown,
         ) for room_id, label in ROOM_LABELS.items())
         self.house_view.set_observations(records)
 
@@ -3036,6 +3078,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
     def run_action_phase(self):
         if self.game_over:
             return
+        self.expire_temporary_appearances()
         self.capture_night_knowledge()
         self.cancel_item_offer()
         self.invalidate_prepared_turn("night_started", changed=True)
@@ -3436,11 +3479,12 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
     def observe_house_room(self, room, names):
         """Project a complete room fact already disclosed by an action outcome."""
         labels = self.room_actor_labels(
-            room, names, include_player=bool(self.rooms_visited and self.rooms_visited[-1] == room))
+            room, names, include_player=bool(self.night_arrivals is not None and self.night_arrivals.committed_room == room))
         records = tuple(replace(
             self.house_view.observations[key], available=button.isEnabled(),
             known_names=labels if ROOM_LABELS[key] == room else self.house_view.observations[key].known_names,
             unknown_remainder=False if ROOM_LABELS[key] == room else self.house_view.observations[key].unknown_remainder,
+            occupied_unknown=False if ROOM_LABELS[key] == room else self.house_view.observations[key].occupied_unknown,
             observed_at=(self.night_arrivals.clock if self.night_arrivals is not None else None)
                         if ROOM_LABELS[key] == room else self.house_view.observations[key].observed_at,
         ) for key, button in self.house_view.buttons.items())
@@ -3932,9 +3976,10 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
 
     def group_turn_snapshot(self):
         self.ensure_body_ids()
-        contexts = tuple(self.build_character_context(name) for name, data in self.characters.items()
+        eligible = self.round_robin_candidates(name for name, data in self.characters.items()
                          if data["alive"] and name != self.player_name
                          and not self.item_rules.is_muffled(self.body_id(name)))
+        contexts = tuple(self.build_character_context(name) for name in eligible)
         overrides = ()
         effects = (self.item_rules.protection_armed, self.item_rules.pending_ballot_bonus,
                    self.item_rules.muffles, self.item_rules.affinities, self.inventory.entries,
@@ -5080,6 +5125,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
                           scope=self.trace_callback_scope)
         if reference_routes is not None:
             best_response = self.routed_ai_proposal(best_response, reference_routes)
+        self.commit_open_floor_speaker(speaker)
         self.append_speech(speaker, best_response.speech, best_response.addressee)
         self.run_conversation_loop()
 
