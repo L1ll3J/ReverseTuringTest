@@ -569,7 +569,7 @@ class InlineItemDraftPage(QWidget):
             color = RARITY_COLORS.get(getattr(definition, "rarity", "green"), RARITY_COLORS["green"])
             selector = f"QPushButton#{take.objectName()}"
             take.setCursor(Qt.PointingHandCursor)
-            take.setStyleSheet(selector + " { " + take.styleSheet() + f" padding: 0; min-height: 480px; background: #0b0b0b; border: 2px solid #292929; border-top-color: {color}; }}"
+            take.setStyleSheet(selector + " { " + take.styleSheet() + f" padding: 0; min-height: 0; background: #0b0b0b; border: 2px solid #292929; border-top-color: {color}; }}"
                                + selector + f":hover, " + selector + f":focus {{ border-color: #dedede; border-top-color: {color}; background: #161616; }}"
                                + selector + ":pressed { background: #282828; border-color: white; }")
             contents = QVBoxLayout(take)
@@ -656,7 +656,10 @@ class InlineItemDraftPage(QWidget):
             overhead = self.leave_button.sizeHint().height() + 110
             if self.help_label.isVisible():
                 overhead += self.help_label.height() + 12
-            target = max(480, min(1100, self.scroll.viewport().height() - overhead))
+            minimum = max((max(card.layout().minimumSize().height(),
+                               card.layout().heightForWidth(card.width()))
+                           for card in self.take_buttons.values()), default=0)
+            target = max(minimum, min(1100, self.scroll.viewport().height() - overhead))
             for card in self.take_buttons.values():
                 if card.minimumHeight() != target:
                     card.setMinimumHeight(target)
