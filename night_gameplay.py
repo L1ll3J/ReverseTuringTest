@@ -201,6 +201,7 @@ class NightGameplay:
             return
         self.observe_house_room(room, tuple(name for name in self.room_assignments[room]
                                            if self.characters.get(name, {}).get('alive')))
+        self.trace_action('night_step', step=action)
         self.offer_room_item(room, self.resume_tactical_night)
 
     def resume_tactical_night(self):
@@ -250,6 +251,8 @@ class NightGameplay:
             if attack_weapon == 'blackmagic':
                 attacker = next(name for name in occupants if name != target)
             self.commit_attack(target, room, attacker=attacker, weapon_id=attack_weapon)
+            if attack_weapon == 'blackmagic':
+                self.trace_action('controlled_kill_resolved', controller=attacker, victim=target, room=room)
         elif kind == 'cleanup':
             self.knife_used_bloodlust = False
             self.record_history(f'At {time}, you cleaned the blood from yourself.', display=True)
@@ -274,6 +277,8 @@ class NightGameplay:
             for name in blast_people:
                 if self.characters.get(name, {}).get('alive'):
                     self.commit_attack(name, blast_room, weapon_id='c4', observer_snapshot=blast_observers)
+            self.trace_action('explosion_resolved', room=blast_room, victims=tuple(
+                name for name in blast_people if not self.characters[name]['alive']))
             if room == blast_room and self.player_alive:
                 decision = self.resolve_death(self.player_name, action.receipt_id + ':self', caused_by_player=True)
                 self.finish_item_death_outcomes((decision,))
@@ -303,6 +308,7 @@ class NightGameplay:
         self._tactical_busy = False
         if self.game_over:
             return
+        self.trace_action("night_step", step=action)
         self.night_actions_panel.hide()
         self.loiter_button.hide()
         self.freeze_night_aftermath()
@@ -329,8 +335,10 @@ class NightGameplay:
                 text = f'At {attack["time"]}, you saw {killer} stab {target} in the {room}. '
                 if attack.get('voodoo_outcome') == 'mirrored':
                     text += f'{target} survived. Afterwards, {killer} also looked exactly like {target}.'
-                else:
+                elif killed:
                     text += f"Afterwards, {attack['corpse_name']}'s body was lying dead there, and {target} was alive."
+                else:
+                    text += f' Afterwards, both {killer} and {target} were alive.'
             else:
                 outcome = 'kill' if killed else 'attack'
                 text = f'At {attack["time"]}, you saw {killer} {outcome} {target} in the {room}.'

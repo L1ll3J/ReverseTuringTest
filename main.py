@@ -1164,6 +1164,11 @@ class GameWindow(NightGameplay, QMainWindow):
                   "pen_last_victim_name", "had_to_change_rooms", "awaiting_player_vote", "voting_resolved",
                   "ai_busy", "request_serial")
         state = {name: getattr(self, name, None) for name in fields}
+        if self.tactical_night is not None:
+            clock = self.tactical_night
+            state['night_clock'] = {'minute': clock.minute, 'remaining': clock.remaining,
+                                    'location': clock.location, 'attacks': clock.attacks,
+                                    'planted_room': clock.planted_room, 'closed': clock.closed}
         state["expected_voters"] = sorted(getattr(self, "expected_voters", ()))
         state["last_addressee"] = self.public_dialogue[-1].addressee if self.public_dialogue else None
         state["weapon_aftermath"] = {"nights": tuple(self.weapon_aftermath.nights.values()),
