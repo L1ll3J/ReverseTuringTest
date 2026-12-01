@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (
 
 from item_ui import InventoryPage, CollectionTileButton, ITEM_SCROLLBAR_STYLE, RARITY_COLORS, ResponsiveItemGrid, dimmed_sprite, item_pixmap, item_sprite
 from progression import ProfileError
+from rarity import rarity_name
 
 
 class CatalogueDetails(QFrame):
@@ -244,7 +245,7 @@ class ItemCataloguePanel(QWidget):
         status = "Default" if definition.default else ("Enabled" if item_id not in self._profile.disabled_items else "Disabled") if unlocked else "Locked"
         self.details.show_entry(
             name=definition.name, description=definition.description, flavour=definition.flavour,
-            status=f"{definition.rarity.capitalize()} / {status}",
+            status=f"{rarity_name(definition.rarity)} / {status}",
             goal="Unlock: " + self._unlock_goals.get(item_id, "") if not unlocked else "",
             pixmap=self._detail_sprites[item_id],
         )
@@ -310,7 +311,7 @@ class ItemCataloguePanel(QWidget):
                     self._dimmed_sprites[item_id] = dimmed_sprite(source)
                 icon.setPixmap(source if unlocked else self._dimmed_sprites[item_id])
             goal = " Unlock: " + self._unlock_goals.get(item_id, "") if not unlocked else ""
-            card.setAccessibleDescription(f"{definition.rarity.capitalize()} tier. {status}. {definition.description} {definition.flavour}{goal}")
+            card.setAccessibleDescription(f"{rarity_name(definition.rarity)} tier. {status}. {definition.description} {definition.flavour}{goal}")
         self._arrange_groups()
         if self._inspected is not None:
             self._inspect(self._inspected)

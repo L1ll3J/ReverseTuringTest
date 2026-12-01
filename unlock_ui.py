@@ -8,6 +8,8 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QFrame, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
+from rarity import rarity_name
+
 
 @dataclass(frozen=True)
 class UnlockPresentation:
@@ -16,6 +18,7 @@ class UnlockPresentation:
     name: str
     description: str
     image: str
+    rarity: str | None = None
 
 
 def unlock_presentation(content_id, weapons, items):
@@ -23,7 +26,7 @@ def unlock_presentation(content_id, weapons, items):
     if content_id in items:
         item = items[content_id]
         return UnlockPresentation(content_id, "Item", item.name, item.description,
-                                  f"icons/items/{content_id}.png")
+                                  f"icons/items/{content_id}.png", item.rarity)
     weapon = next(weapon for weapon in weapons if weapon["id"] == content_id)
     return UnlockPresentation(content_id, "Weapon", weapon["name"], weapon["desc"], weapon["image"])
 
@@ -110,7 +113,9 @@ class UnlockPage(QWidget):
             details.addWidget(result)
             return result
 
-        label(presentation.category, "unlockCategory", body)
+        category = (rarity_name(presentation.rarity) + " " + presentation.category
+                    if presentation.rarity is not None else presentation.category)
+        label(category, "unlockCategory", body)
         self.sprite = _UnlockSprite(presentation)
         details.addWidget(self.sprite, 0, Qt.AlignHCenter)
         self.name_label = label(presentation.name, "unlockName", title)
