@@ -1363,13 +1363,16 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         spite = data.get("spite_history", PrivateExperienceStore()).project()
         experiences = tuple(data["experiences"][data.get("recall_experience_start", 0):])
         dispositions = tuple(data["dispositions"][data.get("recall_disposition_start", 0):])
+        snapshot = getattr(self, "vote_snapshot", None) if self.phase == "voting" else None
+        nominees = (tuple(self.display_actor(self.label_for_body(body_id)) for body_id in snapshot.nominee_ids)
+                    if snapshot is not None and snapshot.nominee_ids is not None else None)
         return CharacterContext(character, tuple(data["profile"]), self.public_state(),
                                 (*experiences, *private.experiences, *spite.experiences), dispositions,
                                 (*self.recalled_public_events(), *self.visible_catalogue_conditions()),
                                 self.recalled_dialogue(), (*private.current_feelings, *spite.current_feelings),
                                 SelfIdentity(self.identity_state.mind_name(self.mind_id(character)),
                                              self.perceived_actor(character), self.display_actor(character)),
-                                mind_id=self.mind_id(character))
+                                mind_id=self.mind_id(character), vote_nominees=nominees)
 
     def advance_love_histories(self, *, discussion):
         changed = False
@@ -4339,6 +4342,10 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         self.vote_bodies = tuple(body for body in self.body_states() if body.alive)
         self.vote_snapshot = None
         self.vote_requests_started = False
+        self.vote_nominee_ids = frozenset(self.item_rules.current_nominee_ids(self.vote_bodies))
+        self.vote_reveal_first = self.item_rules.reveal_first_armed
+        self.vote_ballots_revealed = False
+        self.vote_published_voters = set()
         self.proxy_voters = {body.label for body in self.vote_bodies
                              if self.item_rules.proxy_voters.get(body.body_id) == self.round_number
                              and body.body_id not in self.item_rules.blocked_voters}
@@ -4375,8 +4382,27 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         self.start_vote_requests()
 
     def advance_controlled_ballot(self):
-        remaining = ([self.player_name] if self.player_name not in self.votes else [])
-        remaining.extend(sorted(self.proxy_voters - self.votes.keys() - {self.player_name}))
+        proxies = sorted(self.proxy_voters - self.votes.keys() - {self.player_name})
+        own = [self.player_name] if self.player_name not in self.votes else []
+        if self.vote_reveal_first:
+            remaining = sorted(self.proxy_voters - self.votes.keys())
+            others_locked = (self.expected_voters - {self.player_name}).issubset(self.votes)
+            if not remaining and self.vote_snapshot is not None and others_locked:
+                if not self.vote_ballots_revealed:
+                    self.vote_ballots_revealed = True
+                    for character in sorted(self.expected_voters - {self.player_name}):
+                        if self.body_id(character) in self.vote_snapshot.blocked_voters:
+                            message = f"{self.perceived_actor(character)} cannot cast a ballot."
+                        elif self.votes[character] == "NONE":
+                            message = f"{self.perceived_actor(character)} voted to skip."
+                        else:
+                            message = (f"{self.perceived_actor(character)} voted for "
+                                       f"{self.perceived_actor(self.votes[character])}.")
+                        self.vote_published_voters.add(character)
+                        self.add_public_event(message, "Voting")
+                remaining = own
+        else:
+            remaining = own + proxies
         self.awaiting_player_vote = bool(remaining)
         self.ballot_actor = remaining[0] if remaining else None
         if remaining:
@@ -4394,23 +4420,29 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
             proxy_ballots={self.body_id(voter): self.body_id(self.votes[voter]) if self.votes[voter] != "NONE" else "NONE"
                            for voter in self.proxy_voters})
         self.vote_requests_started = True
+        if self.vote_snapshot.shortlist_fallback:
+            self.add_public_event("Neither shortlisted person is still alive. The vote is open to everyone remaining.", "Voting")
         self.trace_state("voting_started")
         contexts = tuple(self.build_character_context(char) for char in self.expected_voters
                          if char != self.player_name and char not in self.votes)
         if not contexts:
+            self.advance_controlled_ballot()
             self.tally_votes()
             return
         runtime = self.ai_runtime
         routes = self.ai_reference_routes()
-        identity, state = self.identity_state, self.public_state()
+        identity, state, vote_id = self.identity_state, self.public_state(), self.vote_id
         def current():
-            if self.phase != "voting" or self.game_over or self.identity_state != identity:
+            if (self.phase != "voting" or self.game_over or self.identity_state != identity
+                    or self.vote_id != vote_id or self.voting_resolved):
                 return False
             try:
                 return self.public_state() == state
             except (ItemRuleError, ValueError, KeyError):
                 return False
         def commit_votes(votes):
+            if not current():
+                return
             for character, vote in votes.items():
                 self.collect_ai_vote(character, vote, reference_routes=routes)
         self.start_ai_request(
@@ -4443,7 +4475,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
 
         # Create buttons for each alive character (except the player)
         for character in sorted(self.expected_voters):
-            if character != actor:
+            if character != actor and self.body_id(character) in self.vote_nominee_ids:
                 vote_button = QPushButton(f"Vote for {self.display_actor(character)}", self)
                 vote_button.setProperty("target_body_id", self.body_id(character))
                 vote_button.setStyleSheet(f"""
@@ -4493,6 +4525,8 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         selected_character = validate_vote(
             actor, selected_character, self.characters, self.player_name
         )
+        if selected_character != "NONE" and self.body_id(selected_character) not in self.vote_nominee_ids:
+            selected_character = "NONE"
         if actor != self.player_name:
             self.record_history(f"You cast {self.display_actor(actor)}'s ballot for {self.display_actor(selected_character)}.", display=True)
         elif selected_character != "NONE":
@@ -4523,9 +4557,13 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         self.votes[character] = validate_vote(
             character, target, self.characters, self.player_name
         )
+        if self.votes[character] != "NONE" and self.body_id(self.votes[character]) not in self.vote_nominee_ids:
+            self.votes[character] = "NONE"
         self.trace.record("ballot_received", {"voter": character, "target": self.votes[character],
                                              "round": self.round_number, "source": "character"},
                           scope=self.trace_callback_scope)
+        if self.vote_reveal_first:
+            self.advance_controlled_ballot()
         self.tally_votes()
 
     def tally_votes(self):
@@ -4544,6 +4582,8 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         self.votes = {self.label_for_body(voter): self.label_for_body(target) if target != "NONE" else "NONE"
                       for voter, target in effective.items()}
         for character in sorted(self.expected_voters):
+            if character in self.vote_published_voters:
+                continue
             if self.body_id(character) in self.vote_snapshot.blocked_voters:
                 continue
             if self.votes[character] == "NONE":

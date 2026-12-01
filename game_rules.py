@@ -395,6 +395,10 @@ class PlayerItemRules:
         return self._pending_ballot_bonus
 
     @property
+    def reveal_first_armed(self) -> bool:
+        return self._reveal_first
+
+    @property
     def affinities(self) -> tuple[AffinityEffect, ...]:
         return tuple(self._affinities)
 
@@ -664,7 +668,7 @@ class PlayerItemRules:
             self._reveal_first = True
             effect = self._event("show_of_hands_armed", context.day, **values)
         elif entry.item_id == "dowsing_rod":
-            effect = self._event("occupancy_requested", context.day, **values, room_id=room_id)
+            effect = self._event("occupancy_requested", context.day, **values)
         elif entry.item_id in {"tin_can_chime", "banana_peel"}:
             effects = self._entry_chimes if entry.item_id == "tin_can_chime" else self._peels
             effects[room_id] = context.day + 1
