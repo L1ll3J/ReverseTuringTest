@@ -8,6 +8,7 @@ from ai_context import MemoryRecord
 from game_rules import NightMemoryView
 from item_ui import GameComboBox
 from tactical_night import TacticalNight
+from night_perceptions import SoundKind
 
 
 class NightGameplay:
@@ -34,7 +35,8 @@ class NightGameplay:
 
     def start_tactical_night(self):
         self.tactical_night = TacticalNight(self.round_number)
-        self._night_experience_starts = {mind: len(data['experiences']) for mind, data in self.mind_data.items()}
+        if getattr(self, '_night_experience_round', None) != self.round_number:
+            self._night_experience_starts = {mind: len(data['experiences']) for mind, data in self.mind_data.items()}
         self._camera_due = {event.body_id: max(19 * 60 + 45, event.minute + 5)
                             for event in self.night_arrivals.events}
         self._camera_checked = set()
@@ -65,6 +67,7 @@ class NightGameplay:
     def tactical_available(self):
         return (self.phase == 'action' and not self.game_over and self.player_alive
                 and self.pending_room_action is None and not self._tactical_busy
+                and not getattr(self, '_night_work_busy', False) and not self.ai_busy
                 and not self.tactical_night.closed)
 
     def tactical_weapon(self):
@@ -75,7 +78,7 @@ class NightGameplay:
         if not hasattr(self, 'tactical_night') or self.tactical_night is None:
             return
         clock = self.tactical_night
-        self.arrival_clock.setText(f'{clock.time}   {clock.remaining}/6 steps')
+        self.arrival_clock.setText(f'{self.night_arrivals.clock}   {clock.remaining}/6 steps')
         self.arrival_clock.show()
         self.arrival_status.setText(('Outside.' if clock.location is None else f'In the {clock.location}.')
                                    + '\nMove or wait: 1 step.')
@@ -134,47 +137,8 @@ class NightGameplay:
             button.setEnabled(enabled and room in self.night_rooms and clock.can_perform('move', room=room))
         self.update_room_button_states()
 
-    def advance_night_world(self, until):
-        state = self.night_arrivals
-        events = [(event.minute, 0, event) for event in state.events[state.cursor:] if event.minute <= until]
-        events += [(minute, 1, body) for body, minute in self._camera_due.items()
-                   if minute <= until and body not in self._camera_checked]
-        for minute, kind, payload in sorted(events, key=lambda entry: (entry[0], entry[1])):
-            state.set_clock(minute)
-            if kind == 0:
-                state.cursor += 1
-                observed = state.committed_room == payload.room or state.committed_room is None
-                if self.apply_arrival(payload, observed=observed, outside=state.committed_room is None):
-                    return
-            else:
-                self._camera_checked.add(payload)
-                owner = self.label_for_body(payload)
-                if owner == self.player_name:
-                    continue
-                rooms = {room: list(names) for room, names in self.room_assignments.items()}
-                if state.committed_room is not None and self.player_alive:
-                    rooms[state.committed_room].append(self.player_name)
-                corpses = {room: [] for room in rooms}
-                for record in self.item_deaths.values():
-                    if record.day == self.round_number and record.room_id in corpses:
-                        corpses[record.room_id].append(self.label_for_body(record.body_id))
-                for attack in self.night_attacks:
-                    if attack['killed']:
-                        corpses[attack['room']].append(self.label_for_body(attack['corpse_body_id']))
-                photo = self.npc_items.capture_moment(
-                    self.round_number, owner, rooms, self.living_actor_handles(), time=state.clock,
-                    appearance_names={name: self.perceived_actor(name) for name in self.body_ids}, body_ids=self.body_ids,
-                    corpses=corpses)
-                if photo is not None:
-                    for body, name in zip(photo.occupant_body_ids, photo.occupants):
-                        text = (f'At {photo.captured_at}, you took a photograph in the {photo.room}. '
-                                f'The photograph shows {", ".join(photo.occupants)} there at that moment.'
-                                + (f' Visible dead bodies: {", ".join(photo.corpses)}.' if photo.corpses else '')
-                                if body == photo.owner_body_id else
-                                f'At {photo.captured_at}, you saw {photo.owner} take a photograph in the {photo.room}.')
-                        self.remember_arrival(f'photo:{self.round_number}:{payload}', body, text, source='eyewitness')
-                    self.trace_action('photograph_taken', photograph=photo)
-        state.set_clock(until)
+    def advance_night_world(self, until, continuation=None):
+        self.advance_reactive_world(until, continuation)
 
     def tactical_move(self, room):
         if not self.tactical_available() or room not in self.night_rooms:
@@ -196,6 +160,7 @@ class NightGameplay:
         self.rooms_visited.append(room)
         self.record_history(f'At {time}, you entered the {room}.', display=True)
         self.remember_room_entry(action.receipt_id, self.body_id(self.player_name), room, time)
+        self.notice_room_encounters(action.receipt_id, self.body_id(self.player_name), room, action.started_minute)
         self.weapon_aftermath.visit(action.receipt_id, self.round_number, room)
         terminal = self.resolve_room_entry_items(action.receipt_id, room, {self.body_id(self.player_name)})
         if not terminal:
@@ -206,10 +171,13 @@ class NightGameplay:
                     self.record_history(f"At {time}, you found {name}'s body in the {room}.", display=True)
                     self._disclosed_item_deaths.add(corpse.attempt_id)
                     self.observe_night_death(corpse.body_id)
-            self.advance_night_world(action.ended_minute)
-        self._tactical_busy = False
-        if self.game_over:
+            self.advance_night_world(action.ended_minute, lambda: self.finish_tactical_move(room, action))
+        return
+
+    def finish_tactical_move(self, room, action):
+        if self.game_over or self.phase != 'action':
             return
+        clock = self.tactical_night
         observed = tuple(name for name in self.room_assignments[room]
                          if self.characters.get(name, {}).get('alive'))
         self.observe_house_room(room, observed)
@@ -262,6 +230,7 @@ class NightGameplay:
         time = f'{action.started_minute // 60:02d}:{action.started_minute % 60:02d}'
         room = clock.location
         self.night_arrivals.set_clock(action.started_minute)
+        self._night_world_minute = action.started_minute
         if kind in ('attack','bonus_attack'):
             if kind == 'bonus_attack':
                 self.item_rules.consume_bonus_action(action.receipt_id, self.round_number)
@@ -273,6 +242,8 @@ class NightGameplay:
                 attacker = next(name for name in occupants if name != target)
             attacker_name = self.perceived_actor(attacker) if attacker is not None else None
             target_name = self.perceived_actor(target)
+            sound = SoundKind.CRY if attack_weapon == 'knife' and not self.item_rules.is_muffled(target_body) else SoundKind.STRUGGLE
+            self.emit_night_sound(action.receipt_id + ':sound', room, action.started_minute, sound)
             killed = self.commit_attack(target, room, attacker=attacker, weapon_id=attack_weapon)
             if attack_weapon == 'blackmagic':
                 outcome = f'kills {target_name}' if killed else f'attacks {target_name}, who survives'
@@ -284,17 +255,24 @@ class NightGameplay:
             for name in occupants:
                 self.remember_arrival(action.receipt_id, self.body_id(name),
                     f'At {time}, you saw {self.perceived_actor(self.player_name)} clean blood from themselves in the {room}.', source='eyewitness')
+                self.notice_night_event(self.body_id(name), action.receipt_id + ':cleanup', action.started_minute,
+                    f'You saw {self.perceived_actor(self.player_name)} clean blood from themselves in the {room}.',
+                    account=f'At {time}, I saw {self.perceived_actor(self.player_name)} clean blood from themselves in the {room}.', persist=False)
         elif kind == 'plant':
             self.record_history(f'At {time}, you planted C4 in the {room}.', display=True)
             for name in occupants:
                 self.remember_arrival(action.receipt_id, self.body_id(name),
                     f'At {time}, you saw {self.perceived_actor(self.player_name)} place an improvised plastic explosive in the {room}.', source='eyewitness')
+                self.notice_night_event(self.body_id(name), action.receipt_id + ':plant', action.started_minute,
+                    f'You saw {self.perceived_actor(self.player_name)} place an improvised plastic explosive in the {room}.',
+                    account=f'At {time}, I saw {self.perceived_actor(self.player_name)} place an improvised plastic explosive in the {room}.', persist=False)
         elif kind == 'detonate':
             blast_room = clock.planted_room
             self.c4_cooldown_nights = 2
             self._c4_exploded_last_night = True
             self._c4_last_room = blast_room
             self.record_history(f'At {time}, the C4 exploded in the {blast_room}.', display=True)
+            self.emit_night_sound(action.receipt_id + ':sound', blast_room, action.started_minute, SoundKind.EXPLOSION)
             blast_people = tuple(name for name in self.room_assignments[blast_room]
                                  if self.characters.get(name, {}).get('alive'))
             blast_observers = tuple((self.mind_id(name), self.body_id(name), self.perceived_actor(name))
@@ -314,25 +292,30 @@ class NightGameplay:
             self.record_history(f'At {time}, you spent time with {", ".join(occupants)} in the {room}.', display=True)
         else:
             self.record_history(f'You waited from {time} to {clock.time}.', display=True)
-        if not self.game_over:
-            self.advance_night_world(action.ended_minute)
         self.trace_action('night_step', step=action)
-        self._tactical_busy = False
         if not self.game_over:
-            if clock.location is not None:
-                self.observe_house_room(clock.location, tuple(name for name in self.room_assignments[clock.location]
-                    if self.characters.get(name, {}).get('alive')))
-            self.refresh_night_actions()
+            self.advance_night_world(action.ended_minute, self.finish_tactical_action)
+
+    def finish_tactical_action(self):
+        if self.game_over or self.phase != 'action':
+            return
+        clock = self.tactical_night
+        if clock.location is not None:
+            self.observe_house_room(clock.location, tuple(name for name in self.room_assignments[clock.location]
+                if self.characters.get(name, {}).get('alive')))
+        self.refresh_night_actions()
 
     def end_tactical_night(self):
         if not self.tactical_available():
             return
         self._tactical_busy = True
         action = self.tactical_night.finish(uuid4().hex)
-        self.advance_night_world(action.ended_minute)
-        self._tactical_busy = False
-        if self.game_over:
+        self.advance_reactive_world(action.ended_minute, lambda: self.finish_tactical_night(action), final=True)
+
+    def finish_tactical_night(self, action):
+        if self.game_over or self.phase != 'action':
             return
+        self.finish_night_stays()
         self.trace_action("night_step", step=action)
         self.night_actions_panel.hide()
         self.loiter_button.hide()
@@ -372,6 +355,7 @@ class NightGameplay:
             if attack['weapon_id'] == 'blackmagic' and body == attack['attacker_body_id']:
                 text += f' You felt your body move against your will, compelled by {attack["player_name"]}.'
             self.remember_private(self.mind_data[mind], observer, 'experience', text)
+            self.notice_attack_reaction(attack, mind, text)
             if attack['player_attack'] and attack['weapon_id'] != 'c4' and body != attack['target_body_id']:
                 self.witness_body_ids.add(self.identity_state.body_for_mind(mind))
 

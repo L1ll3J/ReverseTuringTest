@@ -14,6 +14,7 @@ from conversation_flow import DirectReplyPolicy, GroupTurnSnapshot, TurnPreparat
 from conversation_widgets import DialogueView, ConversationStage, StageParticipant, character_art_path
 from message_view import DisplayRecord, MessageLog
 from house_view import HouseView, RoomObservation, ROOM_LABELS, ARTWORK_SIZE
+from night_behavior import NightBehavior
 from night_gameplay import NightGameplay
 from night_arrivals import NightArrivals, assign_guest_rooms, flight_destination, room_capacity
 from weapon_aftermath import (WeaponAftermath, NightFacts, OBJECT_NAMES, OBJECT_DESCRIPTIONS,
@@ -127,7 +128,7 @@ class AIWorker(QThread):
             self.result_ready.emit(result)
 
 
-class GameWindow(CatalogueGameplay, NightGameplay, QMainWindow):
+class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
     development_trace_notice = pyqtSignal(str, str)
     history_record_added = pyqtSignal(object)
     night_arrival_resolved = pyqtSignal(object)
@@ -207,6 +208,8 @@ class GameWindow(CatalogueGameplay, NightGameplay, QMainWindow):
         self.room_assignments = {}
         self.night_arrivals = None
         self.tactical_night = None
+        self.night_activity = None
+        self._night_work_busy = False
         self._night_known_alive_bodies = None
         self._arrival_entry_events = set()
         self._arrival_memory_receipts = set()
@@ -3023,6 +3026,7 @@ class GameWindow(CatalogueGameplay, NightGameplay, QMainWindow):
     def run_action_phase(self):
         if self.game_over:
             return
+        self.capture_night_knowledge()
         self.cancel_item_offer()
         self.invalidate_prepared_turn("night_started", changed=True)
         self.phase = "action"
@@ -3060,11 +3064,16 @@ class GameWindow(CatalogueGameplay, NightGameplay, QMainWindow):
             self.record_history("Reopened rooms: " + ", ".join(reopened) + ".", display=True)
         reserved = self.item_rules.reserved_room_assignments(
             self.round_number, self.body_states(), available_rooms)
-        planned_rooms = assign_guest_rooms(
-            tuple(body.body_id for body in living_bodies), available_rooms, reserved,
-            first_night=self.round_number == 1)
+        self.prepare_night_choices(living_bodies, available_rooms, reserved)
+
+    def resolve_night_placements(self, body_ids, rooms, reservations, plans):
+        return assign_guest_rooms(body_ids, rooms, reservations, first_night=self.round_number == 1, plans=plans)
+
+    def install_night_schedule(self, planned_rooms):
+        self.phase = "action"
         self.night_arrivals = NightArrivals(self.round_number, planned_rooms)
         self.start_tactical_night()
+        self.begin_night_activity()
         self._arrival_entry_events = set()
         self._arrival_memory_receipts = set()
         self._arrival_known_corpse_rooms = {}
@@ -3074,43 +3083,29 @@ class GameWindow(CatalogueGameplay, NightGameplay, QMainWindow):
         self._room_choice_in_progress = False
         self.room_assignments = {room: [] for room in self.rooms}
         self.house_view.reset_observations(tuple(
-            RoomObservation(room_id, unknown_remainder=not self.show_room_allocations)
-            for room_id in ROOM_LABELS))
-        for event in self.night_arrivals.initial:
-            if self.apply_arrival(event, observed=self.show_room_allocations):
-                return
-        self.advance_night_world(self.tactical_night.minute)
-        self.refresh_known_equipment()
+            RoomObservation(room_id, unknown_remainder=not self.show_room_allocations) for room_id in ROOM_LABELS))
+        self.rooms_visited = []
+        self.new_crime_scenes = []
+        self.had_to_change_rooms = False
         self.trace_action("night_arrivals_started", arrivals=self.night_arrivals.events,
                           initial_count=self.night_arrivals.initial_count)
+        self.room_buttons_widget.show()
+        self.advance_reactive_world(self.tactical_night.minute, self.finish_night_setup)
+
+    def finish_night_setup(self):
+        if self.phase != "action" or self.game_over:
+            return
+        self.refresh_known_equipment()
         if self.show_room_allocations:
-            assignments_output = "\n".join(
-                f"{room}: {', '.join(self.room_actor_labels(room, occupants)) or 'EMPTY'}"
-                for room, occupants in self.room_assignments.items() if room in available_rooms)
-            self.record_history(f"Initial room arrivals;\n{assignments_output}")
-        self.update_arrival_controls()
-
-        # Room instructions belong to the sidebar controls, not the event log.
-        self.rooms_visited = []  # Track rooms visited during the night
-        self.new_crime_scenes = []  # Track new crime scenes
-        self.had_to_change_rooms = False  # Track if the player moved rooms
-
-        for room in self.rooms:
-            if room in self.old_crime_scenes:
-                self.room_buttons[room].setEnabled(False)  # Disable crime scene rooms
-            else:
-                self.room_buttons[room].setEnabled(True)  # Enable non-crime scene rooms
-
-        self.update_room_button_states()
-
-        self.room_buttons_widget.show()  # Show room selection buttons
-        self.build_weapon_action_panel()  # build right-side card
-        self.apply_weapon_gating()        # enforce mandatory fill-ins
+            assignments = "\n".join(f"{room}: {', '.join(self.room_actor_labels(room, names)) or 'EMPTY'}"
+                                     for room, names in self.room_assignments.items() if room in self.night_rooms)
+            self.record_history("Initial room arrivals;\n" + assignments)
+        self.build_weapon_action_panel()
+        self.apply_weapon_gating()
         self.layout.activate()
         self.position_weapon_panel()
         self.weapon_action_panel.raise_()
         self.refresh_night_actions()
-
 
     def update_arrival_controls(self):
         if self.tactical_night is not None:
@@ -3204,88 +3199,7 @@ class GameWindow(CatalogueGameplay, NightGameplay, QMainWindow):
         return outside or (state.committed_room is None and self.show_room_allocations) or state.committed_room == room
 
     def apply_arrival(self, event, *, observed=False, outside=False):
-        """Apply one physical entry once; only disclosed observations reach the player."""
-        if event.event_id in self._arrival_entry_events:
-            return self.game_over
-        self._arrival_entry_events.add(event.event_id)
-        guest = self.label_for_body(event.body_id)
-        if not self.characters.get(guest, {}).get("alive"):
-            return self.game_over
-        self.room_assignments[event.room].append(guest)
-        self.remember_arrival(f"{event.event_id}:entry", event.body_id,
-            f"At {event.time}, you entered the {event.room}.", source="eyewitness")
-        if outside:
-            self.remember_arrival(event.event_id, event.body_id,
-                f"At {event.time}, you saw {self.perceived_actor(self.player_name)} outside the house as you {event.route}. They glanced towards you.",
-                source="eyewitness")
-        room = event.room
-        reports = []
-        while True:
-            self.remember_room_entry(event.event_id, event.body_id, room, event.time)
-            visible = observed if room == event.room else self.arrival_is_visible(room, outside=outside)
-            if visible:
-                self.project_arrival(replace(event, room=room))
-                self.record_history(
-                    f"At {event.time}, {self.perceived_name(event.body_id)} entered the {room}.", display=True)
-            corpses = tuple(record for record in self.item_deaths.values()
-                            if record.day == self.round_number and record.room_id == room)
-            known_corpse_ids = {record.body_id for record in corpses}
-            if self.tactical_night is not None:
-                corpses += tuple(ItemDeathRecord(attack['attack_id'], attack['corpse_body_id'],
-                                 self.round_number, DeathCause.ATTACK, room, attack['corpse_name'])
-                                 for attack in self.night_attacks if attack['killed'] and attack['room'] == room
-                                 and attack['corpse_body_id'] not in known_corpse_ids)
-            if not corpses:
-                break
-            known = self._arrival_known_corpse_rooms.setdefault(event.body_id, set())
-            known.add(room)
-            living_ids = tuple(body.body_id for body in self.body_states() if body.is_npc and body.alive)
-            destination, reopened = flight_destination(
-                self.rooms, self.old_crime_scenes, self.night_arrivals.destinations,
-                living_ids, event.body_id, known)
-            for reopened_room in reopened:
-                self.old_crime_scenes.remove(reopened_room)
-                self.night_rooms = tuple(room for room in self.rooms if room not in self.old_crime_scenes)
-                self.room_buttons[reopened_room].setEnabled(True)
-                self.record_history(f"Reopened room: {reopened_room}.", display=True)
-            for corpse in corpses:
-                victim = corpse.observed_name or self.perceived_name(corpse.body_id)
-                scene = (f"Blood and scattered remains lay across the floor. Among them, you recognised {victim}; their body had been torn apart."
-                         if corpse.cause == DeathCause.TRAP else f"You found {victim}'s body lying dead on the floor.")
-                self.remember_arrival(f"{event.event_id}:discovery:{room}:{corpse.body_id}", event.body_id,
-                    f"At {event.time}, you stepped into the {room}. {scene} You backed out of the room and hurried to the {destination}.",
-                    source="eyewitness")
-                reports.append((room, corpse.body_id, victim, corpse.cause))
-            self.room_assignments[room].remove(guest)
-            if visible:
-                self._arrival_observed_bodies[room].remove(event.body_id)
-                self.project_arrival_departure(room, event.time)
-            self.night_arrivals.destinations[event.body_id] = destination
-            self.room_assignments[destination].append(guest)
-            self.trace_action("arrival_fled_corpse", arrival=event, room=room, destination=destination)
-            room = destination
-        terminal = self.resolve_room_entry_items(
-            f"{self.run_id}:{event.event_id}:entry:{room}", room, {event.body_id}, disclose=visible)
-        self.trace_action("night_arrival_resolved", arrival=event, room=room, observed=visible)
-        if not terminal and self.characters.get(guest, {}).get("alive"):
-            recipients = [self.body_id(name) for name in self.room_assignments[room]
-                          if name != guest and self.characters.get(name, {}).get("alive")]
-            if self.night_arrivals.committed_room == room and self.player_alive:
-                recipients.append(self.body_id(self.player_name))
-            discoverer = self.perceived_name(event.body_id)
-            for original_room, corpse_body_id, victim, cause in reports:
-                for recipient in recipients:
-                    self._arrival_known_corpse_rooms.setdefault(recipient, set()).add(original_room)
-                    report = (f"They described {victim}'s body torn apart, with blood and scattered remains across the floor."
-                              if cause == DeathCause.TRAP else f"They described finding {victim}'s body lying dead on the floor.")
-                    self.remember_arrival(
-                        f"{event.event_id}:report:{original_room}:{corpse_body_id}", recipient,
-                        f"At {event.time}, {discoverer} told you what they had found in the {original_room}. {report}",
-                        source="hearsay", speaker_body_id=event.body_id, observed_dead_body_id=corpse_body_id)
-            self.night_arrival_resolved.emit({"arrival": event, "room": room,
-                                             "corpse_body_ids": tuple(body_id for _, body_id, _, _ in reports)})
-        self.update_room_button_states()
-        return terminal
+        return self.resolve_guest_entry(event, observed=observed, outside=outside)
 
     def prepare_room_entry(self, selected_room):
         """Commit before rewards, finish unseen arrivals, then take the camera snapshot."""
