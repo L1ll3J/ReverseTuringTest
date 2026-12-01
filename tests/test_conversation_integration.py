@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import QApplication
 
 import ai_runtime
 import main as game
+from tests.offline_night import offline_night_decisions
 from ai_context import MemoryRecord, render_character_context
 from game_rules import MUFFLED_SPEECH
 from muffled import muffled_sound
@@ -51,6 +52,7 @@ class ConversationIntegrationTests(unittest.TestCase):
         self.speech = self.patches.enter_context(patch.object(game.AIRuntime, "speech", side_effect=self.reply))
         self.selector = self.patches.enter_context(patch.object(game.AIRuntime, "select_reply",
             side_effect=lambda state, events, dialogue, proposals: next(iter(proposals))))
+        self.enterContext(offline_night_decisions())
         self.window = game.GameWindow()
         self.windows = [self.window]
         self.releases = []

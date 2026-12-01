@@ -20,6 +20,7 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QLabel, QPushButton, QStyle, QStyleOptionButton
 
 import main as game
+from tests.offline_night import offline_night_decisions
 
 
 class MenuNavigationTests(unittest.TestCase):
@@ -41,6 +42,7 @@ class MenuNavigationTests(unittest.TestCase):
         self.stack.enter_context(patch.object(game, "QMediaPlayer"))
         self.stack.enter_context(patch.object(socket.socket, "connect", side_effect=AssertionError("Offline test")))
         self.stack.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
+        self.enterContext(offline_night_decisions())
         self.window = game.GameWindow()
         self.window.showNormal()
         self.app.processEvents()

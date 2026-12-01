@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import QApplication
 
 import main as game
 from items import DraftState
+from night_decisions import NightPlan, NightReaction
 from progression import ProgressEvent
 
 
@@ -38,6 +39,18 @@ def capture(output):
         if not widget.grab().save(str(output / (name + ".png"))):
             raise OSError("Could not save screen capture")
 
+    def plan_night(runtime, context, available_rooms, reserved_room=None, *, trace_scope=None):
+        return NightPlan((reserved_room,) if reserved_room is not None else tuple(available_rooms))
+
+    def react_night(runtime, context, situation, *, trace_scope=None):
+        if situation.must_leave:
+            return NightReaction("leave", situation.destinations[0], True)
+        return NightReaction("stay", None, False)
+
+    def immediate_night(window, operation, on_success, status, *, guard=None, trace_task="night_decision"):
+        if guard is None or guard():
+            on_success(operation(None))
+
     with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         stack.enter_context(patch.dict(os.environ, {
             "OPENAI_API_KEY": "", "ALIBAI_DEV_MODE": "0",
@@ -48,6 +61,9 @@ def capture(output):
         stack.enter_context(patch.object(game, "QMediaPlayer"))
         stack.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
         stack.enter_context(patch.object(game.GameWindow, "run_conversation_loop"))
+        stack.enter_context(patch.object(game.AIRuntime, "plan_night", plan_night))
+        stack.enter_context(patch.object(game.AIRuntime, "react_night", react_night))
+        stack.enter_context(patch.object(game.GameWindow, "submit_night_decision", immediate_night, create=True))
         window = game.GameWindow()
         try:
             window.showNormal()

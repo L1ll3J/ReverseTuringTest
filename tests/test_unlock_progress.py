@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import QApplication, QDialog
 
 import ai_runtime
 import main as game
+from tests.offline_night import offline_night_decisions
 from items import ITEM_CATALOGUE, DraftState
 from progression import ProfileError, ProgressEvent
 from unlock_ui import UnlockPage, unlock_presentation
@@ -49,6 +50,7 @@ class UnlockProgressTests(unittest.TestCase):
         self.stack.enter_context(patch.object(game, "QMediaPlayer"))
         self.stack.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
         self.stack.enter_context(patch.object(game.GameWindow, "run_conversation_loop"))
+        self.enterContext(offline_night_decisions())
         self.window = game.GameWindow()
         self.window.showNormal()
         self.window.resize(800, 600)

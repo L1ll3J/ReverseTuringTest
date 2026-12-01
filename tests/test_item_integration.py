@@ -24,6 +24,7 @@ from PyQt5.QtGui import QFont, QFontInfo
 from PyQt5.QtWidgets import QApplication, QComboBox, QDialog, QLabel, QPushButton, QTextEdit
 
 import main as game
+from tests.offline_night import offline_night_decisions
 from content import CONTENT_CATALOGUE
 from dev_trace import TraceRun
 from game_rules import MUFFLED_SPEECH, MUFFLE_EXPIRED, BANANA_DISPOSITION
@@ -76,6 +77,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.stack.enter_context(patch.object(game.AIRuntime, "select_reply", side_effect=lambda state, events, dialogue, proposals: next(iter(proposals))))
         self.stack.enter_context(patch.object(game.AIRuntime, "vote", return_value="NONE"))
         self.stack.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
+        self.enterContext(offline_night_decisions())
         self.window = game.GameWindow()
         self.window.player_name_input.setText("Alex")
         self.window.start_game()

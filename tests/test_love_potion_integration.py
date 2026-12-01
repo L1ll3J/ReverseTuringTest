@@ -23,6 +23,7 @@ from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
 import main as game
+from tests.offline_night import offline_night_decisions
 from ai_context import FeelingKind, render_character_context
 from dev_trace import TraceRun, prompt_fingerprints
 from game_rules import BodyState, ItemRuleError, ItemUseContext, PlayerItemRules
@@ -78,6 +79,7 @@ class LovePotionIntegrationTests(unittest.TestCase):
         self.stack.enter_context(patch.object(socket.socket, "connect", side_effect=AssertionError("Offline test")))
         self.stack.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
         self.stack.enter_context(patch.object(game.GameWindow, "run_conversation_loop"))
+        self.enterContext(offline_night_decisions())
         self.window = game.GameWindow()
         self.window.player_name_input.setText("Alex")
         with patch.object(game.NPCItemState, "allocate", return_value=game.NPCItemState()):

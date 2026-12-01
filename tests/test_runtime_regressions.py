@@ -31,6 +31,8 @@ with patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
     import main as game
     import ai_runtime
 
+from tests.offline_night import offline_night_decisions
+
 from progression import ProfileError, ProgressEvent
 
 
@@ -71,6 +73,7 @@ class RuntimeRegressionTests(unittest.TestCase):
             game.AIRuntime, "select_reply", side_effect=lambda state, events, dialogue, proposals: next(iter(proposals))
         ))
         self.patches.enter_context(patch.object(game.GameWindow, "maybe_prepare_next_turn"))
+        self.enterContext(offline_night_decisions())
         self.window = game.GameWindow()
         self.app.processEvents()
         self.window.player_name = "Alex"
