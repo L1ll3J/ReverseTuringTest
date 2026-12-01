@@ -3037,6 +3037,12 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         self.cancel_item_offer()
         self.invalidate_prepared_turn("night_started", changed=True)
         self.phase = "action"
+        self.conversation_buttons_widget.hide()
+        self.interject_input.hide()
+        self.say_button.hide()
+        self.recipient_controls.hide()
+        self.recipient_hint.hide()
+        self.secondary_output_area.hide()
         self.set_action_output_mode(True)
         self.position_corner_controls()
         self.cancel_dictation()
@@ -4826,6 +4832,13 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         self.direct_replies.begin_discussion(self.round_number)
         self.refresh_recipient_choices()
         self.phase = "conversation"
+        self.room_buttons_widget.hide()
+        self.arrival_clock.hide()
+        self.loiter_button.hide()
+        self.arrival_status.hide()
+        if hasattr(self, "night_actions_panel"):
+            self.night_actions_panel.hide()
+        self.message_log.show()
         self.refresh_conversation_stage()
         self.npc_equipment_label.hide()
         self.set_action_output_mode(False)
