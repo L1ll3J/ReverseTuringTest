@@ -992,6 +992,13 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         result = self.item_rules.resolve_entry(entry_id, room_id, entrants, self.round_number, owners=owners)
         if not result.decisions and not result.events:
             return False
+        if (getattr(self, 'night_activity', None) is not None
+                and self.night_activity.night == self.round_number):
+            for event in result.events:
+                if event.event_type == 'room_trap_triggered' and result.is_new:
+                    from night_perceptions import SoundKind
+                    self.emit_night_sound(event.event_id + ':sound', room_id,
+                                          self._night_world_minute, SoundKind.EXPLOSION)
         self.apply_delayed_item_resolution(result, room_id=room_id, disclose=disclose)
         return self.finish_item_death_outcomes(result.decisions)
 

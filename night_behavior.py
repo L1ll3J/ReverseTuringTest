@@ -209,6 +209,10 @@ class NightBehavior:
             self.record_history(f'At {event.time}, {self.perceived_name(event.body_id)} entered the {room}.', display=True)
         terminal = self.resolve_room_entry_items(f'{self.run_id}:{event.event_id}:entry:{room}', room,
                                                 {event.body_id}, disclose=observed)
+        if not terminal:
+            for witness, _, _ in self.night_people(room):
+                if witness != event.body_id:
+                    self.discover_night_corpses(witness, room, minute, event.event_id + ':aftermath')
         if terminal or not self.characters.get(guest, {}).get('alive'):
             self.night_activity.cancel(self.identity_state.mind_for_body(event.body_id))
             return terminal
@@ -243,6 +247,10 @@ class NightBehavior:
                                            'hearsay', body_id=delivery.body_id)
                 self.notice_night_event(delivery.body_id, delivery.event_id, minute,
                                         delivery.memory.text, persist=False)
+                listener = self.perceived_name(delivery.body_id)
+                self.remember_night_record(mind, delivery.event_id + ':speaker',
+                    f'At {self.format_night_time(minute)}, you told {listener} your account: ' +
+                    delivery.memory.text.split(': ', 1)[-1], 'self', body_id=body)
 
     def reaction_destinations(self, ticket):
         current = self.night_location(ticket.body_id)
@@ -358,6 +366,12 @@ class NightBehavior:
                 f'At {time}, you reached the outside of the house and stayed there.', 'self', body_id=transit.body_id)
             if minute >= 19 * 60 + 45 and self.night_arrivals.committed_room is None:
                 self.record_history(f'At {time}, {self.perceived_name(transit.body_id)} came outside.', display=True)
+            people = self.night_people(None)
+            for observer, mind, _ in people:
+                for other, _, appearance in people:
+                    if other != observer and (observer == transit.body_id or other == transit.body_id):
+                        self.notice_night_event(observer, transit.event_id + ':outside:' + other, minute,
+                            f'At {time}, you saw {appearance} outside the house.')
             self.deliver_room_reports(None, minute)
             return
         from night_arrivals import Arrival, ARRIVAL_ROUTES
@@ -371,6 +385,7 @@ class NightBehavior:
         self._night_work_busy = True
         self._night_until = max(until, 20 * 60 + 30) if final else until
         self._night_resume = continuation
+        self.refresh_night_actions()
         self._process_night_events()
 
     def _process_night_events(self):
