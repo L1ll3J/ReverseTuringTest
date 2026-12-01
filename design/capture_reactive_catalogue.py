@@ -26,8 +26,7 @@ from items import DraftState
 from night_decisions import NightPlan, NightReaction
 from progression import ProgressEvent
 
-NEW_ITEMS = ("blood_capsule", "spite_powder", "red_glove", "cupids_dare", "letter_of_introduction",
-             "cold_feet", "majority_charter", "coalition_contract")
+NEW_ITEMS = ('cold_shower', 'proposal_ring', 'shortlist_stamp', 'show_of_hands', 'dowsing_rod', 'tin_can_chime', 'banana_peel', 'thunder_bottle', 'tea_service', 'long_stick', 'loan_shark', 'hot_potato', 'round_robin_bell', 'false_moustache')
 SIZES = ((1280, 720), (1920, 1080), (2560, 1440))
 
 
@@ -107,11 +106,11 @@ def capture(output):
                 window.start_game()
             bare = next(weapon for weapon in window.weapons if weapon["id"] == "bare")
             window.select_weapon_and_start(bare)
-            window.item_drafts=DraftState(window.player_owner_id,("blood_capsule","spite_powder","majority_charter"),random.Random(0))
+            window.item_drafts=DraftState(window.player_owner_id,("shortlist_stamp","thunder_bottle","soul"),random.Random(0))
             window.choose_room("Attic")
             for width,height in SIZES:
                 window.resize(width,height)
-                save(window,f"reward-new-purple-{width}x{height}")
+                save(window,f"reward-playstyles-{width}x{height}")
                 page=window.draft_page
                 fields=labels_fit(page,("inlineItemName_","inlineItemDescription_","inlineItemFlavour_"))
                 report["sizes"][SIZES.index((width,height))].update(
@@ -135,7 +134,7 @@ def capture(output):
                 page=window.inventory_page
                 if page is None or window.overlay_host.current_page is not page:
                     raise AssertionError("The real inventory did not open")
-                for item in ("spite_powder","red_glove","cupids_dare","letter_of_introduction"):
+                for item in ("proposal_ring","shortlist_stamp"):
                     entry=next(entry for entry in window.inventory.entries if entry.item_id == item)
                     page.scroll.ensureWidgetVisible(page.use_buttons[entry.instance_id])
                     save(window.overlay_host,f"inventory-{item}-{width}x{height}")
