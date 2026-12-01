@@ -68,32 +68,44 @@ class WeaponAftermathIntegrationTests(unittest.TestCase):
                       [event.text for event in w.public_events])
         self.assertEqual(w.selected_weapon["id"], "bare")
 
+    def enter_tactical_room(self, room):
+        self.window.room_buttons[room].click()
+        if self.window.draft_page is not None:
+            self.window.draft_page.leave_button.click()
+
+    def attack_tactical_target(self, target):
+        box = self.window.night_target
+        box.setCurrentIndex(box.findData(self.window.body_id(target)))
+        self.window.night_action_buttons["attack"].click()
+
     def test_knife_bloodlust_survives_ditch_and_later_physical_entry_sets_location(self):
         arrival_fixtures.NightArrivalIntegrationTests.open_night(self)
         w = self.window
         w.selected_weapon = self.weapon("knife")
-        w.choose_room("Kitchen")
-        w.draft_page.leave_button.click()
-        w.kill_victim("Hank")
-        w.knife_push_button.click()
-        w.choose_room("Attic")
-        w.draft_page.leave_button.click()
+        w.refresh_night_actions()
+        self.enter_tactical_room("Kitchen")
+        self.attack_tactical_target("Hank")
+        self.enter_tactical_room("Attic")
+        self.attack_tactical_target("Jerry")
+        w.night_action_buttons["end"].click()
         w.ditch_weapon_button.click()
         self.assertEqual([attack["target_label"] for attack in w.night_attacks], ["Hank", "Jerry"])
         self.assertEqual(w.weapon_aftermath.drop.room, "Attic")
         self.assertTrue(w.weapon_aftermath.nights[1].bloodlust)
         self.assertTrue(any("covered in blood" in event.text for event in w.public_events))
 
-    def test_remote_attack_does_not_move_dump_from_committed_player_room(self):
-        arrival_fixtures.NightArrivalIntegrationTests.open_night(self)
+    def test_remote_blast_does_not_move_dump_from_actual_player_room(self):
+        arrival_fixtures.NightArrivalIntegrationTests.open_night(self, initial_count=2)
         w = self.window
         w.selected_weapon = self.weapon("c4")
-        w.c4_target_room = "Kitchen"
-        w.choose_room("Library")
-        self.assertIsNotNone(w.draft_page)
-        w.draft_page.leave_button.click()
+        w.refresh_night_actions()
+        self.enter_tactical_room("Kitchen")
+        w.night_action_buttons["plant"].click()
+        self.enter_tactical_room("Library")
+        w.night_action_buttons["detonate"].click()
         self.assertEqual(w.weapon_aftermath.current_rooms[1], "Library")
         self.assertEqual([attack["room"] for attack in w.night_attacks], ["Kitchen", "Kitchen"])
+        w.night_action_buttons["end"].click()
         self.assertIsNotNone(w.weapon_aftermath_panel)
         w.ditch_weapon_button.click()
         self.assertEqual(w.weapon_aftermath.drop.room, "Library")

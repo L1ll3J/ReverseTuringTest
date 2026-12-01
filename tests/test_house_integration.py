@@ -26,7 +26,8 @@ class HouseIntegrationTests(unittest.TestCase):
     def start_night(self, normal=True, assignments=None, initial_count=1):
         self.window.show_room_allocations = normal
         self.window.player_name_input.setText("Alex")
-        self.window.start_game()
+        with patch.object(game.NPCItemState, "allocate", return_value=game.NPCItemState()):
+            self.window.start_game()
         self.window.selected_weapon = next(w for w in self.window.weapons if w['id'] == 'bare')
         self.window.message_log.show()
         assignments = assignments or {
@@ -145,7 +146,8 @@ class HouseIntegrationTests(unittest.TestCase):
             self.assertEqual(offer.call_args.args[0], 'Kitchen')
             offer.reset_mock()
             self.window.old_crime_scenes = ['Library']
-            self.window.set_room_buttons_enabled(True)
+            self.window.night_rooms = tuple(room for room in self.window.night_rooms if room != 'Library')
+            self.window.apply_weapon_gating()
             view.buttons['library'].click()
             self.window.choose_room('Library')
             offer.assert_not_called()
@@ -182,22 +184,25 @@ class HouseIntegrationTests(unittest.TestCase):
         self.start_night(normal=False)
         self.window.house_view.buttons['cellar'].setFocus()
         self.assertTrue(self.window.house_view.observations['cellar'].unknown_remainder)
-        self.window.finish_room_choice('Cellar')
+        self.window.choose_room('Cellar')
+        self.window.draft_page.leave_button.click()
         self.assertFalse(self.window.house_view.observations['cellar'].unknown_remainder)
         self.assertFalse(self.window.room_buttons['Cellar'].isEnabled())
-        self.assertIn('empty', self.window.output_area.toPlainText())
+        self.assertEqual(self.window.house_view.observations['cellar'].known_names, ())
+        self.assertNotIn('Cellar', self.window.new_crime_scenes)
         self.assertTrue(self.window.room_buttons_widget.isVisible())
 
     def test_occupied_target_choice_reveals_only_accepted_room_and_resets_next_night(self):
         self.start_night(normal=False, assignments={
             'Kitchen': ['Jerry', 'Dave'], 'Attic': ['Hank'], 'Library': ['Debra'],
             'Basement': ['Owen'], 'Cellar': [],
-        })
-        self.window.finish_room_choice('Kitchen')
+        }, initial_count=2)
+        self.window.choose_room('Kitchen')
+        self.window.draft_page.leave_button.click()
         self.assertEqual(self.window.house_view.observations['kitchen'].known_names, ('Jerry', 'Dave'))
         self.assertFalse(self.window.house_view.observations['kitchen'].unknown_remainder)
         self.assertTrue(self.window.house_view.observations['library'].unknown_remainder)
-        self.window.victim_buttons_widget.hide()
+        self.assertEqual(self.window.night_target.count(), 2)
         self.window.run_action_phase()
         self.assertIsNone(self.window.house_view.selected_room)
         self.assertIsNone(self.window.house_view.info_room)
@@ -221,7 +226,8 @@ class HouseIntegrationTests(unittest.TestCase):
                          self.window.layout.indexOf(self.window.room_buttons_widget))
         self.assertFalse(self.window.house_view.observations['cellar'].unknown_remainder)
         self.assertEqual(self.window.night_arrivals.committed_room, 'Cellar')
-        self.assertTrue(self.window.night_arrivals.complete)
+        self.assertFalse(self.window.night_arrivals.complete)
+        self.assertEqual(self.window.tactical_night.remaining, 5)
         page.leave_button.click()
         self.assertIsNone(self.window.pending_room_action)
         self.assertTrue(self.window.room_buttons_widget.isVisible())

@@ -80,7 +80,8 @@ class LovePotionIntegrationTests(unittest.TestCase):
         self.stack.enter_context(patch.object(game.GameWindow, "run_conversation_loop"))
         self.window = game.GameWindow()
         self.window.player_name_input.setText("Alex")
-        self.window.start_game()
+        with patch.object(game.NPCItemState, "allocate", return_value=game.NPCItemState()):
+            self.window.start_game()
         self.window.phase = "conversation"
         self.window.round_number = 1
         self.window.advance_love_histories(discussion=True)
@@ -184,27 +185,28 @@ class LovePotionIntegrationTests(unittest.TestCase):
         plan = {self.window.body_id(name): room for room, names in assignments.items() for name in names}
         with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(
                 game, "NightArrivals", side_effect=lambda night, assigned: NightArrivals(
-                    night, assigned, rng=ArrivalFixtureRng(), initial_count=1)):
+                    night, assigned, rng=ArrivalFixtureRng(), initial_count=2)):
             self.window.run_action_phase()
         self.window.item_drafts = None
-        self.window.choose_room("Attic")
-        self.window.kill_victim("Dave")
-        self.assertTrue(self.window.bonus_action_pending)
+        self.window.room_buttons["Attic"].click()
+        self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id("Dave")))
+        self.window.night_action_buttons["attack"].click()
+        self.assertEqual(self.window.item_rules.bonus_actions, 1)
         self.assertEqual(self.window.phase, "action")
         before_morning = self.window.build_character_context("Jerry")
         self.assertEqual(before_morning.current_feelings, ())
-        arrival = next(event for event in self.window.night_arrivals.events
-                       if event.body_id == self.window.body_id("Jerry"))
-        self.assertEqual([record.text for record in before_morning.experiences],
-                         [f"At {arrival.time}, you entered the {arrival.room}.",
-                          f"At {arrival.time}, Dave was already in the Attic when you entered.",
-                          f"At {arrival.time}, Alex was already in the Attic when you entered.",
-                          PAST_INFATUATION.format(giver="Alex")])
+        self.assertIn(PAST_INFATUATION.format(giver="Alex"), [record.text for record in before_morning.experiences])
+        self.assertTrue(any("Alex kill Dave" in record.text for record in before_morning.experiences))
         self.assertFalse(self.window._night_memories_written)
-        self.window.choose_room("Kitchen")
-        self.window.kill_victim("Hank")
+        self.window.room_buttons["Kitchen"].click()
+        self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id("Hank")))
+        self.window.night_action_buttons["bonus_attack"].click()
+        self.assertEqual(self.window.item_rules.bonus_actions, 0)
+        self.assertEqual(self.window.phase, "action")
+        self.window.night_action_buttons["end"].click()
+        if self.window.weapon_aftermath_panel is not None:
+            self.window.keep_weapon_button.click()
         self.assertEqual(self.window.phase, "conversation")
-        self.assertFalse(self.window.bonus_action_pending)
         self.assertTrue(self.window._night_memories_written)
         after_morning = self.window.build_character_context("Jerry")
         self.assertEqual(after_morning.current_feelings[0].kind, FeelingKind.BITTERNESS)

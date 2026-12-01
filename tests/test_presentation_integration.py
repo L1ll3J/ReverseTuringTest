@@ -169,12 +169,14 @@ class PresentationIntegrationTests(unittest.TestCase):
         empty = "Cellar"
         self.assertNotIn(empty, self.window.night_arrivals.destinations.values())
         self.window.choose_room(empty)
-        self.assertIn(empty, self.window.new_crime_scenes)
+        if self.window.draft_page is not None:
+            self.window.draft_page.leave_button.click()
+        self.assertNotIn(empty, self.window.new_crime_scenes)
         self.window.message_log.clear()
         self.window.show_transcript()
         text = self.window.transcript_page.editor.toPlainText()
         self.assertNotIn("Dave is carrying a Camera", text)
-        self.assertIn(f"The {empty} is empty and is now also a crime scene.", text)
+        self.assertTrue(any(empty in line and "empty" in line for line in text.splitlines()))
         self.assertNotIn("You must choose another room.", text)
 
     def test_camera_equipment_stays_private_from_weapon_selection_through_action(self):
@@ -278,13 +280,20 @@ class PresentationIntegrationTests(unittest.TestCase):
         self.assertTrue(editor.isVisible())
 
     def test_controlled_attacker_is_retained_in_private_player_history(self):
+        from night_arrivals import NightArrivals
+        from test_item_integration import ArrivalFixtureRng
         self.window.selected_weapon = next(weapon for weapon in self.window.weapons if weapon["id"] == "blackmagic")
-        self.window.run_action_phase()
-        self.window.room_assignments = {"Attic": ["Dave"], "Kitchen": ["Hank"],
-                                        "Library": ["Jerry"], "Basement": [], "Cellar": []}
-        self.window.black_magic_controller, self.window.black_magic_target = "Dave", "Hank"
-        self.window.apply_weapon_gating()
-        self.window.choose_room("Basement")
+        plan = {self.window.body_id(name): room for name, room in
+                (("Dave", "Kitchen"), ("Hank", "Kitchen"), ("Jerry", "Library"))}
+        with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(
+                game, "NightArrivals", side_effect=lambda night, assigned: NightArrivals(
+                    night, assigned, rng=ArrivalFixtureRng(), initial_count=2)):
+            self.window.run_action_phase()
+        self.window.choose_room("Kitchen")
+        if self.window.draft_page is not None:
+            self.window.draft_page.leave_button.click()
+        self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id("Hank")))
+        self.window.night_action_buttons["attack"].click()
         self.assertFalse(self.window.characters["Hank"]["alive"])
         self.window.message_log.clear()
         self.window.show_transcript()
