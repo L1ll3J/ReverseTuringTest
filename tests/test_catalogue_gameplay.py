@@ -86,7 +86,7 @@ class CatalogueGameplayTests(unittest.TestCase):
         self.use("banana","Dave")
         self.assertNotIn("letter_of_introduction",self.window.profile.unlocked)
         self.use("banana","Jerry")
-        self.assertIn("letter_of_introduction",self.window.profile.unlocked)
+        self.assertNotIn("letter_of_introduction",self.window.profile.unlocked)
 
     def test_spite_is_trusted_named_current_feeling_and_never_invents_devotion(self):
         self.use("spite_powder","Dave","Jerry")
@@ -155,7 +155,7 @@ class CatalogueGameplayTests(unittest.TestCase):
         self.assertEqual(snapshot.proxy_votes,())
         self.assertEqual(self.window.votes["Dave"],"NONE")
         self.assertTrue(any("Dave cannot cast a ballot" in event.text for event in self.window.public_events))
-        self.assertIn("cold_feet",self.window.profile.unlocked)
+        self.assertNotIn("cold_feet",self.window.profile.unlocked)
 
     def test_majority_charter_prevents_plurality_execution_and_reports_actual_rule(self):
         self.use("majority_charter")
@@ -171,7 +171,8 @@ class CatalogueGameplayTests(unittest.TestCase):
         self.assertEqual(self.window.votes[self.window.player_name],"Jerry")
         self.assertTrue(any("Alex voted for Jerry" in event.text for event in self.window.public_events))
         self.assertFalse(any("Alex voted to skip" in event.text for event in self.window.public_events))
-        self.assertIn("coalition_contract",self.window.profile.unlocked)
+        self.assertNotIn("coalition_contract",self.window.profile.unlocked)
+        self.assertIn("presidential_decree",self.window.profile.unlocked)
 
     def test_stolen_self_vote_unlocks_only_after_survival(self):
         self.use("mail_in_ballot","Dave")
@@ -265,11 +266,12 @@ class CatalogueGameplayTests(unittest.TestCase):
         self.assertIn(self.window.body_id("Dave"),self.window.item_rules.blocked_voters)
         self.assertEqual(self.window.item_rules.coalition_subject_id,self.window.body_id("Jerry"))
 
-    def test_love_and_soul_unlock_comes_from_committed_uses(self):
+    def test_cupid_is_default_and_no_longer_needs_love_and_soul(self):
         self.use("love_potion","Dave")
         self.assertNotIn("cupids_dare",self.window.profile.unlocked)
         self.use("soul","Jerry")
-        self.assertIn("cupids_dare",self.window.profile.unlocked)
+        self.assertNotIn("cupids_dare",self.window.profile.unlocked)
+        self.assertIn("cupids_dare",self.window.profile_store.item_pool())
 
 
 if __name__ == "__main__":

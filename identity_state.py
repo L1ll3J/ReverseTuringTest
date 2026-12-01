@@ -62,6 +62,14 @@ class IdentityState:
         appearances[actor_body_id] = name
         return replace(self, appearances=tuple(appearances.items()), revision=self.revision + 1)
 
+    def restore_appearances(self, originals):
+        if any(self.mind_for_body(body) is None or not isinstance(name, str) or not name.strip()
+               for body, name in originals.items()):
+            raise ValueError("Appearance restoration requires known bodies and names")
+        names = dict(self.appearances)
+        names.update(originals)
+        return replace(self, appearances=tuple(names.items()), revision=self.revision + 1)
+
     def body_for_mind(self, mind_id):
         return next((body for body, mind in self.occupants if mind == mind_id), None)
 

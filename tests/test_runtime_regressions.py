@@ -921,7 +921,11 @@ class RuntimeRegressionTests(unittest.TestCase):
         operations[1]()
         speech_context = self.speech.call_args.args[0]
         vote_contexts = {call.args[0].character: call.args[0] for call in self.vote.call_args_list}
-        self.assertEqual(speech_context, vote_contexts["Jerry"])
+        self.assertEqual(speech_context, replace(vote_contexts["Jerry"], vote_nominees=None))
+        expected_nominees = {self.window.display_actor(body.label)
+                             for body in self.window.vote_bodies if body.alive}
+        self.assertTrue(all(set(context.vote_nominees) == expected_nominees
+                            for context in vote_contexts.values()))
         self.assertIn("You witnessed Alex kill Debra", speech_context.experiences[0].text)
         self.assertEqual(speech_context.dispositions[0].text, "I distrust Alex.")
         self.assertEqual(speech_context.dialogue[-1].text, "I was alone, Jerry is lying.")

@@ -173,6 +173,8 @@ class AIRuntime:
 
     def vote(self, context: CharacterContext, *, trace_scope=None) -> str:
         eligible = self._eligible_targets(context)
+        if context.vote_nominees is not None:
+            eligible = tuple(name for name in eligible if name in context.vote_nominees)
         output_schema = _schema("CharacterVote", target=(_literal((*eligible, "NONE")), ...))
         messages = render_character_messages(context)
         result = self._request(

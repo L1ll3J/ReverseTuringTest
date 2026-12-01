@@ -44,12 +44,7 @@ class CatalogueGameplay:
                         f"You were introduced to {event.target_name} and feel a little warmer towards them.")
             else:
                 verb = "punched" if event.event_type == "public_punch" else "kissed"
-                if personal_data is not None:
-                    self.remember_private(personal_data, personal_handle, "experience",
-                        f"You felt an overwhelming impulse and {verb} {event.subject_name} in front of the group.")
-                if subject_data is not None:
-                    self.remember_private(subject_data, subject_handle, "experience",
-                        f"{event.target_name} abruptly {verb} you in front of the group.")
+                self.remember_physical_pair(event, personal_data, personal_handle, verb)
         elif event.event_type == "bloodstain_cleared":
             self.invalidate_prepared_turn("visible_condition_changed", changed=True)
 
@@ -58,4 +53,4 @@ class CatalogueGameplay:
                                   f"{self.perceived_name(body_id)}'s clothes are visibly bloodstained.",
                                   "Visible condition")
                      for body_id in self.item_rules.bloodstained_body_ids
-                     if any(body.body_id == body_id and body.alive for body in self.body_states()))
+                     if any(body.body_id == body_id and body.alive for body in self.body_states())) + self.visible_playstyle_conditions()

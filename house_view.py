@@ -29,8 +29,11 @@ class RoomObservation:
     unknown_remainder: bool = True
     observed_at: str | None = None
     light_on: bool | None = None
+    occupied_unknown: bool = False
 
     def __post_init__(self):
+        if type(self.occupied_unknown) is not bool:
+            raise TypeError("Anonymous occupancy must be a boolean")
         if self.room_id not in ROOM_LABELS:
             raise ValueError("Unknown cutaway room")
         if type(self.available) is not bool or type(self.unknown_remainder) is not bool:
@@ -91,7 +94,9 @@ def observation_text(observation: RoomObservation) -> str:
     lines = []
     if observation.observed_at is not None:
         lines.append("Seen at " + observation.observed_at)
-    if observation.known_names:
+    if observation.occupied_unknown:
+        lines.append("Someone was here; identity unknown.")
+    elif observation.known_names:
         lines.append(", ".join(observation.known_names))
     elif observation.unknown_remainder:
         lines.append("Occupants unknown.")

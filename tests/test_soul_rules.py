@@ -21,12 +21,12 @@ class SoulTests(unittest.TestCase):
         return self.resolver.resolve(activation, identity or self.identity, actor, target,
                                      bodies or self.bodies, day)
 
-    def test_catalogue_entry_is_the_thirty_third_gold_default(self):
-        self.assertEqual(tuple(ITEM_CATALOGUE)[32], "soul")
+    def test_soul_remains_legendary_default_in_expanded_pool(self):
+        self.assertIn("soul", eligible_item_pool())
         definition = ITEM_CATALOGUE["soul"]
         self.assertEqual((definition.rarity, definition.target_kind, definition.default),
                          ("gold", "living_npc", True))
-        self.assertEqual(len(eligible_item_pool()), 21)
+        self.assertEqual(len(eligible_item_pool()), 30)
 
     def test_use_consumes_once_and_emits_private_request_with_captured_recipient(self):
         inventory = Inventory("player")

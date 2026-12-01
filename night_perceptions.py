@@ -11,6 +11,8 @@ class SoundKind(str, Enum):
     EXPLOSION = "explosion"
     STRUGGLE = "struggle"
     CRY = "cry"
+    CHIME = "chime"
+    THUNDER = "thunder"
 
 
 class SoundDirection(str, Enum):
@@ -24,7 +26,7 @@ class SoundDirection(str, Enum):
 # Different sound kinds cross different numbers of floors. A None reach covers
 # every house room. Relative direction deliberately cannot pinpoint a remote room.
 _FLOORS = {"Attic": 2, "Kitchen": 1, "Library": 1, "Basement": 0, "Cellar": 0}
-_FLOOR_REACH = {SoundKind.STRUGGLE: 0, SoundKind.CRY: 1, SoundKind.EXPLOSION: None}
+_FLOOR_REACH = {SoundKind.STRUGGLE: 0, SoundKind.CRY: 1, SoundKind.EXPLOSION: None, SoundKind.CHIME: 1, SoundKind.THUNDER: None}
 
 
 def _identifier(value):
@@ -114,7 +116,8 @@ def project_sound(event: SoundEvent, observers: Iterable[SoundObserver]) -> tupl
     results = []
     descriptions = {SoundKind.EXPLOSION: "a loud explosion",
                     SoundKind.STRUGGLE: "sounds of a physical struggle",
-                    SoundKind.CRY: "a cry of distress"}
+                    SoundKind.CRY: "a cry of distress",
+                    SoundKind.CHIME: "a tin-can chime", SoundKind.THUNDER: "a roll of thunder outside"}
     origins = {SoundDirection.NEARBY: "nearby",
                SoundDirection.ABOVE: "from somewhere above you",
                SoundDirection.BELOW: "from somewhere below you",
@@ -129,7 +132,9 @@ def project_sound(event: SoundEvent, observers: Iterable[SoundObserver]) -> tupl
         direction = (SoundDirection.NEARBY if event.room == observer.room else
                      SoundDirection.ABOVE if difference > 0 else
                      SoundDirection.BELOW if difference < 0 else SoundDirection.SAME_FLOOR)
-        text = (f"At {event.time}, while in the {observer.room}, you heard "
+        text = (f"At {event.time}, while in the {observer.room}, you heard {descriptions[event.kind]}."
+                if event.kind == SoundKind.THUNDER else
+                f"At {event.time}, while in the {observer.room}, you heard "
                 f"{descriptions[event.kind]} {origins[direction]}.")
         results.append(SoundObservation(
             event.event_id, observer.body_id, observer.mind_id, event.minute, direction,

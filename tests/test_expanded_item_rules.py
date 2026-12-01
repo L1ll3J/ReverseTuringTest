@@ -59,15 +59,18 @@ class ExpandedItemRulesTests(unittest.TestCase):
                 rules = PlayerItemRules("owner", inventory, random.Random(1))
                 record = MemoryRecord(1, "experience", "A real supplied perception.", "self")
                 context = replace(self.context, memory_views=(NightMemoryView("j", 1, (record,)),))
-                target = {"living_npc": "j", "living_npc_pair": "j", "living_npc_room": "j", "living_body": "j", "dead_body": "x"}.get(definition.target_kind)
+                context = replace(context, phase=definition.phases[0], required_player_reply=item_id == "hot_potato")
+                if definition.requires_copresence:
+                    context = replace(context, body_rooms=(("p", "Cellar"), ("j", "Cellar"), ("d", "Cellar")))
+                target = {"living_npc": "j", "living_npc_pair": "j", "living_pair": "j", "living_npc_room": "j", "living_body": "j", "dead_body": "x"}.get(definition.target_kind)
                 kwargs = {"activation_id": item_id}
-                if definition.target_kind == "living_npc_pair":
+                if definition.target_kind in {"living_npc_pair", "living_pair"}:
                     kwargs["secondary_body_id"] = "d"
                 if definition.requires_message:
                     kwargs["message"] = "I heard the window open."
                 if definition.target_kind in {"room", "living_npc_room"}:
                     kwargs["room_id"] = "Cellar"
-                if item_id in {"lucky_match", "deep_pockets"}:
+                if item_id in {"lucky_match", "deep_pockets", "loan_shark"}:
                     kwargs["drafts"] = DraftState("owner", tuple(ITEM_CATALOGUE))
                 events = rules.use_item(inventory.grant(item_id).instance_id, context, target, **kwargs)
                 approved = {

@@ -8,6 +8,8 @@ class CatalogueProgress:
         self._awarded = set()
         self._banana_minds = set()
         self._used_types = set()
+        self._throw_voice_days = set()
+        self._punched_minds = {}
 
     def _award(self, event_type):
         if event_type in self._awarded:
@@ -21,12 +23,20 @@ class CatalogueProgress:
             if event.event_id in self._seen_events:
                 continue
             self._seen_events.add(event.event_id)
+            if event.event_type == "public_punch":
+                self._punched_minds.setdefault(event.day, set()).add(event.subject_mind_id or event.subject_body_id)
             if event.event_type == "banana_given":
                 self._banana_minds.add(event.recipient_mind_id or event.target_body_id)
                 if len(self._banana_minds) >= 2:
                     rewards.extend(self._award("two_banana_recipients"))
             if event.event_type == "item_used":
                 self._used_types.add(event.item_id)
+                if event.item_id == "cupids_dare":
+                    rewards.extend(self._award("cupid_used"))
+                if event.item_id == "throw_voice":
+                    self._throw_voice_days.add(event.day)
+                if len(self._used_types) >= 3:
+                    rewards.extend(self._award("three_item_types_used"))
                 if {"love_potion", "soul"} <= self._used_types:
                     rewards.extend(self._award("love_and_soul_used"))
         return tuple(rewards)
@@ -45,6 +55,16 @@ class CatalogueProgress:
         if not owner_alive or snapshot.skipped:
             return ()
         rewards = []
+        owner = next(body for body in snapshot.voter_bodies if body.body_id == snapshot.owner_body_id)
+        if owner.mind_identity in self._punched_minds.get(snapshot.day, ()):
+            rewards.extend(self._award("survived_punched_vote"))
+        if snapshot.day in self._throw_voice_days:
+            rewards.extend(self._award("survived_throw_voice_vote"))
+        counted_proxy = any(event.event_type == "proxy_ballot_counted" for event in result.events)
+        counted_paper = any(event.event_type == "weighted_vote" and event.target_body_id == snapshot.owner_body_id
+                            for event in result.events)
+        if counted_proxy and counted_paper:
+            rewards.extend(self._award("survived_proxy_paper_vote"))
         if (snapshot.owner_body_id not in snapshot.blocked_voters
                 and snapshot.coalition_subject_id is None
                 and ballots.get(snapshot.owner_body_id) == "NONE"):

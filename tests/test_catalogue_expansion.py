@@ -31,15 +31,19 @@ class CatalogueExpansionTests(unittest.TestCase):
         return snapshot, result
 
     def test_default_purple_pool_and_optional_unlock_contracts(self):
-        for item in ("blood_capsule", "spite_powder", "majority_charter"):
+        for item in ("blood_capsule", "spite_powder", "shortlist_stamp"):
             self.assertIn(item, eligible_item_pool())
             self.assertEqual(ITEM_CATALOGUE[item].rarity, "purple")
-        for item in ("red_glove", "cupids_dare", "letter_of_introduction", "cold_feet", "coalition_contract"):
+        for item in ("red_glove", "proposal_ring", "show_of_hands", "loan_shark", "hot_potato", "false_moustache"):
             self.assertNotIn(item, eligible_item_pool())
             self.assertIn(item, ITEM_UNLOCK_RULES)
             self.assertIn(item, {definition.content_id for definition in CONTENT_CATALOGUE})
             self.assertIn(item, eligible_item_pool((item,)))
             self.assertNotIn(item, eligible_item_pool((item,), ()))
+        for item in ("majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract"):
+            self.assertNotIn(item, eligible_item_pool((item,)))
+            self.assertNotIn(item, {definition.content_id for definition in CONTENT_CATALOGUE})
+        self.assertIn("cupids_dare", eligible_item_pool())
 
     def test_pair_validation_does_not_consume_or_mutate(self):
         for item in ("spite_powder", "red_glove", "cupids_dare", "letter_of_introduction"):
@@ -209,17 +213,18 @@ class CatalogueExpansionTests(unittest.TestCase):
         self.assertEqual(progress.record_items(self.use("banana","a")),())
         self.assertEqual(progress.record_items(self.use("banana","b")),("two_banana_recipients",))
         self.assertEqual(progress.record_items(self.use("love_potion","a")),())
-        self.assertEqual(progress.record_items(self.use("soul","b")),("love_and_soul_used",))
+        self.assertEqual(set(progress.record_items(self.use("soul","b"))), {"three_item_types_used", "love_and_soul_used"})
 
     def test_new_unlocks_persist_and_run_pool_stays_frozen(self):
         frozen = eligible_item_pool()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "profile.json"
             store = ProfileStore(path, CONTENT_CATALOGUE)
-            for sequence, item in enumerate(("red_glove", "cupids_dare", "letter_of_introduction", "cold_feet"), 1):
+            unlocked = {"red_glove", "proposal_ring", "hot_potato", "false_moustache"}
+            for sequence, item in enumerate(sorted(unlocked), 1):
                 store.record(ProgressEvent("run", sequence, ITEM_UNLOCK_RULES[item].event_type))
             reloaded = ProfileStore(path, CONTENT_CATALOGUE).read()
-            self.assertTrue({"red_glove", "cupids_dare", "letter_of_introduction", "cold_feet"} <= reloaded.unlocked)
+            self.assertTrue(unlocked <= reloaded.unlocked)
             self.assertNotIn("red_glove", frozen)
             self.assertIn("red_glove", eligible_item_pool(reloaded.unlocked))
 

@@ -11,6 +11,9 @@ from PyQt5.QtWidgets import (
 )
 
 
+from rarity import rarity_name
+
+
 _ITEM_SPRITE_NAMES = {"soul": "soul_transfusion"}
 
 
@@ -340,6 +343,10 @@ class InventoryPage(QWidget):
             name = self._label(definition.name, self._title_font)
             name.setObjectName(f"inventoryName_{entry.instance_id}")
             text.addWidget(name)
+            tier = self._label(rarity_name(definition.rarity), self._body_font)
+            tier.setObjectName(f"inventoryRarity_{entry.instance_id}")
+            tier.setStyleSheet(tier.styleSheet() + f"color:{RARITY_COLORS[definition.rarity]};")
+            text.addWidget(tier)
             detail = self._label(definition.description, self._body_font)
             detail.setObjectName(f"inventoryDescription_{entry.instance_id}")
             text.addWidget(detail)
@@ -374,7 +381,7 @@ class InventoryPage(QWidget):
                 self.room_boxes[entry.instance_id] = room_target
                 controls.addWidget(room_target, 1)
             secondary_target = None
-            if definition.target_kind == "living_npc_pair":
+            if definition.target_kind in {"living_npc_pair", "living_pair"}:
                 secondary_target = GameComboBox()
                 secondary_target.setObjectName(f"inventorySecondaryTarget_{entry.instance_id}")
                 secondary_target.setAccessibleName(f"Second person for {definition.name}")
@@ -418,6 +425,11 @@ class InventoryPage(QWidget):
                 self.message_boxes[entry.instance_id] = message
             reason = unavailable.get(entry.item_id)
             if reason:
+                card.setProperty("unavailable", True)
+                sprite.setEnabled(False)
+                for control in (target, secondary_target, room_target):
+                    if control is not None:
+                        control.setEnabled(False)
                 button.setEnabled(False)
                 button.setToolTip(reason)
                 row.addWidget(self._label(reason, self._body_font))
@@ -547,9 +559,9 @@ class InlineItemDraftPage(QWidget):
         status.setStyleSheet(status.styleSheet() + "color: #aaaaaa;")
         rows.addWidget(status)
         self.help_label = self._label(
-            "Take an item to keep for a later discussion. Reroll replaces one item "
-            "when another item is available. Leave these behind to continue without "
-            "taking the remaining items.", self._body_font,
+            "Keep items until you need them. Rarities are Common, Uncommon, Epic and Legendary. "
+            "Reroll replaces one item with another of the same rarity when available. "
+            "Leave these behind to continue without taking the remaining items.", self._body_font,
         )
         self.help_label.setObjectName("inlineItemHelp")
         self.help_label.hide()
@@ -564,7 +576,8 @@ class InlineItemDraftPage(QWidget):
             InventoryPage._font(take, self._title_font)
             take.setObjectName(f"inlineItemTake_{slot}")
             take.setAccessibleName(f"Take {definition.name}")
-            take.setAccessibleDescription(definition.description + " " + definition.flavour)
+            tier_name = rarity_name(definition.rarity)
+            take.setAccessibleDescription(tier_name + " item. " + definition.description + " " + definition.flavour)
             take.setMinimumHeight(480)
             color = RARITY_COLORS.get(getattr(definition, "rarity", "green"), RARITY_COLORS["green"])
             selector = f"QPushButton#{take.objectName()}"
@@ -614,12 +627,23 @@ class InlineItemDraftPage(QWidget):
             if reroll_count <= 0:
                 reroll.setToolTip("No rerolls remaining.")
             elif not available:
-                reroll.setToolTip("No alternative items are available for this offer.")
+                reroll.setToolTip(f"No alternative {tier_name} items are available for this offer.")
             else:
-                reroll.setToolTip(f"Reroll {definition.name}")
+                reroll.setToolTip(f"Reroll {definition.name} for another {tier_name} item.")
             reroll.clicked.connect(lambda _checked=False, index=slot: on_reroll(offer_id, index))
             self.reroll_buttons[slot] = reroll
-            contents.addWidget(reroll, 0, Qt.AlignHCenter)
+            footer = QHBoxLayout()
+            tier = self._label(tier_name, self._body_font)
+            tier.setObjectName(f"inlineItemRarity_{slot}")
+            tier.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Preferred)
+            tier.setStyleSheet(tier.styleSheet() + f"color:{color};")
+            tier.setAttribute(Qt.WA_TransparentForMouseEvents)
+            tier.setTextInteractionFlags(Qt.NoTextInteraction)
+            tier.setFocusPolicy(Qt.NoFocus)
+            footer.addWidget(tier)
+            footer.addStretch()
+            footer.addWidget(reroll)
+            contents.addLayout(footer)
             self.offer_grid.add_card(take)
         self.leave_button = self._button(
             "Leave these behind", "inlineItemLeave", "Leave the remaining items behind",

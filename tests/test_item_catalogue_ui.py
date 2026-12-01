@@ -57,6 +57,8 @@ class ItemCatalogueTests(unittest.TestCase):
     def test_lists_defaults_and_locked_goal_without_optional_checkbox(self):
         panel = self.panel()
         for item_id, item in ITEM_CATALOGUE.items():
+            if item.retired:
+                continue
             self.assertEqual(panel.findChild(QLabel, f"itemName_{item_id}").text(), item.name)
             self.assertTrue(panel.findChild(QLabel, f"itemIcon_{item_id}").isVisible())
             expected = "Default" if item.default else "Locked"
@@ -68,6 +70,24 @@ class ItemCatalogueTests(unittest.TestCase):
         self.assertEqual(panel.detail_goal.text(), "Unlock: " + UNLOCK_GOALS["guardian_angel"])
         self.assertFalse(panel.checkboxes)
         self.assertFalse(panel.findChildren(QCheckBox))
+        self.callback.assert_not_called()
+
+    def test_retired_items_are_absent_even_when_previously_unlocked(self):
+        retired = {"majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract"}
+        active = {key for key, item in ITEM_CATALOGUE.items() if not item.retired}
+        self.assertEqual({key for key, item in ITEM_CATALOGUE.items() if item.retired}, retired)
+        for unlocked in (set(), retired):
+            with self.subTest(unlocked=bool(unlocked)):
+                panel = self.panel(ProfileSnapshot(unlocked=unlocked))
+                self.assertEqual(set(panel.cards), active)
+                panel.refresh(ProfileSnapshot(unlocked=set(ITEM_CATALOGUE)))
+                self.assertEqual(set(panel.cards), active)
+                for item_id in retired:
+                    self.assertIsNone(panel.findChild(QPushButton, "itemCard_" + item_id))
+                    self.assertIsNone(panel.findChild(QLabel, "itemName_" + item_id))
+                    self.assertNotIn(item_id, panel.checkboxes)
+                shown = [card for grid in panel.grids for card in grid.cards]
+                self.assertEqual(set(shown), set(panel.cards.values()))
         self.callback.assert_not_called()
 
     def test_real_profile_unlock_and_pool_toggle_roundtrip_through_catalogue(self):
@@ -108,6 +128,8 @@ class ItemCatalogueTests(unittest.TestCase):
         panel = self.panel()
         panel.refresh(ProfileSnapshot())
         for item_id, item in ITEM_CATALOGUE.items():
+            if item.retired:
+                continue
             panel._inspect(item_id)
             self.assertEqual(panel.detail_description.text(), item.description)
             self.assertEqual(panel.detail_flavour.text(), item.flavour)
@@ -197,6 +219,8 @@ class ItemCatalogueTests(unittest.TestCase):
             panel.resize(width, 580)
             self.app.processEvents()
             for item_id, definition in ITEM_CATALOGUE.items():
+                if definition.retired:
+                    continue
                 with self.subTest(width=width, item=item_id):
                     label = panel.cards[item_id].findChild(QLabel, f"itemName_{item_id}")
                     metrics = QFontMetrics(label.font())
@@ -209,8 +233,9 @@ class ItemCatalogueTests(unittest.TestCase):
     def test_inspector_toggle_is_explicit_and_hover_never_writes_preferences(self):
         profile = ProfileSnapshot(unlocked={"guardian_angel"})
         panel = self.panel(profile)
-        for item_id in ITEM_CATALOGUE:
-            panel._inspect(item_id)
+        for item_id, item in ITEM_CATALOGUE.items():
+            if not item.retired:
+                panel._inspect(item_id)
         self.callback.assert_not_called()
         panel._inspect("guardian_angel")
         checkbox = panel.findChild(QCheckBox, "itemPoolToggle")
@@ -233,7 +258,9 @@ class ItemCatalogueTests(unittest.TestCase):
         for width, height in ((1180, 660), (1700, 900)):
             panel.resize(width, height)
             self.app.processEvents()
-            for item_id in ITEM_CATALOGUE:
+            for item_id, item in ITEM_CATALOGUE.items():
+                if item.retired:
+                    continue
                 panel._inspect(item_id)
                 self.app.processEvents()
                 self.assertEqual(panel.details_scroll.verticalScrollBar().maximum(), 0, (width, item_id))

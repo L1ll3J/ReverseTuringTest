@@ -29,6 +29,11 @@ UNLOCK_GOALS = {
 }
 
 ITEM_UNLOCK_RULES = {
+    "proposal_ring": UnlockRule("cupid_used", 1),
+    "show_of_hands": UnlockRule("survived_proxy_paper_vote", 1),
+    "loan_shark": UnlockRule("three_item_types_used", 1),
+    "hot_potato": UnlockRule("survived_punched_vote", 1),
+    "false_moustache": UnlockRule("survived_throw_voice_vote", 1),
     "red_glove": UnlockRule("survived_stolen_self_vote", 1),
     "cupids_dare": UnlockRule("love_and_soul_used", 1),
     "letter_of_introduction": UnlockRule("two_banana_recipients", 1),
@@ -56,7 +61,17 @@ CONTENT_CATALOGUE = (
     ContentDefinition(item_id, "item", default=item.default,
                       unlock_rule=None if item.default else ITEM_UNLOCK_RULES[item_id])
     for item_id, item in ITEM_CATALOGUE.items()
+    if not item.retired
 )
+
+UNLOCK_GOALS.update({
+    "proposal_ring": "Use Cupid's Dare.",
+    "show_of_hands": "Survive a vote where a stolen ballot and your Spare Paper copies both counted.",
+    "loan_shark": "Use three different item types in one run.",
+    "hot_potato": "Take a Red Glove punch, then survive that vote.",
+    "false_moustache": "Use Throw Voice, then survive that vote.",
+    "cupids_dare": "Available from the start.",
+})
 
 
 def available_content(profile, category):

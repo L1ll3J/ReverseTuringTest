@@ -91,7 +91,7 @@ class ItemGridTests(unittest.TestCase):
         ranks = {rarity: index for index, rarity in enumerate(('green', 'blue', 'purple', 'gold'))}
         for available, grid in zip((True, False), page.grids):
             actual = [card.objectName().removeprefix('itemCard_') for card in grid.cards]
-            expected = sorted((key for key, item in ITEM_CATALOGUE.items() if (item.default or key in page.profile.unlocked) == available),
+            expected = sorted((key for key, item in ITEM_CATALOGUE.items() if not item.retired and (item.default or key in page.profile.unlocked) == available),
                               key=lambda key: ranks[ITEM_CATALOGUE[key].rarity])
             self.assertEqual(actual, expected)
         for width, height in ((480, 600), (800, 600), (1920, 1080), (2560, 1440)):

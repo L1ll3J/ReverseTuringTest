@@ -42,7 +42,8 @@ class ItemGalleryTests(unittest.TestCase):
         panel = self.window.catalogue
         names = [label for label in panel.findChildren(QLabel)
                  if label.objectName().startswith("itemName_")]
-        self.assertEqual(len(names), len(ITEM_CATALOGUE))
+        active = {key: item for key, item in ITEM_CATALOGUE.items() if not item.retired}
+        self.assertEqual(len(names), len(active))
         for name in names:
             self.assertEqual(QFontInfo(name.font()).family(), "Press Start 2P")
             self.assertEqual(QFontInfo(name.font()).pixelSize(), 12)
@@ -53,7 +54,7 @@ class ItemGalleryTests(unittest.TestCase):
                 self.app.processEvents()
                 self.assertEqual(self.window.width(), width)
                 self.assertEqual(panel.scroll.horizontalScrollBar().maximum(), 0)
-                for item_id, item in ITEM_CATALOGUE.items():
+                for item_id, item in active.items():
                     panel._inspect(item_id)
                     self.app.processEvents()
                     detail = panel.detail_description

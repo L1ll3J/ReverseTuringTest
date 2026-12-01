@@ -1,6 +1,6 @@
 """Player inventory and once-per-room item offers, independent of the UI."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import random
 from types import MappingProxyType
 from typing import Iterable
@@ -13,6 +13,7 @@ class InventoryError(ValueError):
 
 RARITY_WEIGHTS = MappingProxyType({"green": 40, "blue": 30, "purple": 20, "gold": 10})
 RARITY_COLORS = MappingProxyType({"green": "#8dbb8d", "blue": "#82a6ce", "purple": "#b795ce", "gold": "#d2b56d"})
+RARITY_NAMES = MappingProxyType(dict(zip(RARITY_WEIGHTS, ("Common", "Uncommon", "Epic", "Legendary"))))
 
 
 @dataclass(frozen=True)
@@ -26,10 +27,16 @@ class ItemDefinition:
     reusable: bool = False
     flavour: str = ""
     rarity: str = "green"
+    retired: bool = False
+    phases: tuple[str, ...] = ("conversation",)
+    requires_copresence: bool = False
 
     def __post_init__(self):
         if self.rarity not in RARITY_WEIGHTS:
             raise ValueError("An item requires a known rarity tier")
+        object.__setattr__(self, "phases", tuple(self.phases))
+        if not self.phases or any(phase not in {"conversation", "action"} for phase in self.phases):
+            raise ValueError("An item requires supported use phases")
 
 
 ITEM_CATALOGUE = MappingProxyType({
@@ -190,6 +197,34 @@ ITEM_CATALOGUE = MappingProxyType({
 })
 
 
+_new_items = (
+    ItemDefinition("cold_shower", "Cold Shower", "End a suspect's current imposed affection or resentment. Their memories remain.", "living_npc", True, flavour="A moment of clarity. A very damp moment.", phases=("conversation", "action"), requires_copresence=True),
+    ItemDefinition("proposal_ring", "Proposal Ring", "Make a suspect propose to another living person. Acceptance is not included.", "living_npc_pair", False, rarity="blue", flavour="Till death do them part. Probably sooner than expected.", phases=("conversation", "action"), requires_copresence=True),
+    ItemDefinition("shortlist_stamp", "Shortlist Stamp", "Choose two living people. Only surviving nominees, or abstention, are legal at the next actual vote.", "living_pair", True, rarity="purple", flavour="Democracy, with a little less choice."),
+    ItemDefinition("show_of_hands", "Show of Hands", "At the next actual vote, see everyone else's locked ballots before casting yours.", "self", False, rarity="purple", flavour="After you. All of you."),
+    ItemDefinition("dowsing_rod", "Dowsing Rod", "While outside at night, discover one currently occupied room without learning who is inside.", "self", True, phases=("action",), flavour="Excellent at finding company. Less good at introductions."),
+    ItemDefinition("tin_can_chime", "Tin-can Chime", "Prepare a room. Its first entry next night makes an audible clatter.", "room", True, flavour="A discreet security system, apart from the noise."),
+    ItemDefinition("banana_peel", "Banana Peel", "Prepare a room. Its first surviving entrant next night slips and must retreat.", "room", True, rarity="blue", flavour="The sequel nobody asked for."),
+    ItemDefinition("thunder_bottle", "Bottled Thunder", "Mask the remote sounds of one ordinary attack this night, or next night if used during discussion.", "self", True, rarity="blue", phases=("conversation", "action"), flavour="An entirely natural explanation for that dreadful noise."),
+    ItemDefinition("tea_service", "Tea Service", "Spend a night step having tea with someone in your room. Both of you remember the shared time.", "living_npc", True, phases=("action",), requires_copresence=True, flavour="Finally, something you can honestly say you were doing."),
+    ItemDefinition("long_stick", "Long Stick", "Ready your current body to disarm the next real trap at a doorway before entering. Harmless doorways do not spend it.", "self", True, rarity="blue", phases=("conversation", "action"), flavour="Keep your enemies close. Suspicious floorboards rather further away."),
+    ItemDefinition("loan_shark", "Loan Shark", "Receive one eligible Legendary item now. Forfeit your next two new-room item offers.", "self", False, rarity="purple", phases=("conversation", "action"), flavour="Nothing to pay today. That's how they get you."),
+    ItemDefinition("hot_potato", "Hot Potato", "When required to reply, hand the question to another living suspect instead.", "living_npc", False, rarity="blue", flavour="A very interesting question. For somebody else."),
+    ItemDefinition("round_robin_bell", "Round-robin Bell", "Give each eligible suspect an open-floor turn before anyone takes a second.", "self", True, rarity="blue", flavour="Some of you have been enjoying the sound of your own voice."),
+    ItemDefinition("false_moustache", "False Moustache", "Copy another living person's appearance for this discussion. Past events keep their original identities.", "living_body", False, rarity="purple", flavour="A thoroughly convincing new suspect."),
+)
+_retired = {"majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract"}
+_physical = {"banana", "muffle", "love_potion", "spite_powder", "blood_capsule", "divine_revelation", "red_glove", "cupids_dare"}
+ITEM_CATALOGUE = MappingProxyType({
+    **{key: replace(value, retired=key in _retired,
+                    default=True if key == "cupids_dare" else value.default,
+                    phases=("conversation", "action") if key in _physical else value.phases,
+                    requires_copresence=key in _physical or value.requires_copresence)
+       for key, value in ITEM_CATALOGUE.items()},
+    **{value.item_id: value for value in _new_items},
+})
+
+
 def eligible_item_pool(
     unlocked_ids: Iterable[str] = (),
     enabled_unlocked_ids: Iterable[str] | None = None,
@@ -197,7 +232,7 @@ def eligible_item_pool(
     unlocked = set(unlocked_ids)
     enabled = unlocked if enabled_unlocked_ids is None else set(enabled_unlocked_ids) & unlocked
     return tuple(item_id for item_id, item in ITEM_CATALOGUE.items()
-                 if item.default or item_id in enabled)
+                 if not item.retired and (item.default or item_id in enabled))
 
 
 @dataclass(frozen=True)
@@ -284,6 +319,16 @@ class DraftState:
         self._seen_rooms: set[str] = set()
         self._rerolls_remaining = 1
         self._extra_pick_armed = False
+        self._reward_debt = 0
+
+    @property
+    def reward_debt(self) -> int:
+        return self._reward_debt
+
+    def add_reward_debt(self, count: int) -> None:
+        if type(count) is not int or count < 1:
+            raise InventoryError("Reward debt requires a positive number of room offers")
+        self._reward_debt += count
 
     @property
     def owner_id(self) -> str:
@@ -344,6 +389,10 @@ class DraftState:
                 return self._pending_offer
             raise InventoryError("Choose or skip the current item offer first")
         if room_id in self._seen_rooms:
+            return None
+        if self._reward_debt:
+            self._seen_rooms.add(room_id)
+            self._reward_debt -= 1
             return None
         eligible = tuple(item_id for item_id in self.eligible_item_ids if item_id not in owned)
         self._seen_rooms.add(room_id)

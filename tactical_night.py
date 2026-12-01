@@ -105,7 +105,7 @@ class TacticalNight:
             if room is None or room == self.location:
                 raise ValueError("Moving requires a different room")
             cost, destination = 1, room
-        elif action == "wait":
+        elif action in {"wait", "item"}:
             if room is not None and room != self.location:
                 raise ValueError("Waiting cannot change location")
             cost, destination = 1, self.location
@@ -200,6 +200,19 @@ class TacticalNight:
             self._socialized = True
         self._minute = result.ended_minute
         self._remaining -= cost
+        self._receipts[receipt_id] = request, result
+        return result
+
+    def retreat_outside(self, receipt_id):
+        """Apply a forced entry retreat without charging a second movement step."""
+        request = "retreat_outside", None, None
+        previous = self._replay(receipt_id, request)
+        if previous is not None:
+            return previous
+        if self.closed or self.location is None:
+            raise ValueError("A forced retreat requires a current room and an open night")
+        result = NightAction(receipt_id, "retreat_outside", None, self.minute, self.minute, 0)
+        self._location = None
         self._receipts[receipt_id] = request, result
         return result
 
