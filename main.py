@@ -2859,7 +2859,8 @@ class GameWindow(NightGameplay, QMainWindow):
             desc_text = "Choose an action below. Moving costs 1 step."
 
         if self.tactical_night is not None:
-            desc_text = self.NIGHT_WEAPON_DESCRIPTIONS[wpn["id"]]
+            desc_text = self.NIGHT_WEAPON_HINTS[wpn["id"]]
+            card.setToolTip(self.NIGHT_WEAPON_DESCRIPTIONS[wpn["id"]])
         desc = QLabel(desc_text, card)
         desc.setObjectName("actionWeaponDescription")
         description_font = readable_body_font()

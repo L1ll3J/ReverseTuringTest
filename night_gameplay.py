@@ -21,6 +21,17 @@ class NightGameplay:
         'blackmagic': 'Compel one person in your room to attack another (2 steps). They remember your control. You must be present.',
         'love': 'Spend 2 steps together to build lasting affection and a shared encounter. No innate attack: rely on items for kills.',
     }
+    NIGHT_WEAPON_HINTS = {
+        'bare': 'Attack: 2 steps.\nOne attack per night.',
+        'knife': 'Attack: 1 step (up to 2).\nCleanup: 2 steps.\nKills leave blood.',
+        'pen': 'Attack: 2 steps.\nClick to prepare a note.\n10% signature backfire.',
+        'c4': 'Plant: 2. Detonate: 1.\nMove or wait in between.\nOne night cooldown.',
+        'stopwatch': 'Attack: 3 steps.\nWitness memories blur;\nthey are inclined to vouch.',
+        'voodoo': 'Attack: 3 steps.\nTake your target body.\nLeave your old body behind.',
+        'blackmagic': 'Attack: 2 steps.\nNeeds two people here.\nThey remember your control.',
+        'love': 'Spend time together: 2.\nBuild lasting affection.\nNo innate attack.',
+    }
+
     def start_tactical_night(self):
         self.tactical_night = TacticalNight(self.round_number)
         self._night_experience_starts = {mind: len(data['experiences']) for mind, data in self.mind_data.items()}
@@ -44,7 +55,7 @@ class NightGameplay:
             button = QPushButton()
             button.setMinimumHeight(38)
             button.setCursor(Qt.PointingHandCursor)
-            button.setStyleSheet('QPushButton { color:#ddd; background:#101010; border:1px solid #333; padding:8px; } '
+            button.setStyleSheet(f'QPushButton {{ font-family:"{self.pixel_font_family}"; font-size:12px; color:#ddd; background:#101010; border:1px solid #333; padding:8px; }} '
                                 'QPushButton:hover { color:white; border-color:#777; background:#191919; } '
                                 'QPushButton:disabled { color:#666; border-color:#222; }')
             layout.addWidget(button)
@@ -91,9 +102,9 @@ class NightGameplay:
         self.night_target.setVisible(bool(occupants))
         weapon = self.tactical_weapon()
         labels = {'attack': 'Attack - 1' if weapon == 'knife' else 'Attack - ' + str(3 if weapon in ('stopwatch','voodoo') else 2),
-                  'bonus_attack': 'Watch This Drive - extra attack', 'cleanup': 'Clean blood - 2',
-                  'plant': 'Plant C4 here - 2', 'detonate': 'Detonate C4 - 1',
-                  'socialize': 'Spend time together - 2', 'end': 'End night'}
+                  'bonus_attack': 'Extra attack (Drive)', 'cleanup': 'Clean blood - 2',
+                  'plant': 'Plant C4 - 2', 'detonate': 'Detonate C4 - 1',
+                  'socialize': 'Spend time - 2', 'end': 'End night'}
         if weapon == 'blackmagic':
             labels['attack'] = 'Compel an attack - 2'
         for kind, button in self.night_action_buttons.items():
