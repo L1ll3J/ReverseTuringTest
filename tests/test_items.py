@@ -11,7 +11,8 @@ class InventoryTests(unittest.TestCase):
     def test_default_pool_cannot_be_disabled_and_unlocks_require_permission(self):
         defaults = ("banana", "muffle", "spare_paper", "throw_voice", "dark_whisper", "love_potion", "forged_note",
                     "divine_revelation", "mail_in_ballot", "watch_this_drive", "room_reservation", "lucky_match", "deep_pockets",
-                    "pocket_gavel", "listening_glass", "stay_of_execution", "lucky_coin", "blood_capsule", "spite_powder", "majority_charter", "soul")
+                    "pocket_gavel", "listening_glass", "stay_of_execution", "lucky_coin", "blood_capsule", "spite_powder", "cupids_dare", "soul",
+                    "cold_shower", "shortlist_stamp", "dowsing_rod", "tin_can_chime", "banana_peel", "thunder_bottle", "tea_service", "long_stick", "round_robin_bell")
         with_guardian = (*defaults[:3], "guardian_angel", *defaults[3:])
         self.assertEqual(eligible_item_pool(), defaults)
         self.assertEqual(eligible_item_pool((), ("guardian_angel",)), defaults)
@@ -381,6 +382,9 @@ class RarityDraftTests(unittest.TestCase):
         }
         actual = {tier: {item_id for item_id, item in ITEM_CATALOGUE.items() if item.rarity == tier}
                   for tier in RARITY_WEIGHTS}
+        expected["green"].update({"cold_shower", "dowsing_rod", "tin_can_chime", "tea_service"})
+        expected["blue"].update({"proposal_ring", "banana_peel", "thunder_bottle", "long_stick", "hot_potato", "round_robin_bell"})
+        expected["purple"].update({"shortlist_stamp", "show_of_hands", "loan_shark", "false_moustache"})
         self.assertEqual(actual, expected)
 
     def test_exact_tier_boundaries_and_within_tier_candidates(self):

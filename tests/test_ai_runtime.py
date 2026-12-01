@@ -151,6 +151,19 @@ class AIRuntimeTests(unittest.TestCase):
             self.response({"addressee": target, "speech": "A reply."})
             self.assertEqual(self.runtime.speech(self.context).addressee, target)
 
+    def test_shortlist_restricts_vote_schema_without_restricting_speech_targets(self):
+        context = replace(self.context, vote_nominees=("Jerry", "Alex"))
+        self.response({"target": "Dave"})
+        with self.assertRaises(AIRequestError):
+            self.runtime.vote(context)
+        self.response({"target": "Alex"})
+        self.assertEqual(self.runtime.vote(context), "Alex")
+        self.response({"addressee": "Dave", "speech": "You can still speak."})
+        self.assertEqual(self.runtime.speech(context).addressee, "Dave")
+        context = replace(context, vote_nominees=())
+        self.response({"target": "NONE"})
+        self.assertEqual(self.runtime.vote(context), "NONE")
+
     def test_empty_whitespace_or_unexpected_fields_are_rejected(self):
         for payload in (
             {"addressee": None, "speech": ""},

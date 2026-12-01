@@ -107,6 +107,7 @@ class CharacterContext:
     current_feelings: tuple[CurrentFeeling, ...] = ()
     self_identity: SelfIdentity | None = None
     mind_id: str | None = None
+    vote_nominees: tuple[str, ...] | None = None
 
     @property
     def reference(self) -> str:
@@ -121,6 +122,11 @@ class CharacterContext:
             raise ValueError("Current feelings must be typed snapshots")
         if self.mind_id is not None and (not isinstance(self.mind_id, str) or not self.mind_id.strip()):
             raise ValueError("A character author requires a nonempty mind identifier")
+        if self.vote_nominees is not None:
+            object.__setattr__(self, "vote_nominees", tuple(self.vote_nominees))
+            if (len(set(self.vote_nominees)) != len(self.vote_nominees)
+                    or any(name not in self.state.alive for name in self.vote_nominees)):
+                raise ValueError("Vote nominees must be distinct living references")
 
 
 @dataclass(frozen=True)
@@ -190,6 +196,10 @@ def render_character_context(context: CharacterContext, *, include_dialogue: boo
     for trait in context.persona:
         ET.SubElement(persona, "trait").text = trait
     _append_public_state(root, context.state)
+    if context.vote_nominees is not None:
+        nominees = ET.SubElement(root, "vote_nominees")
+        for name in context.vote_nominees:
+            ET.SubElement(nominees, "person", {"reference": name})
     _append_records(
         root, "private_experiences", context.experiences, "experience", context.reference
     )
