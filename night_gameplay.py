@@ -77,8 +77,8 @@ class NightGameplay:
         clock = self.tactical_night
         self.arrival_clock.setText(f'{clock.time}   {clock.remaining}/6 steps')
         self.arrival_clock.show()
-        self.arrival_status.setText(('Outside. ' if clock.location is None else f'In the {clock.location}. ')
-                                   + 'Moving and waiting cost 1 step. End the night when ready.')
+        self.arrival_status.setText(('Outside.' if clock.location is None else f'In the {clock.location}.')
+                                   + '\nMove or wait: 1 step.')
         self.arrival_status.show()
         enabled = self.tactical_available()
         self.loiter_button.setText('Wait outside - 1' if clock.location is None else 'Wait here - 1')

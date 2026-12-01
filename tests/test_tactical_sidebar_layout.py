@@ -1,5 +1,6 @@
 """Native compact sidebar checks across weapon captions and actual action labels."""
 import unittest
+from PyQt5.QtCore import QPoint
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QLabel
 import test_tactical_weapon_contracts as contracts
@@ -24,6 +25,8 @@ class TacticalSidebarLayoutTests(unittest.TestCase):
                 QTest.qWait(10)
                 sidebar = self.window.house_sidebar
                 self.assertLessEqual(sidebar.widget().width(), sidebar.viewport().width() + 1)
+                clock_top = self.window.arrival_clock.mapTo(sidebar.viewport(), QPoint(0, 0)).y()
+                self.assertGreaterEqual(clock_top, 0)
                 description = self.window.weapon_action_panel.findChild(QLabel, 'actionWeaponDescription')
                 self.assertGreaterEqual(description.height(), description.heightForWidth(description.width()))
                 for button in self.window.night_action_buttons.values():
