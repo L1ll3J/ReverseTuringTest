@@ -47,6 +47,7 @@ class NightBehavior:
         self._night_outside = set()
         self._night_world_minute = 19 * 60 + 30
         self._night_until = None
+        self._night_finalizing = False
         self._night_resume = None
         self.room_assignments = {room: [] for room in self.rooms}
         self.room_buttons_widget.show()
@@ -396,6 +397,7 @@ class NightBehavior:
 
     def advance_reactive_world(self, until, continuation=None, *, final=False):
         self._night_work_busy = True
+        self._night_finalizing = final
         self._night_until = max(until, 20 * 60 + 30) if final else until
         self._night_resume = continuation
         self.refresh_night_actions()
@@ -414,8 +416,14 @@ class NightBehavior:
             events += [(minute, 2, body, body) for body, minute in self._camera_due.items()
                        if body not in self._camera_checked]
             next_event = min(events, default=None, key=lambda item: (item[0], item[1], item[2]))
-            if next_event is None or next_event[0] > self._night_until:
+            if next_event is None:
                 break
+            if next_event[0] > self._night_until:
+                if not self._night_finalizing:
+                    break
+                # Movement is bounded, but a chain of actual encounters can extend settling.
+                # Finish those transits before freezing memories and publishing the morning.
+                self._night_until = next_event[0]
             minute, kind, _, event = next_event
             self._night_world_minute = minute
             self.night_arrivals.set_clock(minute)
@@ -434,6 +442,7 @@ class NightBehavior:
             self.night_arrivals.set_clock(self._night_until)
             continuation, self._night_resume = self._night_resume, None
             self._night_until = None
+            self._night_finalizing = False
             self._night_work_busy = False
             self._tactical_busy = False
             if continuation is not None:
