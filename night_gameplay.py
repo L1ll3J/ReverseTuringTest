@@ -138,16 +138,27 @@ class NightGameplay:
             else:
                 self._camera_checked.add(payload)
                 owner = self.label_for_body(payload)
+                if owner == self.player_name:
+                    continue
                 rooms = {room: list(names) for room, names in self.room_assignments.items()}
                 if state.committed_room is not None and self.player_alive:
                     rooms[state.committed_room].append(self.player_name)
+                corpses = {room: [] for room in rooms}
+                for record in self.item_deaths.values():
+                    if record.day == self.round_number and record.room_id in corpses:
+                        corpses[record.room_id].append(self.label_for_body(record.body_id))
+                for attack in self.night_attacks:
+                    if attack['killed']:
+                        corpses[attack['room']].append(self.label_for_body(attack['corpse_body_id']))
                 photo = self.npc_items.capture_moment(
                     self.round_number, owner, rooms, self.living_actor_handles(), time=state.clock,
-                    appearance_names={name: self.perceived_actor(name) for name in self.body_ids}, body_ids=self.body_ids)
+                    appearance_names={name: self.perceived_actor(name) for name in self.body_ids}, body_ids=self.body_ids,
+                    corpses=corpses)
                 if photo is not None:
                     for body, name in zip(photo.occupant_body_ids, photo.occupants):
                         text = (f'At {photo.captured_at}, you took a photograph in the {photo.room}. '
                                 f'The photograph shows {", ".join(photo.occupants)} there at that moment.'
+                                + (f' Visible dead bodies: {", ".join(photo.corpses)}.' if photo.corpses else '')
                                 if body == photo.owner_body_id else
                                 f'At {photo.captured_at}, you saw {photo.owner} take a photograph in the {photo.room}.')
                         self.remember_arrival(f'photo:{self.round_number}:{payload}', body, text, source='eyewitness')
@@ -177,6 +188,13 @@ class NightGameplay:
         self.weapon_aftermath.visit(action.receipt_id, self.round_number, room)
         terminal = self.resolve_room_entry_items(action.receipt_id, room, {self.body_id(self.player_name)})
         if not terminal:
+            for corpse in self.item_deaths.values():
+                if (corpse.day == self.round_number and corpse.room_id == room
+                        and corpse.attempt_id not in self._disclosed_item_deaths):
+                    name = corpse.observed_name or self.perceived_name(corpse.body_id)
+                    self.record_history(f"At {time}, you found {name}'s body in the {room}.", display=True)
+                    self._disclosed_item_deaths.add(corpse.attempt_id)
+                    self.observe_night_death(corpse.body_id)
             self.advance_night_world(action.ended_minute)
         self._tactical_busy = False
         if self.game_over:
@@ -194,7 +212,7 @@ class NightGameplay:
 
     def tactical_action(self, kind, stamp):
         clock = self.tactical_night
-        if (stamp != (self.run_id, self.round_number, clock.remaining, clock.location)
+        if (clock is None or stamp != (self.run_id, self.round_number, clock.remaining, clock.location)
                 or not self.tactical_available()):
             return
         if kind == 'end':
