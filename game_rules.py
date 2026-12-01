@@ -138,6 +138,8 @@ class ItemEvent:
     giver_label: str | None = None
     recipient_mind_id: str | None = None
     target_name: str | None = None
+    subject_name: str | None = None
+    subject_mind_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -186,15 +188,35 @@ class VoteSnapshot:
     proxy_votes: tuple[tuple[str, str], ...] = ()
     execution_stays: tuple[str, ...] = ()
     skipped: bool = False
+    blocked_voters: tuple[str, ...] = ()
+    majority_required: bool = False
+    coalition_subject_id: str | None = None
 
     @property
     def weights(self) -> Mapping[str, int]:
-        return MappingProxyType({body.body_id: 1 + (self.bonus if body.body_id == self.owner_body_id else 0)
+        return MappingProxyType({body.body_id: (0 if body.body_id in self.blocked_voters else
+                                               1 + (self.bonus if body.body_id == self.owner_body_id else 0))
                                  for body in self.voter_bodies})
 
     @property
     def proxy_ballots(self) -> Mapping[str, str]:
         return MappingProxyType(dict(self.proxy_votes))
+
+    def effective_ballots(self, ballots: Mapping[str, str]) -> Mapping[str, str]:
+        """Apply frozen ballot ownership and participation rules without mutating input."""
+        result = dict(ballots)
+        for voter, target in self.proxy_votes:
+            if voter in result and result[voter] != target:
+                raise ItemRuleError("A reserved proxy ballot cannot be replaced by another response")
+            result[voter] = target
+        for voter in self.blocked_voters:
+            if voter in result and result[voter] != "NONE":
+                raise ItemRuleError("A blocked voter cannot submit a ballot")
+            result[voter] = "NONE"
+        if self.coalition_subject_id is not None and self.coalition_subject_id in result:
+            target = result[self.coalition_subject_id]
+            result[self.owner_body_id] = "NONE" if target == self.owner_body_id else target
+        return MappingProxyType(result)
 
 
 @dataclass(frozen=True)
@@ -321,6 +343,11 @@ class PlayerItemRules:
         self._bonus_actions = 0
         self._bonus_action_day: int | None = None
         self._bonus_receipts: dict[str, int] = {}
+        self._bloodstains: dict[str, int] = {}
+        self._spite: dict[str, ItemEvent] = {}
+        self._blocked_voters: set[str] = set()
+        self._majority_required = False
+        self._coalition_subject_id: str | None = None
 
     @property
     def owner_id(self) -> str:
@@ -404,6 +431,14 @@ class PlayerItemRules:
         return ItemEvent(f"{self._namespace}:{self._event_sequence}", event_type, day,
                          owner_id=self.owner_id, **values)
 
+    @property
+    def bloodstained_body_ids(self) -> tuple[str, ...]:
+        return tuple(self._bloodstains)
+
+    @property
+    def spite_effects(self) -> tuple[ItemEvent, ...]:
+        return tuple(self._spite.values())
+
     def activation_item_id(self, activation_id: str | None) -> str | None:
         if not isinstance(activation_id, str):
             return None
@@ -419,6 +454,7 @@ class PlayerItemRules:
         target_body_id: str | None = None,
         *,
         room_id: str | None = None,
+        secondary_body_id: str | None = None,
         message: str | None = None,
         drafts: DraftState | None = None,
         activation_id: str | None = None,
@@ -426,7 +462,7 @@ class PlayerItemRules:
         if activation_id is not None and (not isinstance(activation_id, str) or not activation_id):
             raise ItemRuleError("An activation identifier must be a nonempty string")
         identity = (instance_id, context.day, context.phase, context.owner_id,
-                    context.actor_body_id, target_body_id, room_id, message)
+                    context.actor_body_id, target_body_id, secondary_body_id, room_id, message)
         if activation_id is not None and activation_id in self._activation_receipts:
             original, _events = self._activation_receipts[activation_id]
             if original != identity:
@@ -445,16 +481,35 @@ class PlayerItemRules:
             raise ItemRuleError(str(error)) from None
         definition = ITEM_CATALOGUE[entry.item_id]
         target = bodies.get(target_body_id) if target_body_id is not None else None
-        if definition.target_kind in {"living_npc", "living_body", "living_npc_room"}:
+        if definition.target_kind in {"living_npc", "living_body", "living_npc_room", "living_npc_pair"}:
             if target is None or not target.alive or target.body_id in self._known_dead:
                 raise ItemRuleError("Choose a living body")
-            if definition.target_kind in {"living_npc", "living_npc_room"} and (not target.is_npc or target.body_id == actor.body_id):
+            if definition.target_kind in {"living_npc", "living_npc_room", "living_npc_pair"} and (not target.is_npc or target.body_id == actor.body_id):
                 raise ItemRuleError("Choose a living suspect other than yourself")
         elif definition.target_kind == "dead_body":
             if target is None or (target.alive and target.body_id not in self._known_dead):
                 raise ItemRuleError("Choose a dead body")
         elif target_body_id is not None:
             raise ItemRuleError("This item does not take a target")
+        secondary = bodies.get(secondary_body_id) if secondary_body_id is not None else None
+        if definition.target_kind == "living_npc_pair":
+            if (secondary is None or not secondary.alive or secondary.body_id in self._known_dead
+                    or secondary.body_id == target.body_id):
+                raise ItemRuleError("Choose a different living person as the second target")
+            if entry.item_id == "letter_of_introduction" and (not secondary.is_npc or secondary.body_id == actor.body_id):
+                raise ItemRuleError("Introduce two other living suspects")
+        elif secondary_body_id is not None:
+            raise ItemRuleError("This item does not take a second target")
+        if entry.item_id == "blood_capsule" and target.body_id in self._bloodstains:
+            raise ItemRuleError("This body is already bloodstained")
+        if entry.item_id == "spite_powder" and target.mind_identity in self._spite:
+            raise ItemRuleError("This suspect already has an active imposed resentment")
+        if entry.item_id == "cold_feet" and target.body_id in self._blocked_voters:
+            raise ItemRuleError("This suspect is already unable to vote")
+        if entry.item_id == "majority_charter" and self._majority_required:
+            raise ItemRuleError("A majority requirement is already armed")
+        if entry.item_id == "coalition_contract" and self._coalition_subject_id is not None:
+            raise ItemRuleError("Your ballot already follows another voter")
         if definition.target_kind in {"room", "living_npc_room"}:
             if room_id is None or room_id not in context.available_rooms:
                 raise ItemRuleError("Choose a currently available room")
@@ -521,7 +576,40 @@ class PlayerItemRules:
                   "target_body_id": target.body_id if target is not None else None,
                   "target_name": target.perceived_name if target is not None else None}
         consequences = ()
-        if entry.item_id == "banana":
+        if entry.item_id == "blood_capsule":
+            self._bloodstains[target.body_id] = context.day + 1
+            effect = self._event("body_bloodstained", context.day, **values,
+                                 public_text=f"{target.perceived_name}'s clothes are visibly bloodstained.",
+                                 due_day=context.day + 1)
+        elif entry.item_id in {"spite_powder", "red_glove", "cupids_dare", "letter_of_introduction"}:
+            event_type = {"spite_powder": "spite_applied", "red_glove": "public_punch",
+                          "cupids_dare": "public_kiss", "letter_of_introduction": "people_introduced"}[entry.item_id]
+            public_text = None
+            if entry.item_id == "red_glove":
+                public_text = f"{target.perceived_name} punches {secondary.perceived_name}. Nobody is killed or incapacitated."
+            elif entry.item_id == "cupids_dare":
+                public_text = f"{target.perceived_name} abruptly kisses {secondary.perceived_name}."
+            elif entry.item_id == "letter_of_introduction":
+                public_text = f"{actor.perceived_name} introduces {target.perceived_name} and {secondary.perceived_name}."
+            effect = self._event(event_type, context.day, **values,
+                                 subject_body_id=secondary.body_id, subject_name=secondary.perceived_name,
+                                 recipient_mind_id=target.mind_identity, subject_mind_id=secondary.mind_identity,
+                                 public_text=public_text, due_day=context.day + 1 if entry.item_id == "spite_powder" else None)
+            if entry.item_id == "spite_powder":
+                self._spite[target.mind_identity] = effect
+        elif entry.item_id == "cold_feet":
+            self._blocked_voters.add(target.body_id)
+            effect = self._event("ballot_blocked", context.day, **values,
+                                 public_text=f"{target.perceived_name} cannot cast a ballot at the next vote.")
+        elif entry.item_id == "majority_charter":
+            self._majority_required = True
+            effect = self._event("majority_charter_armed", context.day, **values,
+                                 public_text="The next execution requires more than half of eligible voting weight.")
+        elif entry.item_id == "coalition_contract":
+            self._coalition_subject_id = target.body_id
+            effect = self._event("coalition_armed", context.day, **values,
+                                 public_text=f"{actor.perceived_name}'s next ballot will follow {target.perceived_name}'s ballot.")
+        elif entry.item_id == "banana":
             disposition = BANANA_DISPOSITION.format(giver=actor.perceived_name, day=context.day)
             self._affinities.append(AffinityEffect(context.day, target.body_id, actor.body_id, disposition))
             effect = self._event("banana_given", context.day, **values,
@@ -538,6 +626,7 @@ class PlayerItemRules:
         elif entry.item_id == "mass_discombobulator":
             effect = self._event("npc_recollections_cleared", context.day, **values)
         elif entry.item_id == "love_potion":
+            self._spite.pop(target.mind_identity, None)
             effect = self._event("love_potion_applied", context.day, **values,
                                  subject_body_id=actor.body_id, giver_label=actor.perceived_name,
                                  recipient_mind_id=target.mind_identity)
@@ -786,6 +875,18 @@ class PlayerItemRules:
             self._bonus_actions = 0
             self._bonus_action_day = None
         events = []
+        for body_id, expires_day in tuple(self._bloodstains.items()):
+            if expires_day <= day:
+                del self._bloodstains[body_id]
+                if body_id in living:
+                    events.append(self._event("bloodstain_cleared", day, item_id="blood_capsule",
+                                              target_body_id=body_id, target_name=snapshots[body_id].perceived_name))
+        for mind_id, effect in tuple(self._spite.items()):
+            if effect.due_day <= day:
+                del self._spite[mind_id]
+                if mind_id in living_minds:
+                    events.append(self._event("spite_expired", day, item_id="spite_powder",
+                                              recipient_mind_id=mind_id, subject_name=effect.subject_name))
         for body_id, effect in tuple(self._muffles.items()):
             if effect.expires_day <= day:
                 del self._muffles[body_id]
@@ -918,7 +1019,7 @@ class PlayerItemRules:
         voters = {body.body_id for body in bodies}
         proxies = {} if proxy_ballots is None else dict(proxy_ballots)
         expected_proxies = {body_id for body_id, round_number in self._proxy_voters.items()
-                            if round_number == day and body_id in voters}
+                            if round_number == day and body_id in voters and body_id not in self._blocked_voters}
         if self._skip_next_vote:
             if proxies:
                 raise ItemRuleError("A skipped vote does not take proxy ballots")
@@ -931,7 +1032,9 @@ class PlayerItemRules:
             0 if self._skip_next_vote else self._pending_ballot_bonus,
             tuple(sorted(proxies.items())),
             () if self._skip_next_vote else tuple(sorted(self._execution_stays & voters)),
-            self._skip_next_vote)
+            self._skip_next_vote,
+            tuple(sorted(self._blocked_voters & voters)), self._majority_required,
+            self._coalition_subject_id if self._coalition_subject_id in voters else None)
         self._votes[vote_id] = snapshot
         self._active_vote_id = vote_id
         return snapshot
@@ -955,10 +1058,7 @@ class PlayerItemRules:
             self._active_vote_id = None
             self._resolved_votes[vote_id] = (), result
             return result
-        for voter, target in snapshot.proxy_votes:
-            if voter in ballots and ballots[voter] != target:
-                raise ItemRuleError("A reserved proxy ballot cannot be replaced by another response")
-            ballots[voter] = target
+        ballots = dict(snapshot.effective_ballots(ballots))
         if set(ballots) != set(labels):
             raise ItemRuleError("Every living voter must submit one ballot")
         if any(not isinstance(target, str) or target == voter or (target != "NONE" and target not in labels)
@@ -975,6 +1075,10 @@ class PlayerItemRules:
         weights = snapshot.weights
         for voter, target in identity:
             weight = weights[voter]
+            if weight == 0:
+                events.append(self._event("ballot_withheld", snapshot.day, item_id="cold_feet",
+                                          target_body_id=voter, public_text=f"{labels[voter]} cannot cast a ballot."))
+                continue
             counts[target] = counts.get(target, 0) + weight
             if voter in snapshot.proxy_ballots:
                 events.append(self._event("proxy_ballot_counted", snapshot.day, item_id="mail_in_ballot",
@@ -986,10 +1090,15 @@ class PlayerItemRules:
                                               voter=labels[voter], target=labels.get(target, "NONE"), weight=weight)))
         leaders = tuple(sorted(target for target, count in counts.items() if count == max(counts.values())))
         outcome = "tie" if len(leaders) > 1 else ("skip" if leaders[0] == "NONE" else "execution")
+        if outcome == "execution" and snapshot.majority_required and counts[leaders[0]] * 2 <= sum(weights.values()):
+            outcome = "no_majority"
         executed = leaders[0] if outcome == "execution" else None
         result = VoteResult(vote_id, counts, outcome, executed, leaders if outcome == "tie" else (), True, tuple(events))
         self._pending_ballot_bonus -= snapshot.bonus
         self._execution_stays.clear()
+        self._blocked_voters.clear()
+        self._majority_required = False
+        self._coalition_subject_id = None
         self._proxy_voters = {body_id: day for body_id, day in self._proxy_voters.items() if day > snapshot.day}
         self._early_vote_day = None
         self._active_vote_id = None

@@ -21,9 +21,19 @@ UNLOCK_GOALS = {
     "revolver": "Kill three victims in one run.",
     "mass_discombobulator": "Use five different item types in one run.",
     "lucky_coin": "Available from the start.",
+    "red_glove": "Use a stolen Mail-in Ballot to vote for yourself, then survive that vote.",
+    "cupids_dare": "Use Love Potion and Soul Transfusion in the same run.",
+    "letter_of_introduction": "Give bananas to two different people in one run.",
+    "cold_feet": "Survive an actual vote in which you voluntarily abstained.",
+    "coalition_contract": "Survive a vote where your Spare Paper copies counted.",
 }
 
 ITEM_UNLOCK_RULES = {
+    "red_glove": UnlockRule("survived_stolen_self_vote", 1),
+    "cupids_dare": UnlockRule("love_and_soul_used", 1),
+    "letter_of_introduction": UnlockRule("two_banana_recipients", 1),
+    "cold_feet": UnlockRule("survived_voluntary_abstention", 1),
+    "coalition_contract": UnlockRule("survived_spare_paper_vote", 1),
     "guardian_angel": UnlockRule("coin_survived_run_alive", 1),
     "booby_trap": UnlockRule("marked_kill_completed", 1),
     "presidential_decree": UnlockRule("survived_spare_paper_vote", 1),
