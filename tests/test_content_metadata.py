@@ -13,11 +13,17 @@ from progression import ProfileSnapshot, ProfileStore, ProgressEvent
 class ContentMetadataTests(unittest.TestCase):
     def test_metadata_matches_every_implemented_item_without_unfinished_entries(self):
         items = {entry.content_id: entry for entry in CONTENT_CATALOGUE if entry.category == "item"}
-        self.assertEqual(tuple(items), tuple(ITEM_CATALOGUE))
-        self.assertEqual(len(items), 33)
-        self.assertEqual(sum(entry.default for entry in items.values()), 21)
+        self.assertEqual(tuple(items), tuple(item_id for item_id, item in ITEM_CATALOGUE.items() if not item.retired))
+        self.assertEqual(len(items), 43)
+        self.assertEqual(sum(entry.default for entry in items.values()), 30)
         self.assertTrue(items["love_potion"].default)
         self.assertTrue(items["soul"].default)
+        self.assertTrue(items["cupids_dare"].default)
+        self.assertIsNone(items["cupids_dare"].unlock_rule)
+        retired = {"majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract"}
+        self.assertTrue(all(ITEM_CATALOGUE[item].retired for item in retired))
+        self.assertFalse(retired.intersection(items))
+        self.assertFalse(retired.intersection(eligible_item_pool(retired)))
         for item_id, entry in items.items():
             self.assertEqual(entry.default, ITEM_CATALOGUE[item_id].default)
             if not entry.default:
@@ -29,10 +35,11 @@ class ContentMetadataTests(unittest.TestCase):
     def test_optional_routes_use_completed_conditions_and_enable_only_after_unlock(self):
         routes = {
             "red_glove": "survived_stolen_self_vote",
-            "cupids_dare": "love_and_soul_used",
-            "letter_of_introduction": "two_banana_recipients",
-            "cold_feet": "survived_voluntary_abstention",
-            "coalition_contract": "survived_spare_paper_vote",
+            "proposal_ring": "cupid_used",
+            "show_of_hands": "survived_proxy_paper_vote",
+            "loan_shark": "three_item_types_used",
+            "hot_potato": "survived_punched_vote",
+            "false_moustache": "survived_throw_voice_vote",
             "guardian_angel": "coin_survived_run_alive",
             "booby_trap": "marked_kill_completed",
             "presidential_decree": "survived_spare_paper_vote",
