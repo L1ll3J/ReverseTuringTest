@@ -74,18 +74,16 @@ def capture(output):
             save(window, "room-offer-2560")
             offer = window.item_drafts.pending_offer
             window.draft_page.take_buttons[offer.options.index("banana")].click()
-            if window.knife_stage != "choice":
-                victim = next(name for name in window.room_assignments["Attic"]
-                              if window.characters[name]["alive"])
-                window.kill_victim(victim)
-            if window.knife_stage != "choice":
-                raise AssertionError("The capture fixture did not reach the Knife choice")
             for width, height in ((1280, 800), (1920, 1080), (2560, 1440)):
                 window.resize(width, height)
-                save(window, f"knife-choice-{width}")
-            window.knife_cleanup_button.click()
+                save(window, f"tactical-night-{width}")
+            def act(kind):
+                clock = window.tactical_night
+                window.tactical_action(kind, (window.run_id, window.round_number, clock.remaining, clock.location))
+            if window.night_target.count():
+                act("attack")
+            act("end")
             if window.weapon_aftermath_panel is not None:
-                save(window, "weapon-aftermath")
                 window.keep_weapon_button.click()
             if window.phase != "conversation":
                 raise AssertionError("The capture fixture did not reach discussion")

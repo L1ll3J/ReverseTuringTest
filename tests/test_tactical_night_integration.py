@@ -1,17 +1,17 @@
 """Offline checks of actual clock actions, observations and item continuations."""
 from unittest.mock import patch
 import unittest
-from test_night_arrivals_integration import NightArrivalIntegrationTests
-from test_item_integration import ItemIntegrationTests
+import test_night_arrivals_integration as arrivals
+import test_item_integration as items
 from npc_items import NPCItemState
 
 
 class TacticalIntegrationTests(unittest.TestCase):
-    setUpClass = ItemIntegrationTests.__dict__['setUpClass']
-    setUp = ItemIntegrationTests.setUp
-    tearDown = ItemIntegrationTests.tearDown
-    weapon = ItemIntegrationTests.weapon
-    open_night = NightArrivalIntegrationTests.open_night
+    setUpClass = items.ItemIntegrationTests.__dict__['setUpClass']
+    setUp = items.ItemIntegrationTests.setUp
+    tearDown = items.ItemIntegrationTests.tearDown
+    weapon = items.ItemIntegrationTests.weapon
+    open_night = arrivals.NightArrivalIntegrationTests.open_night
 
     def enter(self, room):
         self.window.choose_room(room)

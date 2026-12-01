@@ -184,6 +184,9 @@ class GameWindow(NightGameplay, QMainWindow):
         ]
 
 
+        for weapon in self.weapons:
+            weapon["desc"] = self.NIGHT_WEAPON_DESCRIPTIONS[weapon["id"]]
+
         # For ESC menu
         self._esc_overlay = None
         self._esc_sound_btn = None
@@ -1037,7 +1040,7 @@ class GameWindow(NightGameplay, QMainWindow):
                           is_new=decision.is_new)
         return decision
 
-    def commit_attack(self, target, room, attacker=None, weapon_id=None):
+    def commit_attack(self, target, room, attacker=None, weapon_id=None, *, observer_snapshot=None):
         if not self.characters.get(target, {}).get("alive"):
             return False
         self.ensure_body_ids()
@@ -1056,7 +1059,7 @@ class GameWindow(NightGameplay, QMainWindow):
         observer_handles = set(self.room_assignments.get(room, ())) | {attacker, target}
         if self.night_arrivals is not None and self.night_arrivals.committed_room == room:
             observer_handles.add(self.player_name)
-        attack['observers'] = tuple((self.mind_id(name), self.body_id(name), self.perceived_actor(name))
+        attack['observers'] = observer_snapshot if observer_snapshot is not None else tuple((self.mind_id(name), self.body_id(name), self.perceived_actor(name))
                                     for name in sorted(observer_handles)
                                     if name in self.body_ids and (name == self.player_name or self.characters.get(name, {}).get('alive')))
         if weapon_id == "voodoo":
@@ -2848,6 +2851,8 @@ class GameWindow(NightGameplay, QMainWindow):
         else:
             desc_text = "Choose an action below. Moving costs 1 step."
 
+        if self.tactical_night is not None:
+            desc_text = self.NIGHT_WEAPON_DESCRIPTIONS[wpn["id"]]
         desc = QLabel(desc_text, card)
         desc.setObjectName("actionWeaponDescription")
         description_font = readable_body_font()
@@ -3204,6 +3209,12 @@ class GameWindow(NightGameplay, QMainWindow):
                     f"At {event.time}, {self.perceived_name(event.body_id)} entered the {room}.", display=True)
             corpses = tuple(record for record in self.item_deaths.values()
                             if record.day == self.round_number and record.room_id == room)
+            known_corpse_ids = {record.body_id for record in corpses}
+            if self.tactical_night is not None:
+                corpses += tuple(ItemDeathRecord(attack['attack_id'], attack['corpse_body_id'],
+                                 self.round_number, DeathCause.ATTACK, room, attack['corpse_name'])
+                                 for attack in self.night_attacks if attack['killed'] and attack['room'] == room
+                                 and attack['corpse_body_id'] not in known_corpse_ids)
             if not corpses:
                 break
             known = self._arrival_known_corpse_rooms.setdefault(event.body_id, set())
@@ -3219,10 +3230,12 @@ class GameWindow(NightGameplay, QMainWindow):
                 self.record_history(f"Reopened room: {reopened_room}.", display=True)
             for corpse in corpses:
                 victim = corpse.observed_name or self.perceived_name(corpse.body_id)
+                scene = (f"Blood and scattered remains lay across the floor. Among them, you recognised {victim}; their body had been torn apart."
+                         if corpse.cause == DeathCause.TRAP else f"You found {victim}'s body lying dead on the floor.")
                 self.remember_arrival(f"{event.event_id}:discovery:{room}:{corpse.body_id}", event.body_id,
-                    f"At {event.time}, you stepped into the {room}. Blood and scattered remains lay across the floor. Among them, you recognised {victim}; their body had been torn apart. You backed out of the room and hurried to the {destination}.",
+                    f"At {event.time}, you stepped into the {room}. {scene} You backed out of the room and hurried to the {destination}.",
                     source="eyewitness")
-                reports.append((room, corpse.body_id, victim))
+                reports.append((room, corpse.body_id, victim, corpse.cause))
             self.room_assignments[room].remove(guest)
             if visible:
                 self._arrival_observed_bodies[room].remove(event.body_id)
@@ -3240,15 +3253,17 @@ class GameWindow(NightGameplay, QMainWindow):
             if self.night_arrivals.committed_room == room and self.player_alive:
                 recipients.append(self.body_id(self.player_name))
             discoverer = self.perceived_name(event.body_id)
-            for original_room, corpse_body_id, victim in reports:
+            for original_room, corpse_body_id, victim, cause in reports:
                 for recipient in recipients:
                     self._arrival_known_corpse_rooms.setdefault(recipient, set()).add(original_room)
+                    report = (f"They described {victim}'s body torn apart, with blood and scattered remains across the floor."
+                              if cause == DeathCause.TRAP else f"They described finding {victim}'s body lying dead on the floor.")
                     self.remember_arrival(
                         f"{event.event_id}:report:{original_room}:{corpse_body_id}", recipient,
-                        f"At {event.time}, {discoverer} told you what they had found in the {original_room}. They described {victim}'s body torn apart, with blood and scattered remains across the floor.",
+                        f"At {event.time}, {discoverer} told you what they had found in the {original_room}. {report}",
                         source="hearsay", speaker_body_id=event.body_id, observed_dead_body_id=corpse_body_id)
             self.night_arrival_resolved.emit({"arrival": event, "room": room,
-                                             "corpse_body_ids": tuple(body_id for _, body_id, _ in reports)})
+                                             "corpse_body_ids": tuple(body_id for _, body_id, _, _ in reports)})
         self.update_room_button_states()
         return terminal
 
@@ -5081,7 +5096,7 @@ class GameWindow(NightGameplay, QMainWindow):
         hl = QHBoxLayout(header)
         hl.setContentsMargins(8, 4, 8, 4)
         header.setStyleSheet("background-color:#2E2E2E; padding:5px; border:3px solid white;")
-        title = QLabel("Pen â€” Forge a note")
+        title = QLabel("Pen - Forge a note")
         title.setStyleSheet(f"color:white; font-family:{font_family}; font-size:20px;")
         close_btn = QPushButton("X")
         close_btn.setFixedSize(30, 30)
@@ -5196,7 +5211,7 @@ class GameWindow(NightGameplay, QMainWindow):
         header = QWidget()
         header.setStyleSheet("background-color:#2E2E2E; padding:5px; border:3px solid white;")
         hl = QHBoxLayout(header); hl.setContentsMargins(8,4,8,4); hl.setSpacing(8)
-        title = QLabel("Black Magic â€” Choose victims")
+        title = QLabel("Black Magic - Choose victims")
         title.setStyleSheet(f"color:white; font-family:{font_family}; font-size:20px;")
         close_btn = QPushButton("X"); close_btn.setFixedSize(30,30)
         close_btn.setStyleSheet(
@@ -5324,7 +5339,7 @@ class GameWindow(NightGameplay, QMainWindow):
         header = QWidget()
         header.setStyleSheet("background-color:#2E2E2E; padding:5px; border:3px solid white;")
         hl = QHBoxLayout(header); hl.setContentsMargins(8,4,8,4)
-        title = QLabel("C4 â€” Plant explosives")
+        title = QLabel("C4 - Plant explosives")
         title.setStyleSheet("color:white; font-size:20px;")
         close_btn = QPushButton("X"); close_btn.setFixedSize(30,30)
         close_btn.setStyleSheet("QPushButton{background:#E74C3C;color:white;font-size:16px;border-radius:5px;} QPushButton:hover{background:#C0392B;}")

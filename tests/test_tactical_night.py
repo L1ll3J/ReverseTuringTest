@@ -20,13 +20,14 @@ class TacticalNightTests(unittest.TestCase):
         self.assertFalse(night.can_perform("attack", weapon_id="knife"))
         self.assertFalse(night.can_perform("cleanup", weapon_id="knife"))
 
-    def test_each_ordinary_weapon_spends_two_beats_and_attacks_once(self):
+    def test_weapon_attack_costs_and_allowances(self):
         for weapon in ("bare", "pen", "stopwatch", "voodoo", "blackmagic"):
             with self.subTest(weapon=weapon):
                 night = TacticalNight(1)
                 night.perform("move", "move", room="Library")
                 result = night.perform("attack", "attack", weapon_id=weapon)
-                self.assertEqual((result.cost, night.remaining), (2, 3))
+                cost = 3 if weapon in ("stopwatch", "voodoo") else 2
+                self.assertEqual((result.cost, night.remaining), (cost, 5 - cost))
                 self.assertFalse(night.can_perform("attack", weapon_id=weapon))
 
     def test_replay_never_spends_more_time_or_changes_location(self):

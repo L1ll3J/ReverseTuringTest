@@ -12,6 +12,16 @@ from tactical_night import TacticalNight
 
 
 class NightGameplay:
+    NIGHT_WEAPON_DESCRIPTIONS = {
+        'bare': 'One direct attack costs 2 steps. No extra preparation or special effect.',
+        'knife': 'Up to two attacks, 1 step each. Kills leave visible blood. Cleaning up costs 2 steps.',
+        'pen': 'One attack costs 2 steps. Write a forged last note first; a 10% signature backfire can implicate you.',
+        'c4': 'Plant here (2 steps), move or wait, then detonate (1). The blast hits everyone in that room, including you. One night cooldown.',
+        'stopwatch': 'One slow attack costs 3 steps. Witnesses remember a blur and feel compelled to vouch for you.',
+        'voodoo': "One attack costs 3 steps. Take your target's body and leave your former body dead. The blade follows your soul.",
+        'blackmagic': 'Compel one person in your room to attack another (2 steps). They remember your control. You must be present.',
+        'love': 'Spend 2 steps together to build lasting affection and a shared encounter. No innate attack: rely on items for kills.',
+    }
     def start_tactical_night(self):
         self.tactical_night = TacticalNight(self.round_number)
         self._night_experience_starts = {mind: len(data['experiences']) for mind, data in self.mind_data.items()}
@@ -237,9 +247,13 @@ class NightGameplay:
             self._c4_exploded_last_night = True
             self._c4_last_room = blast_room
             self.record_history(f'At {time}, the C4 exploded in the {blast_room}.', display=True)
-            for name in tuple(self.room_assignments[blast_room]):
+            blast_people = tuple(name for name in self.room_assignments[blast_room]
+                                 if self.characters.get(name, {}).get('alive'))
+            blast_observers = tuple((self.mind_id(name), self.body_id(name), self.perceived_actor(name))
+                                    for name in blast_people)
+            for name in blast_people:
                 if self.characters.get(name, {}).get('alive'):
-                    self.commit_attack(name, blast_room, weapon_id='c4')
+                    self.commit_attack(name, blast_room, weapon_id='c4', observer_snapshot=blast_observers)
             if room == blast_room and self.player_alive:
                 decision = self.resolve_death(self.player_name, action.receipt_id + ':self', caused_by_player=True)
                 self.finish_item_death_outcomes((decision,))
