@@ -59,8 +59,10 @@ class ExpandedItemRulesTests(unittest.TestCase):
                 rules = PlayerItemRules("owner", inventory, random.Random(1))
                 record = MemoryRecord(1, "experience", "A real supplied perception.", "self")
                 context = replace(self.context, memory_views=(NightMemoryView("j", 1, (record,)),))
-                target = {"living_npc": "j", "living_npc_room": "j", "living_body": "j", "dead_body": "x"}.get(definition.target_kind)
+                target = {"living_npc": "j", "living_npc_pair": "j", "living_npc_room": "j", "living_body": "j", "dead_body": "x"}.get(definition.target_kind)
                 kwargs = {"activation_id": item_id}
+                if definition.target_kind == "living_npc_pair":
+                    kwargs["secondary_body_id"] = "d"
                 if definition.requires_message:
                     kwargs["message"] = "I heard the window open."
                 if definition.target_kind in {"room", "living_npc_room"}:
@@ -69,6 +71,13 @@ class ExpandedItemRulesTests(unittest.TestCase):
                     kwargs["drafts"] = DraftState("owner", tuple(ITEM_CATALOGUE))
                 events = rules.use_item(inventory.grant(item_id).instance_id, context, target, **kwargs)
                 approved = {
+                    "blood_capsule": ("Jerry's clothes are visibly bloodstained.", None),
+                    "red_glove": ("Jerry punches Dave. Nobody is killed or incapacitated.", None),
+                    "cupids_dare": ("Jerry abruptly kisses Dave.", None),
+                    "letter_of_introduction": ("Alex introduces Jerry and Dave.", None),
+                    "cold_feet": ("Jerry cannot cast a ballot at the next vote.", None),
+                    "majority_charter": ("The next execution requires more than half of eligible voting weight.", None),
+                    "coalition_contract": ("Alex's next ballot will follow Jerry's ballot.", None),
                     "revolver": ("Alex fires a revolver at Jerry.", None),
                     "throw_voice": (None, 'You heard your own voice say: "I heard the window open." You did not say those words.'),
                     "divine_revelation": (None, 'You hear a voice inside your mind that seems to come from a higher power: "I heard the window open."'),
