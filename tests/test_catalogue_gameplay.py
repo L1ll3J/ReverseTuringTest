@@ -194,6 +194,45 @@ class CatalogueGameplayTests(unittest.TestCase):
         self.assertEqual(set(contexts),set(self.window.characters)-{"Dave"})
         self.assertTrue(self.window.voting_resolved)
 
+    def check_blocked_player_ballot_routing(self, proxies):
+        self.use("cold_feet", "Dave")
+        for voter in proxies:
+            self.use("mail_in_ballot", voter)
+        self.use("soul", "Dave")
+        window = self.window
+        self.assertEqual(window.player_name, "Dave")
+        contexts = []
+        def fake_vote(context, **kwargs):
+            contexts.append(context.character)
+            return "NONE"
+        def request(operation, commit, *args, **kwargs):
+            commit(operation())
+        with patch.object(window.ai_runtime, "vote", side_effect=fake_vote), patch.object(
+                window, "start_ai_request", side_effect=request):
+            window.run_voting_phase()
+            self.assertEqual(window.votes["Dave"], "NONE")
+            for voter in sorted(proxies):
+                self.assertTrue(window.awaiting_player_vote)
+                self.assertEqual(window.ballot_actor, voter)
+                self.assertFalse(window.vote_requests_started)
+                from PyQt5.QtWidgets import QPushButton
+                button, = [button for button in window.vote_buttons_widget.findChildren(QPushButton)
+                           if button.text() == "Vote to skip"]
+                button.click()
+        self.assertTrue(window.voting_resolved)
+        self.assertFalse(window.awaiting_player_vote)
+        self.assertIsNone(window.ballot_actor)
+        self.assertEqual(set(contexts), set(window.characters) - set(proxies))
+        self.assertEqual(window.votes["Dave"], "NONE")
+        for voter in proxies:
+            self.assertEqual(window.votes[voter], "NONE")
+
+    def test_blocked_player_after_soul_swap_advances_through_all_proxy_ballots(self):
+        self.check_blocked_player_ballot_routing(("Jerry", "Hank"))
+
+    def test_blocked_player_without_proxies_starts_character_votes_without_own_input(self):
+        self.check_blocked_player_ballot_routing(())
+
     def test_skipped_vote_does_not_award_survival_challenges_or_consume_armed_ballot_rules(self):
         self.use("cold_feet","Dave")
         self.use("coalition_contract","Jerry")

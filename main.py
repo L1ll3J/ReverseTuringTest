@@ -4366,18 +4366,24 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         coalition_active = any(body.body_id == self.item_rules.coalition_subject_id for body in self.vote_bodies)
         if coalition_active:
             self.votes[self.player_name] = "NONE"
-            self.awaiting_player_vote = bool(self.proxy_voters)
             self.append_output_text("Voting phase has begun. Your Coalition Contract determines your ballot.")
-            if self.proxy_voters:
-                self.ballot_actor = sorted(self.proxy_voters)[0]
-                self.display_vote_buttons()
-            elif self.vote_buttons_widget is not None:
-                self.vote_buttons_widget.hide()
+        elif self.player_name in self.votes:
+            self.append_output_text("Voting phase has begun. You cannot cast your own ballot this round.")
         else:
-            self.awaiting_player_vote = True
             self.append_output_text("Voting phase has begun. Choose your vote below.")
-            self.display_vote_buttons()
+        self.advance_controlled_ballot()
         self.start_vote_requests()
+
+    def advance_controlled_ballot(self):
+        remaining = ([self.player_name] if self.player_name not in self.votes else [])
+        remaining.extend(sorted(self.proxy_voters - self.votes.keys() - {self.player_name}))
+        self.awaiting_player_vote = bool(remaining)
+        self.ballot_actor = remaining[0] if remaining else None
+        if remaining:
+            self.display_vote_buttons()
+        elif self.vote_buttons_widget is not None:
+            self.vote_buttons_widget.hide()
+        return bool(remaining)
 
     def start_vote_requests(self):
         if (self.phase != "voting" or self.game_over or self.vote_requests_started
@@ -4480,7 +4486,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         if self.phase != "voting" or self.game_over:
             return
         actor = self.ballot_actor
-        if (self.voting_resolved
+        if (self.voting_resolved or actor is None
                 or actor in self.votes or (voter is not None and voter != actor)
                 or (vote_id is not None and vote_id != self.vote_id)):
             return
@@ -4500,14 +4506,7 @@ class GameWindow(CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
         self.votes[actor] = selected_character
         self.trace.record("ballot_received", {"voter": actor, "target": selected_character,
                                              "round": self.round_number, "source": "player"})
-        remaining = sorted(self.proxy_voters - self.votes.keys())
-        self.awaiting_player_vote = bool(remaining)
-
-        # Hide the voting buttons after the player has voted
-        self.vote_buttons_widget.hide()
-        if remaining:
-            self.ballot_actor = remaining[0]
-            self.display_vote_buttons()
+        if self.advance_controlled_ballot():
             return
         self.start_vote_requests()
 
