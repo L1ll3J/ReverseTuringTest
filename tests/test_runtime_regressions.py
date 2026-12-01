@@ -3,6 +3,8 @@
 Run with: python -m unittest discover -s tests -v
 """
 
+from dataclasses import replace
+from night_arrivals import NightArrivals
 import contextlib
 import itertools
 import os
@@ -731,7 +733,8 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.window.selected_weapon = next(weapon for weapon in self.window.weapons if weapon["id"] == "pen")
         placements = {self.window.body_id(name): room for name, room in
                       (("Dave", "Attic"), ("Jerry", "Kitchen"), ("Hank", "Library"))}
-        with patch.object(game, "assign_guest_rooms", return_value=placements):
+        with patch.object(game, "assign_guest_rooms", return_value=placements), patch.object(
+                game, "NightArrivals", side_effect=lambda day, assigned: NightArrivals(day, assigned, initial_count=3)):
             self.window.run_action_phase()
         self.window.item_drafts = None
         self.window.pending_pen_note_text = "Trust nobody"
@@ -740,6 +743,8 @@ class RuntimeRegressionTests(unittest.TestCase):
             self.window, "run_conversation_loop"
         ):
             self.window.choose_room("Attic")
+            self.tactical_press("attack", "Dave")
+            self.tactical_press("end")
             self.assertIsNotNone(self.window.weapon_aftermath_panel)
             self.window.keep_weapon_button.click()
         random_roll.assert_called_once()
@@ -1097,20 +1102,34 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.window.selected_weapon = next(weapon for weapon in self.window.weapons if weapon["id"] == weapon_id)
         placements = {self.window.body_id(name): room for name, room in
                       (("Hank", "Kitchen"), ("Jerry", "Attic"), ("Dave", "Attic"))}
-        with patch.object(game, "assign_guest_rooms", return_value=placements):
+        def schedule(day, assigned):
+            state = NightArrivals(day, assigned, initial_count=3)
+            state.events = tuple(replace(event, minute=19*60+42 if event.body_id == self.window.body_id("Hank") else 19*60+40+index) for index, event in enumerate(state.events))
+            return state
+        with patch.object(game, 'assign_guest_rooms', return_value=placements), patch.object(game, 'NightArrivals', side_effect=schedule):
             self.window.run_action_phase()
+        self.window.item_drafts = None
         self.assertNotIn(1, self.window.npc_items._photos_by_night)
-        self.assertTrue(self.window.prepare_room_entry("Kitchen"))
+        self.window.choose_room('Kitchen')
         photo, = self.window.npc_items._photos_by_night[1]
-        self.assertEqual(set(photo.occupants), {"Alex", "Hank"})
+        self.assertEqual(set(photo.occupants), {'Alex', 'Hank'})
         return photo
+
+    def tactical_press(self, kind, target=None):
+        if target is not None:
+            self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id(target)))
+        self.assertTrue(self.window.night_action_buttons[kind].isEnabled())
+        self.window.night_action_buttons[kind].click()
 
     def test_camera_captures_before_attack_and_presents_once_after_owner_dies(self):
         photo = self.begin_camera_night("bare")
         self.assertEqual(photo.owner, "Hank")
         self.assertFalse(any(event.source == "Photograph" for event in self.window.public_events))
         with patch.object(self.window, "run_conversation_loop"):
-            self.window.choose_room(photo.room)
+            self.tactical_press("attack", "Hank")
+            self.tactical_press("end")
+            if self.window.weapon_aftermath_panel is not None:
+                self.window.keep_weapon_button.click()
         self.assertFalse(self.window.characters["Hank"]["alive"])
         published = [event for event in self.window.public_events if event.source == "Photograph"]
         self.assertEqual(len(published), 1)
@@ -1122,21 +1141,28 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.assertEqual(sum(event.source == "Photograph" for event in self.window.public_events), 1)
         self.assertEqual(self.window.output_area.toPlainText().count("genuine photograph"), 1)
         self.window.run_action_phase()
-        self.window.prepare_room_entry(self.window.night_rooms[0])
-        self.assertEqual(self.window.npc_items._photos_by_night[2], ())
+        self.window.choose_room(self.window.night_rooms[0])
+        while self.window.tactical_night.remaining:
+            self.window.loiter_button.click()
+        self.assertEqual(self.window.npc_items._photos_by_night.get(2, ()), ())
 
     def test_possession_does_not_rewrite_photo_or_continue_the_npc_camera(self):
         photo = self.begin_camera_night("voodoo")
         original = photo.public_description()
         with patch.object(self.window, "run_conversation_loop"):
-            self.window.choose_room(photo.room)
+            self.tactical_press("attack", "Hank")
+            self.tactical_press("end")
+            if self.window.weapon_aftermath_panel is not None:
+                self.window.keep_weapon_button.click()
         self.assertEqual(self.window.player_name, "Hank")
         self.assertNotIn("Hank", self.window.characters)
         self.assertEqual(photo.public_description(), original)
         self.assertEqual(set(photo.occupants), {"Alex", "Hank"})
         self.window.run_action_phase()
-        self.window.prepare_room_entry(self.window.night_rooms[0])
-        self.assertEqual(self.window.npc_items._photos_by_night[2], ())
+        self.window.choose_room(self.window.night_rooms[0])
+        while self.window.tactical_night.remaining:
+            self.window.loiter_button.click()
+        self.assertEqual(self.window.npc_items._photos_by_night.get(2, ()), ())
 
     def test_final_morning_still_presents_a_dead_owners_photo(self):
         self.window.round_number = 1

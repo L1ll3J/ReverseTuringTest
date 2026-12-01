@@ -1051,6 +1051,7 @@ class GameWindow(NightGameplay, QMainWindow):
                   "player_attack": attacker == self.player_name,
                   "target_label": target, "target_body_id": self.body_id(target),
                   "corpse_label": target, "corpse_body_id": self.body_id(target),
+                  "pen_note": self.pending_pen_note_text if weapon_id == "pen" else None,
                   "attacker_name": self.perceived_actor(attacker), "target_name": self.perceived_actor(target),
                   "corpse_name": self.perceived_actor(target), "player_name": self.perceived_actor(self.player_name),
                   "observed_names": {self.body_id(name): self.perceived_actor(name)
@@ -3718,10 +3719,11 @@ class GameWindow(NightGameplay, QMainWindow):
         pen = next((attack for attack in self.night_attacks
                     if attack["weapon_id"] == "pen" and attack.get("killed", True)), None)
         note, signature = None, None
-        if pen is not None and self.pending_pen_note_text:
+        pen_note = pen.get("pen_note", self.pending_pen_note_text) if pen is not None else None
+        if pen_note:
             roll = random.random()
             signature = (pen["attacker_name"] if roll < self.weapon_pen_backfire else pen["corpse_name"])
-            note = self.pending_pen_note_text
+            note = pen_note
             self.trace.record("random_outcome", {"kind": "pen_signature", "roll": roll,
                               "threshold": self.weapon_pen_backfire, "signed_name": signature})
         return self.weapon_aftermath.freeze(NightFacts(

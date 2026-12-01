@@ -250,8 +250,12 @@ class NightGameplay:
             attacker = None
             if attack_weapon == 'blackmagic':
                 attacker = next(name for name in occupants if name != target)
-            self.commit_attack(target, room, attacker=attacker, weapon_id=attack_weapon)
+            attacker_name = self.perceived_actor(attacker) if attacker is not None else None
+            target_name = self.perceived_actor(target)
+            killed = self.commit_attack(target, room, attacker=attacker, weapon_id=attack_weapon)
             if attack_weapon == 'blackmagic':
+                outcome = f'kills {target_name}' if killed else f'attacks {target_name}, who survives'
+                self.record_history(f'{attacker_name} (under your control) {outcome} in the {room}.', display=True)
                 self.trace_action('controlled_kill_resolved', controller=attacker, victim=target, room=room)
         elif kind == 'cleanup':
             self.knife_used_bloodlust = False
