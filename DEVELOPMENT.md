@@ -117,3 +117,41 @@ Remove-Item Env:ALIBAI_DEV_VOTE_MINIMUM -ErrorAction SilentlyContinue
 The regression suites use fake API responses, offscreen Qt widgets, temporary profiles and traces, and fake audio input. They do not establish live model quality or physical microphone compatibility. Use a manual development run to assess dialogue, visual layout, actual device behavior, and API model availability.
 
 Configuration and behavior references: `ai_runtime.py`, `main.py`, `dev_trace.py`, `progression.py`, `content.py`, `dictation.py`, and the corresponding modules under `tests/`.
+
+
+## Tactical night slice
+
+`TacticalNight` owns the six-step budget, action costs and replay receipts. `NightGameplay`
+projects actual actions into the existing house UI and private mind memories. Movement and
+waiting take one step (five minutes). Attacks resolve at the start of their action interval;
+arrivals and photographs then resolve in chronological order through its end. Entering no
+longer auto-attacks or drains future arrivals. Ending spends the remaining time and resolves
+the remaining evening events before the existing weapon-retention and morning flow.
+
+Bare Hands and Pen attack once for two steps. Knife attacks up to twice for one step each;
+actual kills leave blood, and cleanup costs two steps. Stopwatch and Voodoo attack once for
+three steps. Dark Magic requires two other living people in the player's current room; the
+controlled attacker remembers the control. C4 requires physical planting (two steps), an
+intervening move or wait, and detonation (one step), with a one-night cooldown. Its blast is
+simultaneous, can hit the player, and does not identify a remote attacker to its witnesses.
+Love spends two steps on a real shared encounter and mild lasting affection; it has no
+innate lethal action. Existing inventory effects remain available during discussion.
+
+Camera holders take one scheduled photograph five minutes after arrival, or at 19:45 for
+an earlier arrival. Dead holders cannot take a new photograph. Existing photographs survive
+the holder's death. The operator and actual people present remember the capture; its exact
+time and scene become public when the Detective presents it the next morning.
+
+Private experiences are retained independently of speaker selection. Attack recipients are
+frozen by mind and body at the event, before possession or death. Late arrivals can discover
+a corpse and carry a hearsay report elsewhere; they do not become retroactive witnesses.
+Guardian-prevented attempts are experiences too. Only an explicit memory-wipe effect moves
+the NPC recall boundary. There is no automatic summarisation or dialogue compression.
+
+Speech and vote requests contain system instructions, one private XML state snapshot, and
+a chronological chain of committed dialogue. Actual prior speech by that NPC's mind uses
+`assistant`; other people's speech, impersonation and unknown authors use `user`, each as
+labelled XML data. Authorship identifiers are internal and never rendered into model input.
+Unselected drafts are never committed dialogue. Traces record exactly the submitted messages.
+
+This section supersedes the older arrival and minimal-item milestone descriptions above.

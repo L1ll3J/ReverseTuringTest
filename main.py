@@ -1104,6 +1104,7 @@ class GameWindow(NightGameplay, QMainWindow):
             if self.tactical_night is not None:
                 self.night_attacks.append(attack)
                 self.remember_attack_snapshot(attack)
+                self.record_history(f"You attacked {attack['target_name']} in the {room}, but they survived.", display=True)
             elif weapon_id == "voodoo":
                 self.night_attacks.append(attack)
                 self.trace_action("voodoo_survived", room=room, attack=attack)
@@ -5613,17 +5614,17 @@ class HowToPlayPage(QWidget):
             'Spare Paper. Open Items on the main menu to view the catalogue and switch unlocked optional items '
             'off before your next run.'
             '\n\n'
-            'At night\nSome guests have already entered. Normal mode reveals those arrivals; Hard mode does not. '
-            'Loiter to watch the next guest enter, or choose a room to enter yourself. Guests passing you outside '
-            'may remember seeing you. After entering, you only see later arrivals in your own room. '
-            'With ordinary weapons, one occupant means a kill; with two, choose your '
-            'victim. An empty room means trying another room. Crime scenes close for later nights. Other weapons '
-            'have their own actions, explained on their cards.'
+            'At night\nYou have six steps before morning. Each move and wait costs one step and advances '
+            'the clock by five minutes. Entering a room does not attack anyone. Choose a person in your room '
+            'and use an action in the sidebar. Weapon cards explain attack costs and drawbacks. '
+            'Arrivals, photographs and discoveries happen while time passes. People remember the entries, '
+            'departures and events they actually see. Normal reveals initial arrivals; Hard keeps them hidden. '
+            'End night when ready, including if you choose not to kill. Crime scenes close on later nights.'
             '\n\n'
             'Room finds and inventory\nThe first time you enter each room during a run, choose one of three items '
             'or leave them all behind. Choosing or leaving is permanent. If your pool contains an alternative, '
             'you start with one slot reroll per run. Rerolls stay in the same tier. Keep your items for as long as you like, including the final '
-            "discussion. The Knife's second attack enters its target's room; a distant C4 explosion does not."
+            "discussion. Move to a room to search it; returning does not give a second offer."
             '\n\n'
             'During discussion\nListen, pass, or interject with your own alibi. When someone directly addresses '
             'you, reply before passing or calling a vote. Choose To: Group or a living suspect; you can also '
@@ -5638,7 +5639,7 @@ class HowToPlayPage(QWidget):
             'death once, including an execution, and stays with the protected body through a swap.'
             '\n\n'
             'Evidence\nThe Detective presents discoveries before discussion. A camera photograph is a genuine'
-            ' still image taken after arrivals and before your night action, rather than proof of where someone stayed throughout '
+            ' still image of its recorded moment, taken during the night as the clock advances, rather than proof of where someone stayed throughout '
             'the night.'
             '\n\n'
             'Voting\nAfter enough discussion, Call Vote becomes available. Choose another living suspect or '

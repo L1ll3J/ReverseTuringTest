@@ -1,5 +1,4 @@
 """Clock-driven night adapter. Rules own costs; this adapter projects actual perceptions."""
-from dataclasses import replace
 from uuid import uuid4
 
 from PyQt5.QtCore import Qt
@@ -236,6 +235,9 @@ class NightGameplay:
         elif kind == 'cleanup':
             self.knife_used_bloodlust = False
             self.record_history(f'At {time}, you cleaned the blood from yourself.', display=True)
+            for name in occupants:
+                self.remember_arrival(action.receipt_id, self.body_id(name),
+                    f'At {time}, you saw {self.perceived_actor(self.player_name)} clean blood from themselves in the {room}.', source='eyewitness')
         elif kind == 'plant':
             self.record_history(f'At {time}, you planted C4 in the {room}.', display=True)
             for name in occupants:
@@ -269,6 +271,9 @@ class NightGameplay:
         self.trace_action('night_step', step=action)
         self._tactical_busy = False
         if not self.game_over:
+            if clock.location is not None:
+                self.observe_house_room(clock.location, tuple(name for name in self.room_assignments[clock.location]
+                    if self.characters.get(name, {}).get('alive')))
             self.refresh_night_actions()
 
     def end_tactical_night(self):
@@ -316,7 +321,7 @@ class NightGameplay:
             if attack['weapon_id'] == 'blackmagic' and body == attack['attacker_body_id']:
                 text += f' You felt your body move against your will, compelled by {attack["player_name"]}.'
             self.remember_private(self.mind_data[mind], observer, 'experience', text)
-            if attack['player_attack'] and body != attack['target_body_id']:
+            if attack['player_attack'] and attack['weapon_id'] != 'c4' and body != attack['target_body_id']:
                 self.witness_body_ids.add(self.identity_state.body_for_mind(mind))
 
     def publish_tactical_night(self):
