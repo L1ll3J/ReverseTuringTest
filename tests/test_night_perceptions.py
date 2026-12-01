@@ -50,16 +50,24 @@ class NightPerceptionsTests(unittest.TestCase):
         self.assertEqual(project_sound(event("Attic"), (observer("Cellar"),))[0].direction,
                          SoundDirection.ABOVE)
 
-    def test_ordinary_sounds_reach_only_same_or_adjacent_floors(self):
-        for kind in (SoundKind.STRUGGLE, SoundKind.CRY):
-            for source in ("Basement", "Cellar"):
-                heard = project_sound(event(source, kind), map(observer, ROOMS))
+    def test_struggle_is_audible_only_on_its_own_floor(self):
+        floors = (("Attic",), ("Kitchen", "Library"), ("Basement", "Cellar"))
+        for floor in floors:
+            for source in floor:
+                heard = project_sound(event(source, SoundKind.STRUGGLE), map(observer, ROOMS))
                 self.assertEqual([entry.recipient_body_id for entry in heard],
-                                 ["body:" + room for room in ROOMS[1:]])
-            heard = project_sound(event("Attic", kind), map(observer, ROOMS))
+                                 ["body:" + room for room in floor])
+
+    def test_cry_reaches_its_own_and_adjacent_floors(self):
+        for source in ("Basement", "Cellar"):
+            heard = project_sound(event(source, SoundKind.CRY), map(observer, ROOMS))
             self.assertEqual([entry.recipient_body_id for entry in heard],
-                             ["body:" + room for room in ROOMS[:3]])
-            self.assertEqual(len(project_sound(event("Library", kind), map(observer, ROOMS))), 5)
+                             ["body:" + room for room in ROOMS[1:]])
+        heard = project_sound(event("Attic", SoundKind.CRY), map(observer, ROOMS))
+        self.assertEqual([entry.recipient_body_id for entry in heard],
+                         ["body:" + room for room in ROOMS[:3]])
+        for source in ("Kitchen", "Library"):
+            self.assertEqual(len(project_sound(event(source, SoundKind.CRY), map(observer, ROOMS))), 5)
 
     def test_no_occupant_or_dead_body_receives_a_memory(self):
         self.assertEqual(project_sound(event(), ()), ())
@@ -92,7 +100,7 @@ class NightPerceptionsTests(unittest.TestCase):
         for kind, expected in ((SoundKind.EXPLOSION, "explosion"),
                                (SoundKind.STRUGGLE, "physical struggle"),
                                (SoundKind.CRY, "cry of distress")):
-            heard = project_sound(event(kind=kind), (observer("Library"),))[0]
+            heard = project_sound(event(kind=kind), (observer("Basement"),))[0]
             self.assertIn(expected, heard.memory.text)
             self.assertNotIn("murder", heard.memory.text)
 

@@ -220,6 +220,25 @@ class NightActivity:
                 self._cancelled_transits.add(event_id)
                 del self._transits[event_id]
 
+    def moves_used(self, mind_id) -> int:
+        """Count departures already committed, including an extra emergency escape."""
+        _identifier(mind_id)
+        return self._moves.get(mind_id, 0) + int(mind_id in self._emergencies)
+
+    def can_depart(self, mind_id, *, must_leave=False) -> bool:
+        """Check movement eligibility; at the cap only Outside may be selected.
+
+        This query does not infer occupancy, current hazards or valid destinations.
+        It reports budget eligibility for the caller's actual situation.
+        """
+        _identifier(mind_id)
+        if type(must_leave) is not bool:
+            raise ValueError("Departure eligibility requires an explicit departure flag")
+        if any(transit.mind_id == mind_id for transit in self._transits.values()):
+            return False
+        return (self.moves_used(mind_id) < self.max_moves
+                or (must_leave and mind_id not in self._emergencies))
+
     def queue_move(self, ticket, source_room, destination, minute, *, share=False):
         self._validate_ticket(ticket)
         _room(source_room, source=True)
@@ -241,7 +260,7 @@ class NightActivity:
             raise ValueError("This mind is already travelling")
         if minute < max(trigger.minute for trigger in ticket.triggers):
             raise ValueError("Movement cannot precede its observation")
-        emergency = self._moves.get(ticket.mind_id, 0) >= self.max_moves
+        emergency = self.moves_used(ticket.mind_id) >= self.max_moves
         if emergency and (not ticket.must_leave or destination != "Outside"
                           or ticket.mind_id in self._emergencies):
             raise ValueError("This mind's movement allowance is exhausted")

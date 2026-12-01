@@ -21,10 +21,10 @@ rather than sampling current occupants. Stable event IDs must identify identical
 events. Projection is deterministic and does not itself persist or deduplicate.
 
 The acoustic model places Attic on the top floor, Kitchen and Library on the
-middle floor, and Basement and Cellar on the bottom floor. Rooms on the same
-floor and rooms on adjacent floors are within ordinary hearing range. Ordinary
-struggles and cries cannot cross two floors. Explosions reach every supplied
-living occupant. This is a bounded acoustic abstraction, not a map of doors or
+middle floor, and Basement and Cellar on the bottom floor. A physical struggle
+is audible only on its own floor. A cry reaches its own and adjacent floors,
+but cannot cross two floors. Explosions reach every supplied living occupant.
+This is a bounded acoustic abstraction, not a map of doors or
 travel routes. The projector does not infer a source room from blast volume.
 
 Narration includes the observer's own room and only relative sound direction:

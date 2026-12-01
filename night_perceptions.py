@@ -20,10 +20,11 @@ class SoundDirection(str, Enum):
     SAME_FLOOR = "same_floor"
 
 
-# Within a floor, rooms are acoustically adjacent. Each intervening floor
-# adds one distance step; the two bottom rooms have no privileged pairing
-# with the two middle rooms. This deliberately cannot pinpoint a remote room.
+# Rooms share an acoustic floor without privileged vertical room pairings.
+# Different sound kinds cross different numbers of floors. A None reach covers
+# every house room. Relative direction deliberately cannot pinpoint a remote room.
 _FLOORS = {"Attic": 2, "Kitchen": 1, "Library": 1, "Basement": 0, "Cellar": 0}
+_FLOOR_REACH = {SoundKind.STRUGGLE: 0, SoundKind.CRY: 1, SoundKind.EXPLOSION: None}
 
 
 def _identifier(value):
@@ -122,8 +123,8 @@ def project_sound(event: SoundEvent, observers: Iterable[SoundObserver]) -> tupl
         if not observer.alive:
             continue
         difference = _FLOORS[event.room] - _FLOORS[observer.room]
-        distance = 0 if event.room == observer.room else max(1, abs(difference))
-        if event.kind != SoundKind.EXPLOSION and distance > 1:
+        reach = _FLOOR_REACH[event.kind]
+        if reach is not None and abs(difference) > reach:
             continue
         direction = (SoundDirection.NEARBY if event.room == observer.room else
                      SoundDirection.ABOVE if difference > 0 else

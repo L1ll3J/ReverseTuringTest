@@ -138,6 +138,44 @@ class NightActivityTests(unittest.TestCase):
         self.assertEqual(self.state.deliver("mind:one", "Alex", (("body:two", "mind:two"),), 1200), ())
         self.assertEqual(self.state.queue_move(ticket, "Attic", "Outside", 1200).destination, "Outside")
 
+    def test_public_budget_queries_track_transits_normal_cap_and_emergency_escape(self):
+        self.assertEqual(self.state.moves_used("mind:one"), 0)
+        self.assertTrue(self.state.can_depart("mind:one"))
+        for index, (source, destination) in enumerate((("Attic", "Kitchen"), ("Kitchen", "Library"))):
+            ticket = self.observe(str(index), 1200 + index * 3)
+            transit = self.state.queue_move(ticket, source, destination, 1200 + index * 3)
+            self.assertEqual(self.state.moves_used(ticket.mind_id), index + 1)
+            self.assertFalse(self.state.can_depart(ticket.mind_id))
+            self.assertFalse(self.state.can_depart(ticket.mind_id, must_leave=True))
+            self.state.acknowledge(ticket)
+            self.state.arrive(transit.event_id)
+        self.assertFalse(self.state.can_depart("mind:one"))
+        self.assertTrue(self.state.can_depart("mind:one", must_leave=True))
+        ticket = self.observe("emergency", 1206, must_leave=True)
+        transit = self.state.queue_move(ticket, "Library", "Outside", 1206)
+        self.assertEqual(self.state.moves_used(ticket.mind_id), 3)
+        self.assertFalse(self.state.can_depart(ticket.mind_id, must_leave=True))
+        self.state.arrive(transit.event_id)
+        self.assertFalse(self.state.can_depart(ticket.mind_id, must_leave=True))
+        self.assertIs(self.state.queue_move(ticket, "Library", "Outside", 1206), transit)
+        self.assertEqual(self.state.moves_used(ticket.mind_id), 3)
+        self.assertEqual(self.state.moves_used("other-mind"), 0)
+        self.assertTrue(self.state.can_depart("other-mind"))
+
+    def test_public_budget_queries_validate_inputs_and_allow_emergency_with_zero_normal_moves(self):
+        for mind in (None, "", " ", 1):
+            with self.assertRaises(ValueError):
+                self.state.moves_used(mind)
+            with self.assertRaises(ValueError):
+                self.state.can_depart(mind)
+        for value in (None, 1, "true"):
+            with self.assertRaises(ValueError):
+                self.state.can_depart("mind", must_leave=value)
+        state = NightActivity(1, max_moves=0)
+        self.assertFalse(state.can_depart("mind"))
+        self.assertTrue(state.can_depart("mind", must_leave=True))
+        self.assertEqual(state.moves_used("mind"), 0)
+
     def test_acknowledged_or_forged_ticket_cannot_create_a_new_move(self):
         ticket = self.observe()
         self.state.acknowledge(ticket)
