@@ -149,6 +149,10 @@ class CameraChallengeTests(unittest.TestCase):
         window, photo = self.photograph_and_kill()
         self.assertIn(window.round_number, window.catalogue_progress._camera_victim_days)
         self.action('end')
+        if window.player_reply_required():
+            window.interject_input.setText('I was in the Kitchen.')
+            window.send_interjection()
+        self.assertFalse(window.player_reply_required())
         with patch.object(window, 'queue_progress') as progress:
             self.vote()
         self.assertEqual([call.args for call in progress.call_args_list].count(('survived_camera_victim_vote',)), 1)

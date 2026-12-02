@@ -169,7 +169,9 @@ class ItemRewardGameplay:
             self._bank_delivery_pending = True
             return False
         try:
-            claim = self.profile_store.claim_banked_item(self.run_id, self.run_item_pool)
+            held = self.inventory.snapshot().item_ids
+            eligible = tuple(item_id for item_id in self.run_item_pool if item_id not in held)
+            claim = self.profile_store.claim_banked_item(self.run_id, eligible)
         except ProfileError as error:
             self._bank_delivery_pending = True
             self.show_profile_error(str(error))

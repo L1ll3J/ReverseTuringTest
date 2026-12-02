@@ -128,6 +128,25 @@ class ItemRewardGameplayTests(unittest.TestCase):
             self.assertIn(pocket, self.window.inventory.entries)
             self.assertIn(banana, self.window.inventory.entries)
 
+    def test_failed_delivery_then_ordinary_acquisition_keeps_bank_without_duplicate(self):
+        window = self.window
+        window.profile_store.bank_item("previous-bank", "previous-run", "banana")
+        window.run_item_pool = ("banana",)
+        window.item_drafts = DraftState(window.player_owner_id, window.run_item_pool)
+        with patch.object(window.profile_store, "claim_banked_item", side_effect=ProfileError("Disk unavailable")):
+            self.assertFalse(window.deliver_banked_reward())
+        banana = window.inventory.grant("banana")
+        self.assertTrue(window.deliver_banked_reward())
+        self.assertEqual(window.inventory.entries, (banana,))
+        self.assertEqual(window.profile_store.read_banked_item().item_id, "banana")
+        window.inventory.consume(banana.instance_id)
+        self.assertTrue(window.deliver_banked_reward())
+        self.assertIsNone(window.profile_store.read_banked_item())
+        delivered = window.inventory.entries
+        self.assertEqual([entry.item_id for entry in delivered], ["banana"])
+        self.assertTrue(window.deliver_banked_reward())
+        self.assertEqual(window.inventory.entries, delivered)
+
     def test_same_window_reset_discards_unpresented_photographs_and_compiler_cache(self):
         self.window._prepared_photographs = {"old": (self.window.run_id, 2, "old scene")}
         self.window._compiled_photographs = {"old": {"identity": "old context"}}
