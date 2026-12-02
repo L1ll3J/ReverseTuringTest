@@ -17,14 +17,13 @@ class RoomSpeechTests(unittest.TestCase):
     def setUp(self):
         fixtures.ItemIntegrationTests.setUp(self)
         self.commit = self.stack.enter_context(patch.object(self.window, "commit_room_speech", create=True))
-        self.open_night()
+        # This fixture opens after every real guest arrival, with Outside empty.
+        self.settled_night_fixture = True
+        self.open_night({"Hank": "Kitchen", "Dave": "Kitchen", "Debra": "Library",
+                         "Jerry": "Basement", "Owen": "Cellar"})
         w = self.window
-        # An established, physically occupied room without randomized later arrivals.
-        w.room_assignments = {room: [] for room in w.rooms}
-        w.room_assignments["Kitchen"] = ["Hank", "Dave"]
-        w.room_assignments["Library"] = ["Debra"]
-        w.night_arrivals.cursor = len(w.night_arrivals.events)
-        w._camera_due.clear()
+        self.assertTrue(w.night_arrivals.complete)
+        self.assertFalse(w._night_outside)
         w.show()
         self.app.processEvents()
 

@@ -179,7 +179,8 @@ class NightBehaviorTests(unittest.TestCase):
         def react(context, situation, *, trace_scope=None):
             if context.character == 'Jerry':
                 requests.append(situation)
-                return NightReaction('leave', situation.destinations, None)
+                if situation.trigger == 'You heard a sound.':
+                    return NightReaction('leave', situation.destinations, None)
             return NightReaction('stay', (), None)
 
         self.window.notice_night_event(body, 'private-capacity-check', 19 * 60 + 45,
@@ -204,7 +205,10 @@ class NightBehaviorTests(unittest.TestCase):
         self.assertIn('below you', sound.text)
         self.assertNotIn('Kitchen', sound.text)
         self.assertNotIn('Hank', sound.text)
-        self.assertEqual(self.memories('Dave', source='hearing'), [])
+        heard, = self.memories('Dave', source='hearing')
+        self.assertEqual(heard.text, 'At 19:47, you heard an explosion from inside the house.')
+        self.assertNotIn('Hank', heard.text)
+        self.assertNotIn('Kitchen', heard.text)
         self.assertTrue(any('recognised Hank; their body had been torn apart' in record.text
                             for record in self.memories('Dave', source='eyewitness')))
 
@@ -224,10 +228,12 @@ class NightBehaviorTests(unittest.TestCase):
         history = [record.text for record in self.window.history_records]
         self.assertTrue(any('explosion from inside the house' in text for text in history))
 
-    def test_unarrived_guest_does_not_receive_earlier_sound_or_hidden_death_roster(self):
+    def test_waiting_guest_hears_house_explosion_without_hidden_death_roster(self):
         self.open_night()
         self.window.emit_night_sound('early-blast', 'Basement', 19 * 60 + 44, SoundKind.EXPLOSION)
-        self.assertEqual(self.memories('Owen', source='hearing'), [])
+        heard, = self.memories('Owen', source='hearing')
+        self.assertEqual(heard.text, 'At 19:44, you heard an explosion from inside the house.')
+        self.assertNotIn('Basement', heard.text)
         self.window.characters['Owen']['alive'] = False
         context = self.window.build_night_context('Jerry')
         self.assertIn('Owen', context.state.alive)
