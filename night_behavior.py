@@ -316,6 +316,7 @@ class NightBehavior(NightRouteWorld):
 
     def notice_room_encounters(self, event_id, entrant, room, minute):
         people = self.night_people(room)
+        self.observe_room_blood(room, minute)
         entrant_mind = self.identity_state.mind_for_body(entrant)
         entrant_name = self.perceived_name(entrant)
         for body, mind, name in people:
@@ -403,6 +404,8 @@ class NightBehavior(NightRouteWorld):
     def forget_night_recollections(self):
         """Remove learned knowledge, then perceive only the current physical scene."""
         self.mark_route_recall_boundary()
+        if getattr(self, 'night_evidence', None) is not None:
+            self.night_evidence.forget(mind for mind in self.mind_data if mind != self.player_owner_id)
         for field in ('_night_personal_dead', '_night_known_names', '_night_bad_rooms'):
             previous = getattr(self, field, {})
             setattr(self, field, {mind: value for mind, value in previous.items()
@@ -421,6 +424,8 @@ class NightBehavior(NightRouteWorld):
             if not any(other == body.body_id for other, _, _ in people):
                 continue
             self._night_known_names[mind] = {other: name for other, _, name in people}
+            for other, _, name in people:
+                self.observe_night_blood(body.body_id, other, minute, observer_mind=mind, subject_name=name)
             self.discover_night_corpses(body.body_id, room, minute, event_id, entering=False)
 
     def commit_room_speech(self, body, utterance, event_id, minute):
@@ -647,34 +652,53 @@ class NightBehavior(NightRouteWorld):
                 f'photo:{self.round_number}:{body}', text, 'eyewitness', body_id=observer)
         self.trace_action('photograph_taken', photograph=photo)
 
-    def emit_night_sound(self, event_id, room, minute, kind, *, local_only=False):
-        observers = tuple(SoundObserver(body, mind, location, True)
-            for location in self.rooms if not local_only or location == room
-            for body, mind, _ in self.night_people(location))
+    def emit_night_sound(self, event_id, room, minute, kind, *, local_only=False, exclude_bodies=()):
         event = SoundEvent(event_id, self.round_number, room, minute, kind)
-        origins = {'nearby': 'nearby', 'above': 'from above me', 'below': 'from below me', 'same_floor': 'on the same floor'}
-        sounds = {'explosion': 'an explosion', 'struggle': 'a struggle', 'cry': 'a cry', 'chime': 'a tin-can chime', 'thunder': 'thunder outside'}
-        for observation in project_sound(event, observers):
-            account = (f'At {event.time}, I heard thunder outside.' if kind == SoundKind.THUNDER else
-                       f'At {event.time}, I heard {sounds[kind.value]} {origins[observation.direction.value]}.')
-            self.notice_night_event(observation.recipient_body_id, event_id, minute, observation.memory.text,
-                account=account, mind=observation.recipient_mind_id, source='hearing')
-        if kind in (SoundKind.EXPLOSION, SoundKind.THUNDER):
-            in_transit = ({transit.body_id for transit in self.night_activity.travelling}
-                          | {event.body_id for event in self._night_planned_travelling.values()})
-            for body in self.body_states():
-                if not body.alive or body.body_id not in (set(in_transit) | self._night_outside):
-                    continue
-                where = 'while moving through the house' if body.body_id in in_transit else 'from inside the house'
-                text = (f'At {event.time}, you heard thunder outside.' if kind == SoundKind.THUNDER else
-                        f'At {event.time}, you heard an explosion {where}.')
-                self.notice_night_event(body.body_id, event_id, minute, text,
-                    account=(f'At {event.time}, I heard thunder outside.' if kind == SoundKind.THUNDER else
-                             f'At {event.time}, I heard an explosion {where}.'), source='hearing')
-            if self.player_alive and self.night_arrivals.committed_room is None:
-                self.remember_night_record(self.player_owner_id, event_id,
-                    (f'At {event.time}, you heard thunder outside.' if kind == SoundKind.THUNDER else
-                     f'At {event.time}, you heard an explosion from inside the house.'), 'hearing')
+        receipts = getattr(self, '_night_sound_receipts', None)
+        if receipts is None:
+            self._night_sound_receipts = receipts = {}
+            self._night_sound_applied = set()
+        saved = receipts.get(event_id)
+        if saved is not None and saved[0] != event:
+            raise ValueError('That sound receipt already identifies another event')
+        if saved is None:
+            observers = tuple(SoundObserver(body, mind, location, True)
+                for location in self.rooms if not local_only or location == room
+                for body, mind, _ in self.night_people(location) if body not in exclude_bodies)
+            origins = {'nearby': 'nearby', 'above': 'from above me', 'below': 'from below me', 'same_floor': 'on the same floor'}
+            sounds = {'explosion': 'an explosion', 'struggle': 'a struggle', 'cry': 'a cry', 'chime': 'a tin-can chime', 'thunder': 'thunder outside'}
+            deliveries = []
+            for observation in project_sound(event, observers):
+                account = (f'At {event.time}, I heard thunder outside.' if kind == SoundKind.THUNDER else
+                           f'At {event.time}, I heard {sounds[kind.value]} {origins[observation.direction.value]}.')
+                deliveries.append((observation.recipient_body_id, observation.recipient_mind_id,
+                                   observation.memory.text, account))
+            if kind in (SoundKind.EXPLOSION, SoundKind.THUNDER):
+                in_transit = ({transit.body_id for transit in self.night_activity.travelling}
+                              | {entry.body_id for entry in self._night_planned_travelling.values()})
+                for body in self.body_states():
+                    if (not body.alive or body.body_id in exclude_bodies
+                            or body.body_id not in (in_transit | self._night_outside)):
+                        continue
+                    where = 'while moving through the house' if body.body_id in in_transit else 'from inside the house'
+                    text = (f'At {event.time}, you heard thunder outside.' if kind == SoundKind.THUNDER else
+                            f'At {event.time}, you heard an explosion {where}.')
+                    account = (f'At {event.time}, I heard thunder outside.' if kind == SoundKind.THUNDER else
+                               f'At {event.time}, I heard an explosion {where}.')
+                    deliveries.append((body.body_id, self.identity_state.mind_for_body(body.body_id), text, account))
+                if (self.player_alive and self.night_arrivals.committed_room is None
+                        and self.body_id(self.player_name) not in exclude_bodies):
+                    text = (f'At {event.time}, you heard thunder outside.' if kind == SoundKind.THUNDER else
+                            f'At {event.time}, you heard an explosion from inside the house.')
+                    deliveries.append((self.body_id(self.player_name), self.player_owner_id, text, None))
+            saved = event, tuple(deliveries), frozenset(body for body, _, _, _ in deliveries)
+            receipts[event_id] = saved
+        if event_id not in self._night_sound_applied:
+            for body, mind, text, account in saved[1]:
+                self.notice_night_event(body, event_id, minute, text,
+                    account=account, mind=mind, source='hearing')
+            self._night_sound_applied.add(event_id)
+        return saved[2]
 
     def notice_attack_reaction(self, attack, mind, text, *, observer_body):
         body = self.identity_state.body_for_mind(mind)

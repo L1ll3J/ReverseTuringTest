@@ -10,7 +10,7 @@ from item_ui import GameComboBox
 from room_speech_ui import MAX_ROOM_SPEECH, RoomSpeechPage
 from tactical_night import TacticalNight
 from night_intents import MovementIntentSlot
-from night_perceptions import SoundKind
+from night_perceptions import SoundKind, weapon_sound_kind
 from night_time import format_night_time
 from house_routes import node_id
 
@@ -186,7 +186,12 @@ class NightGameplay:
         self.arrival_clock.setText(f'{self.night_arrivals.clock}   {clock.remaining}/6 steps')
         self.arrival_clock.show()
         self.arrival_status.setText(('Outside.' if clock.location is None else f'In the {clock.location}.')
-                                   + '\nMove: 1 step. Waiting is free.')
+                                   + '\nMove: 1 step.')
+        if clock.location is None and not getattr(self, '_night_player_in_transit', False):
+            entering = [self.perceived_name(event.body_id) for event in
+                        getattr(self, '_night_planned_travelling', {}).values()]
+            if entering:
+                self.arrival_status.setText(self.arrival_status.text() + '\nEntering the house: ' + ', '.join(entering) + '.')
         self.arrival_status.show()
         enabled = self.tactical_available()
         pending = self.night_movement_intents.pending
@@ -194,7 +199,7 @@ class NightGameplay:
         self.night_movement_label.setVisible(pending is not None)
         self.night_movement_cancel.setVisible(pending is not None)
         self.night_wait_choice.setEnabled(enabled and clock.minute < self.night_arrivals.deadline_minute)
-        self.loiter_button.setText('Wait outside - free' if clock.location is None else 'Wait here - free')
+        self.loiter_button.setText('Wait outside' if clock.location is None else 'Wait here')
         self.loiter_button.show()
         self.loiter_button.setEnabled(enabled and clock.can_perform('wait'))
         try:
@@ -231,7 +236,7 @@ class NightGameplay:
         self.night_target_label.setVisible(bool(occupants) and weapon == 'blackmagic')
         self.night_controlled.setVisible(weapon == 'blackmagic' and bool(occupants))
         self.night_controlled_label.setVisible(weapon == 'blackmagic' and bool(occupants))
-        labels = {'room_speech': 'Speak - 1 step', 'attack': 'Attack - 1' if weapon == 'knife' else 'Attack - ' + str(3 if weapon in ('stopwatch','voodoo') else 2),
+        labels = {'room_speech': 'Speak - 1 step', 'attack': 'Attack' if weapon == 'knife' else 'Attack - ' + str(3 if weapon == 'voodoo' else 1 if weapon == 'bare' else 2),
                   'bonus_attack': 'Extra attack (Drive)', 'cleanup': 'Clean blood - 2',
                   'plant': 'Plant C4 - 2', 'detonate': 'Detonate C4 - 1',
                   'socialize': 'Spend time - 2', 'go_outside': 'Go outside - 1', 'end': 'End night'}
@@ -535,17 +540,20 @@ class NightGameplay:
                     return
                 attacker_name = self.perceived_actor(attacker_now)
                 target_name = self.perceived_actor(target_now)
-                sound = SoundKind.CRY if attack_weapon == 'knife' and not self.item_rules.is_muffled(target_body) else SoundKind.STRUGGLE
-                self.night_attack_sound(action.receipt_id, room, impact_minute, sound)
+                sound = weapon_sound_kind(attack_weapon, muffled=self.item_rules.is_muffled(target_body))
+                hearers = self.night_attack_sound(action.receipt_id, room, impact_minute, sound,
+                    attacker_body=attacker_body, target_body=target_body)
                 killed = self.commit_attack(target_now, room,
                     attacker=attacker_now if attacker is not None else None, weapon_id=attack_weapon)
+                if killed:
+                    self.record_heard_player_kill(action.receipt_id, hearers)
                 if attack_weapon == 'blackmagic':
                     outcome = f'kills {target_name}' if killed else f'attacks {target_name}, who survives'
                     self.record_history(f'{attacker_name} (under your control) {outcome} in the {room}.', display=True)
                     self.trace_action('controlled_kill_resolved', controller=attacker_now, victim=target_now, room=room)
             self._night_impacts[action.receipt_id] = impact_minute, 0, impact
         elif kind == 'cleanup':
-            self.knife_used_bloodlust = False
+            self.clean_night_blood(action.receipt_id, self.body_id(self.player_name))
             self.record_history(f'At {time}, you cleaned the blood from yourself.', display=True)
             for name in occupants:
                 self.remember_arrival(action.receipt_id, self.body_id(name),
@@ -567,14 +575,17 @@ class NightGameplay:
             self._c4_exploded_last_night = True
             self._c4_last_room = blast_room
             self.record_history(f'At {time}, the C4 exploded in the {blast_room}.', display=True)
-            self.emit_night_sound(action.receipt_id + ':sound', blast_room, action.started_minute, SoundKind.EXPLOSION)
+            hearers = self.emit_night_sound(action.receipt_id + ':sound', blast_room, action.started_minute, SoundKind.EXPLOSION)
+            killed_any = False
             blast_people = tuple(name for name in self.room_assignments[blast_room]
                                  if self.characters.get(name, {}).get('alive'))
             blast_observers = tuple((self.mind_id(name), self.body_id(name), self.perceived_actor(name))
                                     for name in blast_people)
             for name in blast_people:
                 if self.characters.get(name, {}).get('alive'):
-                    self.commit_attack(name, blast_room, weapon_id='c4', observer_snapshot=blast_observers)
+                    killed_any = self.commit_attack(name, blast_room, weapon_id='c4', observer_snapshot=blast_observers) or killed_any
+            if killed_any:
+                self.record_heard_player_kill(action.receipt_id, hearers)
             self.trace_action('explosion_resolved', room=blast_room, victims=tuple(
                 name for name in blast_people if not self.characters[name]['alive']))
             if room == blast_room and self.player_alive:

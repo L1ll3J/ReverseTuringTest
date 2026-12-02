@@ -335,6 +335,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.knife_first_room = None
         self.knife_choice_panel = None
         self.knife_used_bloodlust = False
+        self.night_evidence = None
         self.c4_target_room = None
         self.c4_cooldown_nights = 0
         self.player_sleep_room = None          
@@ -417,6 +418,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                                  if mind_id is not None and mind_id != self.player_owner_id}
         self.identity_state = new_state
         self.player_name = target.label
+        self.knife_used_bloodlust = self.body_has_night_blood(target_body_id)
         self.invalidate_prepared_turn("identity_changed", changed=True)
         self.request_serial += 1
         self.retry_action = None
@@ -1124,14 +1126,21 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         result = self.item_rules.resolve_entry(entry_id, room_id, entrants, self.round_number, owners=owners, minute=getattr(self, "_night_world_minute", None))
         if not result.decisions and not result.events:
             return False
+        hearers = set()
         if (getattr(self, 'night_activity', None) is not None
                 and self.night_activity.night == self.round_number):
             for event in result.events:
                 if event.event_type == 'room_trap_triggered' and result.is_new:
                     from night_perceptions import SoundKind
-                    self.emit_night_sound(event.event_id + ':sound', room_id,
-                                          self._night_world_minute, SoundKind.EXPLOSION)
+                    hearers.update(self.emit_night_sound(event.event_id + ':sound', room_id,
+                                          self._night_world_minute, SoundKind.EXPLOSION))
+                elif event.event_type == 'room_trap_triggered':
+                    original = getattr(self, '_night_sound_receipts', {}).get(event.event_id + ':sound')
+                    if original is not None:
+                        hearers.update(original[2])
         self.apply_delayed_item_resolution(result, room_id=room_id, disclose=disclose)
+        if any(decision.killed for decision in result.decisions):
+            self.record_heard_player_kill(entry_id, hearers)
         return self.finish_item_death_outcomes(result.decisions)
 
     def finish_item_death_outcomes(self, decisions):
@@ -1305,7 +1314,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if self.tactical_night is not None:
             self.remember_attack_snapshot(attack)
         if weapon_id == "knife" and attack["player_attack"]:
-            self.knife_used_bloodlust = True
+            self.mark_night_blood(attack)
         if weapon_id == "pen":
             self.pen_last_victim_name = attack["corpse_label"]
         self.victims_last_night.append(attack["corpse_label"])
@@ -1357,6 +1366,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                   "pen_last_victim_name", "had_to_change_rooms", "awaiting_player_vote", "voting_resolved",
                   "ai_busy", "request_serial")
         state = {name: getattr(self, name, None) for name in fields}
+        evidence = getattr(self, 'night_evidence', None)
+        state['night_bloodied_bodies'] = sorted(evidence.body_ids) if evidence is not None else []
         if self.tactical_night is not None:
             clock = self.tactical_night
             state['night_clock'] = {'minute': clock.minute, 'remaining': clock.remaining,
@@ -3282,6 +3293,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.play_sound_effect("sounds/start_button.mp3")
         self.message_log.clear()
         self.round_number += 1
+        self.reset_night_evidence()
         self.advance_love_histories(discussion=False)
         self.night_attacks = []
         self._night_memories_written = False
@@ -3890,11 +3902,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         note, signature = None, None
         pen_note = pen.get("pen_note", self.pending_pen_note_text) if pen is not None else None
         if pen_note:
-            roll = random.random()
-            signature = (pen["attacker_name"] if roll < self.weapon_pen_backfire else pen["corpse_name"])
+            signature = pen["corpse_name"]
             note = pen_note
-            self.trace.record("random_outcome", {"kind": "pen_signature", "roll": roll,
-                              "threshold": self.weapon_pen_backfire, "signed_name": signature})
         return self.weapon_aftermath.freeze(NightFacts(
             self.round_number, (self.selected_weapon or {}).get("id", "bare"),
             self.weapon_aftermath.current_rooms.get(self.round_number),
@@ -5193,8 +5202,12 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             note = facts.pen_note + " - Signed: " + facts.pen_signature
             self.add_public_event("The Detective reveals that a note was found by the body, it reads: " + note)
         bloodlust = facts.bloodlust
+        bloody_bodies = {body.body_id for body in self.body_states()
+                        if body.alive and self.body_has_night_blood(body.body_id)}
         if bloodlust:
-            self.add_public_event(f"The Detective points out to everyone that {self.perceived_actor(self.player_name)} is covered in blood!")
+            bloody_bodies.add(self.body_id(self.player_name))
+        for body in sorted(bloody_bodies):
+            self.add_public_event(f"The Detective points out to everyone that {self.perceived_name(body)} is covered in blood!")
         first = self.player_name if bloodlust else random.choice(self.alive_characters)
         if bloodlust:
             speech = f"{self.perceived_actor(first)}, you're covered in blood! Where were you last night?!"
