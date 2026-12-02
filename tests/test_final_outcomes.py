@@ -42,8 +42,12 @@ class FinalOutcomeTests(unittest.TestCase):
         self.window.item_drafts = DraftState(self.window.player_owner_id, ('banana', 'muffle', 'spare_paper'))
         self.window.start_next_phase()
         self.assertEqual(self.window.phase, 'action')
+        offer = self.window.item_drafts.pending_offer
+        self.assertIsNotNone(offer)
+        self.window.skip_item_offer(offer.offer_id)
         self.enter('Attic')
         self.press('attack')
+        self.assertFalse(self.window.characters['Jerry']['alive'])
         self.finish()
         self.assertTrue(self.window.game_over)
         self.assertEqual(self.window.result_panel.stars.score, 5)

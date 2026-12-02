@@ -180,6 +180,11 @@ class NightActivity:
             self._facts.setdefault(mind_id, {})[fact.event_id] = fact
         return True
 
+    def has_observations(self, mind_id):
+        """Whether this mind has perceived a reactive event during this night."""
+        _identifier(mind_id)
+        return any(observer == mind_id for observer, _ in self._observed)
+
     def pending_tickets(self):
         result = []
         for mind_id, pending in self._pending.items():

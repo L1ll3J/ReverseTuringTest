@@ -165,6 +165,20 @@ class NightBehavior:
                 corpses[attack['corpse_body_id']] = attack['corpse_name']
         return corpses
 
+    def encounter_has_relevant_context(self, mind):
+        """Retain character agency when history may change a meeting's significance.
+
+        Quiet fresh-run arrivals need no request. Recalled history or a prior
+        reactive observation makes the character, rather than code, assess it.
+        """
+        if mind == self.player_owner_id:
+            return False
+        if self.night_activity.has_observations(mind):
+            return True
+        context = self.build_night_context(self.label_for_mind(mind))
+        return bool(context.public_events or context.dialogue or context.dispositions or context.current_feelings
+                    or any(record.round_number < self.round_number for record in context.experiences))
+
     def notice_room_encounters(self, event_id, entrant, room, minute):
         people = self.night_people(room)
         entrant_mind = self.identity_state.mind_for_body(entrant)
@@ -178,7 +192,8 @@ class NightBehavior:
             else:
                 text = f'At {self.format_night_time(minute)}, {entrant_name} entered the {room}.'
                 self._night_known_names.setdefault(mind, {})[entrant] = entrant_name
-            self.notice_night_event(body, event_id + ':meeting', minute, text, persist=False, react=False)
+            self.notice_night_event(body, event_id + ':meeting', minute, text, persist=False,
+                                    react=self.encounter_has_relevant_context(mind))
             if body != entrant:
                 self._night_known_names.setdefault(entrant_mind, {})[body] = name
         self.deliver_room_reports(room, minute)

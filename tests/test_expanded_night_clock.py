@@ -127,6 +127,28 @@ class EveningGameplayTests(unittest.TestCase):
         self.assertFalse(w.loiter_button.isEnabled())
         self.assertTrue(w.night_action_buttons['end'].isEnabled())
 
+    def test_next_arrival_is_outside_only_and_never_spends_a_step_on_a_different_wait(self):
+        w = self.evening()
+        w.choose_room('Kitchen')
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('next'))
+        self.assertIsNone(w.selected_wait_minute())
+        self.assertFalse(w.loiter_button.isEnabled())
+        self.assertIn('outside', w.loiter_button.toolTip())
+        before = (w.tactical_night.minute, w.tactical_night.remaining)
+        w.loiter_button.click()
+        w.tactical_action('wait', (w.run_id, w.round_number, w.tactical_night.remaining, w.tactical_night.location))
+        self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), before)
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('15'))
+        self.assertTrue(w.loiter_button.isEnabled())
+
+    def test_next_arrival_has_no_fallback_when_all_guests_have_arrived(self):
+        w = self.evening()
+        self.wait('midnight')
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('next'))
+        self.assertIsNone(w.selected_wait_minute())
+        self.assertFalse(w.loiter_button.isEnabled())
+        self.assertIn('no further arrivals', w.loiter_button.toolTip())
+
     def test_end_night_reaches_one_am_and_persists_real_final_locations(self):
         w = self.evening()
         w.night_action_buttons['end'].click()

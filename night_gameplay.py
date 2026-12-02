@@ -71,7 +71,7 @@ class NightGameplay:
         self.night_wait_choice = GameComboBox()
         self.night_wait_choice.setAccessibleName('Wait until')
         self.night_wait_choice.addItem('In 5 minutes', '5')
-        self.night_wait_choice.addItem('Next arrival', 'next')
+        self.night_wait_choice.addItem('Next arrival (outside)', 'next')
         self.night_wait_choice.addItem('In 15 minutes', '15')
         self.night_wait_choice.addItem('In 30 minutes', '30')
         self.night_wait_choice.addItem('In an hour', '60')
@@ -224,16 +224,25 @@ class NightGameplay:
         valid = until is not None
         self.loiter_button.setEnabled(self.tactical_available() and valid
                                       and clock.can_perform('wait', until=until))
-        self.loiter_button.setToolTip('' if valid else 'Choose a time later than the current time.')
+        if self.night_wait_choice.currentData() == 'next' and not valid:
+            reason = ('Wait for arrivals from outside the house.' if clock.location is not None
+                      else 'There are no further arrivals to wait for.')
+        else:
+            reason = '' if valid else 'Choose a time later than the current time.'
+        self.loiter_button.setToolTip(reason)
 
     def selected_wait_minute(self):
         clock = self.tactical_night
         deadline = self.night_arrivals.deadline_minute
         choice = self.night_wait_choice.currentData()
         if choice == 'next':
+            if clock.location is not None:
+                return None
             future = [event.minute for event in self.night_arrivals.events[self.night_arrivals.cursor:]
                       if event.minute > clock.minute]
-            target = min(future) if clock.location is None and future else clock.minute + 5
+            if not future:
+                return None
+            target = min(future)
         elif choice == 'midnight':
             target = 24 * 60
         elif choice == 'bedtime':

@@ -58,14 +58,32 @@ class NightAttackAccountsTests(unittest.TestCase):
         self.assertEqual(debra.count(report), 1)
         self.assertFalse(any('compelled by Alex' in record.text for record in self.memories('Debra')
                              if record.source != 'hearsay'))
-        subsequent = [context for context in requests if context.character == 'Dave'
-                      and told in [record.text for record in context.experiences]]
-        self.assertTrue(subsequent)
-        self.assertIn(experience, [record.text for record in subsequent[-1].experiences])
+        # Ordinary encounters no longer cause another movement request. The next
+        # real request still receives both the experience and the actual delivery.
+        subsequent = self.window.build_night_context('Dave')
+        self.assertIn(told, [record.text for record in subsequent.experiences])
+        self.assertIn(experience, [record.text for record in subsequent.experiences])
         before = tuple(self.memories('Debra'))
         self.window.deliver_room_reports('Kitchen', 20 * 60)
         self.assertEqual(tuple(self.memories('Debra')), before)
         self.assertEqual([record.text for record in self.memories('Dave')].count(told), 1)
+
+    def test_compelled_person_can_react_when_the_controller_follows_them(self):
+        self.begin_controlled_attack()
+        def leave_after_attack(context, situation, *, trace_scope=None):
+            if context.character == 'Dave' and situation.must_leave:
+                return NightReaction('leave', 'Kitchen', True)
+            return NightReaction('stay', None, False)
+        with patch.object(self.window.ai_runtime, 'react_night', side_effect=leave_after_attack):
+            self.action('attack', 'Owen')
+        self.assertIn('Dave', self.window.room_assignments['Kitchen'])
+        with patch.object(self.window.ai_runtime, 'react_night', side_effect=leave_after_attack) as reaction:
+            self.enter('Kitchen')
+        dave_requests = [call.args for call in reaction.call_args_list if call.args[0].character == 'Dave']
+        self.assertTrue(dave_requests)
+        context, situation = dave_requests[-1]
+        self.assertIn('Alex entered the Kitchen', situation.trigger)
+        self.assertTrue(any('compelled by Alex' in record.text for record in context.experiences))
 
     def test_guardian_prevention_does_not_claim_that_compelled_target_died(self):
         self.begin_controlled_attack()
