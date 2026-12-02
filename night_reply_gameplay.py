@@ -16,6 +16,7 @@ class NightReplyGameplay:
         self._night_reply_paused = False
         self._night_reply_deferred = False
         self._night_reply_delay_until = None
+        self._night_reply_boundary_reaction = False
         previous = getattr(self, 'night_reply_panel', None)
         if previous is not None:
             self.house_sidebar_layout.removeWidget(previous)
@@ -78,7 +79,8 @@ class NightReplyGameplay:
         actions = self.tactical_night.actions
         latest = actions[-1] if actions else None
         self._night_reply_deferred = (not self._night_finalizing and self._night_until is not None
-                                     and latest is not None and latest.kind != 'wait')
+                                     and latest is not None and latest.kind != 'wait'
+                                     and latest.ended_minute == self._night_until)
         return True
 
     def refresh_night_reply_controls(self):
@@ -187,6 +189,7 @@ class NightReplyGameplay:
 
     def complete_night_reply_minute(self):
         self._night_reply_delay_until = None
+        self._night_reply_boundary_reaction = True
 
     def pass_night_reply(self):
         opportunity = self.night_reply_budget.pending
