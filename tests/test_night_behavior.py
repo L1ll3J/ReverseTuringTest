@@ -46,6 +46,8 @@ class NightBehaviorTests(unittest.TestCase):
                 self.window.run_action_phase()
         if self.window.item_drafts is not None and self.window.item_drafts.pending_offer is not None:
             self.window.skip_item_offer(self.window.item_drafts.pending_offer.offer_id)
+        # These scenarios exercise fixed-duration waits independently of the UI default.
+        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('5'))
         return self.window.night_arrivals
 
     def enter(self, room):
