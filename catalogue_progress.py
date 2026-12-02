@@ -12,6 +12,8 @@ class CatalogueProgress:
         self._punched_minds = {}
         self._survived_vote = False
         self._former_bodies = set()
+        self._tea_nights = set()
+        self._thunder_nights = set()
 
     def _award(self, event_type):
         if event_type in self._awarded:
@@ -25,6 +27,12 @@ class CatalogueProgress:
             if event.event_id in self._seen_events:
                 continue
             self._seen_events.add(event.event_id)
+            if event.event_type == "tea_started":
+                self._tea_nights.add(event.day)
+            if event.event_type == "sound_cover_armed":
+                self._thunder_nights.add(event.due_day)
+            if self._tea_nights & self._thunder_nights:
+                rewards.extend(self._award("tea_and_thunder_same_night"))
             if event.event_type == "soul_exchange_requested":
                 self._former_bodies.add(event.actor_body_id)
             if (event.event_type == "apparent_speech" and event.item_id == "throw_voice") and event.target_body_id in self._former_bodies:

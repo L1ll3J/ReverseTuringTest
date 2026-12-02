@@ -29,6 +29,8 @@ UNLOCK_GOALS = {
 }
 
 ITEM_UNLOCK_RULES = {
+    "borrowed_time": UnlockRule("tea_and_thunder_same_night", 1),
+    "pocket_dimension": UnlockRule("victory_three_unused_item_types", 1),
     "long_stick": UnlockRule("own_placed_hazard_triggered", 1),
     "backwards_crown": UnlockRule("survived_zero_votes", 1),
     "can_of_laughter": UnlockRule("banana_after_survived_vote", 1),
@@ -69,6 +71,8 @@ CONTENT_CATALOGUE = (
 )
 
 UNLOCK_GOALS.update({
+    "borrowed_time": "Have Tea Service and Bottled Thunder active in the same night.",
+    "pocket_dimension": "Win a run holding at least three unused item types.",
     "proposal_ring": "Use Cupid's Dare.",
     "show_of_hands": "Survive a vote where a stolen ballot and your Spare Paper copies both counted.",
     "loan_shark": "Use three different item types in one run.",

@@ -199,6 +199,8 @@ ITEM_CATALOGUE = MappingProxyType({
 
 
 _new_items = (
+    ItemDefinition("borrowed_time", "Borrowed Time", "Your next lethal night attack leaves its victim alive through morning. They die at the end of the following night.", "self", False, rarity="gold", phases=("conversation", "action"), flavour="Such a pleasant evening. Such a short extension."),
+    ItemDefinition("pocket_dimension", "Pocket Dimension", "Bank one unused item. Win this run to receive it in your next eligible enabled run; losing forfeits it.", "inventory_item", False, rarity="gold", flavour="Keep something for a brighter tomorrow."),
     ItemDefinition("backwards_crown", "Backwards Crown", "At the next actual vote, the living nominee with the fewest weighted votes, including zero, is executed. A tie executes nobody.", "self", False, rarity="gold", flavour="An unpopular way to be popular."),
     ItemDefinition("compulsory_attendance", "Compulsory Attendance", "At the next actual vote, every eligible voter must choose another living body. Abstention is unavailable.", "self", True, rarity="purple", flavour="Your presence and your opinion are required."),
     ItemDefinition("straw_poll", "Straw Poll", "Publicly poll everyone without execution or spending pending vote effects, then resume discussion.", "self", True, rarity="purple", flavour="Just asking. For now."),
@@ -272,6 +274,7 @@ class Inventory:
         self._namespace = uuid4().hex
         self._next_entry = 1
         self._entries: dict[str, InventoryEntry] = {}
+        self._grant_receipts: dict[str, tuple[str, InventoryEntry]] = {}
 
     @property
     def owner_id(self) -> str:
@@ -290,6 +293,18 @@ class Inventory:
         entry = InventoryEntry(f"{self._namespace}:{self._next_entry}", item_id)
         self._next_entry += 1
         self._entries[entry.instance_id] = entry
+        return entry
+
+    def grant_once(self, receipt_id: str, item_id: str) -> InventoryEntry:
+        if not isinstance(receipt_id, str) or not receipt_id:
+            raise InventoryError("A grant requires a stable receipt identifier")
+        if receipt_id in self._grant_receipts:
+            previous_item, entry = self._grant_receipts[receipt_id]
+            if previous_item != item_id:
+                raise InventoryError("This receipt already describes another item")
+            return entry
+        entry = self.grant(item_id)
+        self._grant_receipts[receipt_id] = (item_id, entry)
         return entry
 
     def get(self, instance_id: str) -> InventoryEntry:
