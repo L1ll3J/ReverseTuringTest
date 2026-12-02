@@ -433,6 +433,64 @@ class NightPlaystyleTests(unittest.TestCase):
         self.assertFalse(any('laughter' in record.text for record in self.memories('Debra')))
         self.assertFalse(window.build_night_context('Dave').current_feelings)
 
+    def defer_attack(self):
+        self.open_night()
+        self.enter('Kitchen')
+        window = self.window
+        item = window.inventory.grant('borrowed_time')
+        self.assertTrue(window.use_inventory_item(item.instance_id))
+        self.action('attack', 'Dave')
+        self.assertTrue(window.characters['Dave']['alive'])
+        self.assertTrue(window.night_attacks[-1]['deferred'])
+        return window
+
+    def test_borrowed_victim_remembers_pleasant_encounter_others_remember_attack(self):
+        window = self.defer_attack()
+        victim = [record.text for record in self.memories('Dave')]
+        self.assertTrue(any('pleasant encounter with Alex' in text and 'mildly warmer' in text for text in victim))
+        self.assertFalse(any('saw Alex attack Dave' in text for text in victim))
+        witness = [record.text for record in self.memories('Hank')]
+        self.assertTrue(any('saw Alex attack Dave' in text for text in witness))
+        self.assertFalse(window.item_deaths)
+        self.assertFalse(window.victims_last_night)
+
+    def test_borrowed_deadline_waits_following_night_and_uses_current_body_room_once(self):
+        window = self.defer_attack()
+        window.resolve_borrowed_night_deadlines()
+        self.assertTrue(window.characters['Dave']['alive'])
+        window.round_number += 1
+        window.room_assignments['Kitchen'].remove('Dave')
+        window.room_assignments['Library'].append('Dave')
+        with patch.object(window, 'queue_progress') as progress:
+            window.resolve_borrowed_night_deadlines()
+            window.resolve_borrowed_night_deadlines()
+        self.assertFalse(window.characters['Dave']['alive'])
+        death = next(record for record in window.item_deaths.values() if record.body_id == window.body_id('Dave'))
+        self.assertEqual(death.room_id, 'Library')
+        self.assertEqual(progress.call_args_list.count(unittest.mock.call('player_kill')), 1)
+
+    def test_borrowed_survives_morning_then_dies_before_following_morning(self):
+        window = self.defer_attack()
+        self.action('end')
+        self.assertTrue(window.characters['Dave']['alive'])
+        self.assertEqual(window.phase, 'conversation')
+        window.round_number += 1
+        self.open_night()
+        self.action('end')
+        self.assertFalse(window.characters['Dave']['alive'])
+        self.assertEqual(window.phase, 'conversation')
+        self.assertTrue(any("Dave's body was found" in record.text for record in window.public_events))
+
+    def test_borrowed_earlier_death_cancels_deadline(self):
+        window = self.defer_attack()
+        decision = window.resolve_death('Dave', 'another-normal-attack', caused_by_player=True)
+        self.assertTrue(decision.killed)
+        window.round_number += 1
+        with patch.object(window, 'queue_progress') as progress:
+            window.resolve_borrowed_night_deadlines()
+        self.assertFalse(progress.called)
+        self.assertFalse(window.item_rules.deferred_deaths)
+
     def test_inventory_disables_discussion_items_and_has_no_remote_targets(self):
         self.open_night()
         self.enter('Kitchen')

@@ -320,6 +320,9 @@ class NightGameplay:
     def finish_tactical_night(self, action):
         if self.game_over or self.phase != 'action':
             return
+        self.resolve_borrowed_night_deadlines()
+        if self.game_over:
+            return
         self.finish_night_stays()
         self.trace_action("night_step", step=action)
         self.night_actions_panel.hide()
@@ -338,7 +341,10 @@ class NightGameplay:
         for mind, body, observer in attack['observers']:
             if mind == self.player_owner_id:
                 continue
-            if attack['weapon_id'] == 'stopwatch' and body != attack['target_body_id']:
+            if attack.get('deferred') and body == attack['target_body_id']:
+                text = (f"At {attack['time']}, you shared a pleasant encounter with {killer} in the {room}. "
+                        f'You remember feeling mildly warmer towards {killer} afterwards.')
+            elif attack['weapon_id'] == 'stopwatch' and body != attack['target_body_id']:
                 text = f"At {attack['time']}, you were in the {room}. You remember a struggle involving {killer} and {target}, but its details are blurred."
                 self.remember_private(self.mind_data[mind], observer, 'disposition', f'You feel compelled to vouch for {killer}.')
             elif attack['weapon_id'] == 'c4':

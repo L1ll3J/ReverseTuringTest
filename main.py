@@ -1075,10 +1075,48 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
                 f"In the morning the Detective reveals {label}'s body was found in the {record.room_id}.")
             self.published_item_deaths.add(record.attempt_id)
 
+    def resolve_borrowed_night_deadlines(self):
+        bodies = self.body_states()
+        locations = {body.body_id: self.night_location(body.body_id) for body in bodies}
+        owners = {self.body_id(self.player_name): self.player_owner_id}
+        resolution = self.item_rules.resolve_borrowed_time_at_night_end(
+            f'{self.run_id}:borrowed-night-end:{self.round_number}', self.round_number,
+            bodies, owners=owners)
+        for decision in resolution.decisions:
+            room = locations[decision.target_body_id]
+            if not self.apply_resolved_death(decision):
+                continue
+            name = self.perceived_name(decision.target_body_id)
+            self.item_deaths[decision.attempt_id] = ItemDeathRecord(
+                decision.attempt_id, decision.target_body_id, decision.day, decision.cause, room or "Outside", name)
+            label = self.label_for_body(decision.target_body_id)
+            self.victims_last_night.append(label)
+            if room is not None:
+                if room not in self.new_crime_scenes:
+                    self.new_crime_scenes.append(room)
+                for observer, mind, _ in self.night_people(room):
+                    self.notice_night_event(observer, decision.attempt_id + ':collapse', self._night_world_minute,
+                        f'At {self.format_night_time(self._night_world_minute)}, you saw {name} collapse and die in the {room}.',
+                        mind=mind, dead_body=decision.target_body_id, source='eyewitness')
+                if self.player_observes_night_room(room, self._night_world_minute):
+                    self.observe_house_room(room, [guest for guest in self.room_assignments.get(room, ())
+                                                  if self.characters.get(guest, {}).get('alive')])
+            else:
+                for observer, mind, _ in self.night_people(None):
+                    self.notice_night_event(observer, decision.attempt_id + ':collapse', self._night_world_minute,
+                        f'At {self.format_night_time(self._night_world_minute)}, you saw {name} collapse and die outside.',
+                        mind=mind, dead_body=decision.target_body_id, source='eyewitness')
+            if decision.target_body_id != self.body_id(self.player_name):
+                self.queue_progress('player_kill')
+            self.trace_action('borrowed_time_death', decision=decision, room=room)
+        self.apply_item_events(resolution.events)
+        if resolution.decisions:
+            self.finish_item_death_outcomes(resolution.decisions)
+
     def apply_resolved_death(self, decision):
         target = next((body for body in self.body_states()
                        if body.body_id == decision.target_body_id), None)
-        if target is None or not decision.attempt_id or decision.outcome not in {"killed", "prevented", "already_dead"}:
+        if target is None or not decision.attempt_id or decision.outcome not in {"killed", "prevented", "already_dead", "deferred"}:
             raise ItemRuleError("A resolved death requires a known body, attempt and outcome")
         self.apply_item_events(decision.events)
         if decision.attempt_id in self.applied_death_attempts:
@@ -1169,6 +1207,7 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
         else:
             decision = self.resolve_death(target, attack["attack_id"], caused_by_player=True)
         attack["killed"] = decision.killed
+        attack["deferred"] = decision.outcome == "deferred"
         if not decision.killed:
             if self.tactical_night is not None:
                 self.night_attacks.append(attack)
@@ -3699,6 +3738,9 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
                 self.set_action_output_mode(True)
                 self.room_buttons_widget.show()
                 self.append_output_text("Watch This Drive: choose a room for one extra basic attack.")
+            return
+        self.resolve_borrowed_night_deadlines()
+        if self.game_over:
             return
         self.freeze_night_aftermath()
         if (self.round_number not in self.weapon_aftermath.decided_nights

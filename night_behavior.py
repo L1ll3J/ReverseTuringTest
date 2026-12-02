@@ -510,6 +510,11 @@ class NightBehavior:
         time = attack['time']
         minute = int(time[:2]) * 60 + int(time[3:])
         room, killer, target = attack['room'], attack['attacker_name'], attack['target_name']
+        if attack.get('deferred') and body == attack['target_body_id']:
+            self.notice_night_event(body, attack['attack_id'], minute, text,
+                account=f'At {time}, I shared a pleasant encounter with {killer} in the {room}.',
+                mind=mind, persist=False)
+            return
         if attack['weapon_id'] == 'stopwatch':
             account = f'At {time}, I remember a struggle involving {killer} and {target} in the {room}, but its details are blurred.'
         elif attack['weapon_id'] == 'c4':
