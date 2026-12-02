@@ -45,6 +45,8 @@ class TacticalWeaponContracts(unittest.TestCase):
         self.app.processEvents()
 
     def enter(self, room):
+        while isinstance(self.window.overlay_host.current_page, game.UnlockPage):
+            self.window.overlay_host.current_page.continue_button.click()
         self.window.room_buttons[room].click()
         offer = self.window.item_drafts.pending_offer
         if offer is not None:

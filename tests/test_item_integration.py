@@ -622,6 +622,8 @@ class ItemIntegrationTests(unittest.TestCase):
         editor = self.window._weapon_windows["pen"]
         editor.findChild(QTextEdit).setPlainText("Stale replacement")
         save = next(button for button in editor.findChildren(QPushButton) if button.text() == "Save")
+        close = next(button for button in editor.findChildren(QPushButton) if button.text() == "X")
+        QTest.mouseClick(close, Qt.LeftButton)
         QTest.mouseClick(self.window.room_buttons["Basement"], Qt.LeftButton)
         self.assertIsNone(self.window.draft_page)
         self.assertIsNone(self.window.pending_room_action)
