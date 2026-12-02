@@ -130,3 +130,13 @@ class ItemGridTests(unittest.TestCase):
         self.assertEqual(page.offer_grid.columns, 1)
         self.assertEqual(page.scroll.horizontalScrollBar().maximum(), 0)
         self.assertFalse(any(button.text() == 'Take' for button in page.take_buttons.values()))
+
+    def test_reward_heading_uses_caller_text_without_changing_room_default(self):
+        for heading, expected in ((None, "Found in the Kitchen"), ("Choose a Legendary", "Choose a Legendary")):
+            with self.subTest(heading=heading):
+                page = InlineItemDraftPage(DraftOffer("offer", "Kitchen", ("soul",)),
+                                           ITEM_CATALOGUE, Mock(), Mock(), Mock(),
+                                           reroll_count=0, can_reroll=False, heading=heading)
+                self.pages.append(page)
+                self.assertEqual(page.findChild(QLabel, "inlineItemHeading").text(), expected)
+                self.assertEqual(page.accessibleName(), heading or "Items found in Kitchen")

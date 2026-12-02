@@ -544,7 +544,7 @@ class InlineItemDraftPage(QWidget):
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(12)
         rows.addStretch()
-        heading = QHBoxLayout()
+        heading_row = QHBoxLayout()
         title = self._label(heading or f"Found in the {offer.room_id}", self._title_font)
         title.setObjectName("inlineItemHeading")
         heading_font = QFont(self._title_font)
@@ -553,11 +553,11 @@ class InlineItemDraftPage(QWidget):
         else:
             heading_font.setPointSizeF(heading_font.pointSizeF() + 3)
         InventoryPage._font(title, heading_font)
-        heading.addWidget(title, 1)
+        heading_row.addWidget(title, 1)
         self.help_button = self._button("?", "inlineItemHelpToggle", "Help with room items")
         self.help_button.setCheckable(True)
-        heading.addWidget(self.help_button, 0, Qt.AlignTop)
-        rows.addLayout(heading)
+        heading_row.addWidget(self.help_button, 0, Qt.AlignTop)
+        rows.addLayout(heading_row)
         count = "item" if picks_remaining == 1 else "items"
         status = self._label(
             status_text or f"Choose {picks_remaining} {count}. Rerolls remaining: {reroll_count}.",
