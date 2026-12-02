@@ -75,7 +75,7 @@ UNLOCK_GOALS.update({
     "deepfake_photo": "Caught in 4K: survive an actual vote after a genuine Camera photographed you with someone you killed later that night.",
     "borrowed_time": "Have Tea Service and Bottled Thunder active in the same night.",
     "pocket_dimension": "Win a run holding at least three unused item types.",
-    "proposal_ring": "Use Cupid's Dare.",
+    "proposal_ring": "Available from the start.",
     "show_of_hands": "Available from the start.",
     "loan_shark": "Available from the start.",
     "hot_potato": "Take a Red Glove punch, then survive that vote.",

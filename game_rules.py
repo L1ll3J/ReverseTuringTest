@@ -932,11 +932,24 @@ class PlayerItemRules:
                 "item:" + (activation_id or uuid4().hex), loser, context.day,
                 self.owner_id if loser.body_id == actor.body_id else None, cause=cause,
                 caused_by_owner_id=self.owner_id, phase=context.phase)
+            public_text = None
+            if entry.item_id == "revolver":
+                public_text = f"{actor.perceived_name} fires a revolver at {target.perceived_name}."
+            elif entry.item_id == "spin_the_dagger":
+                public_text = (
+                    f"{actor.perceived_name} takes a dagger from their pocket, lays it flat on the ground and spins it.\n\n"
+                    f"The blade slows until its point settles on {loser.perceived_name}.\n\n"
+                    f"Without a word, {loser.perceived_name} reaches for the dagger. They turn the blade towards themselves "
+                    "and drive it into their body.")
             effect = self._event("immediate_death_resolved", context.day, **values,
                                  subject_body_id=loser.body_id, death_decision=decision,
-                                 public_text=(f"{actor.perceived_name} fires a revolver at {target.perceived_name}."
-                                              if entry.item_id == "revolver" else None))
+                                 public_text=public_text)
             consequences = decision.events
+            if entry.item_id == "spin_the_dagger" and decision.protection_item_id == "guardian_angel":
+                observation_values = {**values, "target_body_id": loser.body_id,
+                                      "target_name": loser.perceived_name}
+                consequences += (self._event("item_observation", context.day, **observation_values,
+                                             public_text="The dagger is gone. There is no stab wound."),)
         else:
             raise AssertionError("A registered item has no effect implementation")
         events = (effect, *consequences, self._event("item_used", context.day, **values))

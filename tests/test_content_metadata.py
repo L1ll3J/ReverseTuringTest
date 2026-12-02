@@ -15,13 +15,13 @@ class ContentMetadataTests(unittest.TestCase):
         items = {entry.content_id: entry for entry in CONTENT_CATALOGUE if entry.category == "item"}
         self.assertEqual(tuple(items), tuple(item_id for item_id, item in ITEM_CATALOGUE.items() if not item.retired))
         self.assertEqual(len(items), 47)
-        self.assertEqual(sum(entry.default for entry in items.values()), 34)
+        self.assertEqual(sum(entry.default for entry in items.values()), 35)
         self.assertTrue(items["love_potion"].default)
         self.assertTrue(items["soul"].default)
         self.assertTrue(items["cupids_dare"].default)
         self.assertIsNone(items["cupids_dare"].unlock_rule)
         for item_id in ("guardian_angel", "mass_discombobulator", "loan_shark", "show_of_hands",
-                        "booby_trap", "revolver"):
+                        "booby_trap", "revolver", "proposal_ring"):
             self.assertTrue(items[item_id].default)
             self.assertIsNone(items[item_id].unlock_rule)
             self.assertEqual(UNLOCK_GOALS[item_id], "Available from the start.")
@@ -41,7 +41,6 @@ class ContentMetadataTests(unittest.TestCase):
     def test_optional_routes_use_completed_conditions_and_enable_only_after_unlock(self):
         routes = {
             "red_glove": "survived_stolen_self_vote",
-            "proposal_ring": "cupid_used",
             "deepfake_photo": "survived_camera_victim_vote",
             "long_stick": "own_placed_hazard_triggered",
             "borrowed_time": "tea_and_thunder_same_night",

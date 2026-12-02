@@ -89,6 +89,10 @@ class ExpandedItemRulesTests(unittest.TestCase):
                     "majority_charter": ("The next execution requires more than half of eligible voting weight.", None),
                     "coalition_contract": ("Alex's next ballot will follow Jerry's ballot.", None),
                     "revolver": ("Alex fires a revolver at Jerry.", None),
+                    "spin_the_dagger": (
+                        "Alex takes a dagger from their pocket, lays it flat on the ground and spins it.\n\n"
+                        "The blade slows until its point settles on Alex.\n\n"
+                        "Without a word, Alex reaches for the dagger. They turn the blade towards themselves and drive it into their body.", None),
                     "throw_voice": (None, 'You heard your own voice say: "I heard the window open." You did not say those words.'),
                     "divine_revelation": (None, 'You hear a voice inside your mind that seems to come from a higher power: "I heard the window open."'),
                     "dark_whisper": ('Everyone hears the unmistakeable voice of the dead Hank, loudly and clearly they speak:\n\n"I heard the window open."', None),

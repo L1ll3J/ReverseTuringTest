@@ -1,7 +1,8 @@
 """Offline contracts for consequence timing, tally rules and reward isolation."""
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 import random
 import unittest
+from unittest.mock import patch
 from catalogue_progress import CatalogueProgress
 from game_rules import BodyState, DeathCause, ItemRuleError, ItemUseContext, PlayerItemRules
 from items import DraftState, Inventory, InventoryError
@@ -42,6 +43,68 @@ class ConsequenceRulesTests(unittest.TestCase):
         result = self.rules.resolve_vote("v", {"p": "NONE", "a": "NONE", "b": "NONE"})
         self.assertEqual(result.outcome, "tie")
         self.assertEqual(result.tied_targets, ("a", "b", "p"))
+
+    def test_dagger_public_action_is_exact_immutable_and_replays_without_rerolling(self):
+        entry = self.inventory.grant("spin_the_dagger")
+        with patch.object(self.rules._rng, "choice", return_value=self.bodies[1]) as choose:
+            events = self.rules.use_item(entry.instance_id, self.context, activation_id="spin")
+            replay = self.rules.use_item(entry.instance_id, self.context, activation_id="spin")
+        event = events[0]
+        self.assertEqual(event.public_text,
+            "Pat takes a dagger from their pocket, lays it flat on the ground and spins it.\n\n"
+            "The blade slows until its point settles on Alice.\n\n"
+            "Without a word, Alice reaches for the dagger. They turn the blade towards themselves and drive it into their body.")
+        self.assertEqual(event.subject_body_id, "a")
+        self.assertTrue(event.death_decision.killed)
+        self.assertEqual(event.death_decision.cause, DeathCause.GAMBLE)
+        self.assertEqual(replay[0].event_id, event.event_id)
+        self.assertEqual(replay[0].public_text, event.public_text)
+        self.assertEqual(replay[0].subject_body_id, event.subject_body_id)
+        self.assertFalse(replay[0].death_decision.is_new)
+        self.assertEqual(replace(replay[0].death_decision, is_new=True), event.death_decision)
+        choose.assert_called_once()
+        with self.assertRaises(FrozenInstanceError):
+            event.public_text = "Changed"
+
+    def test_dagger_can_select_player_and_guardian_preserves_stabbing_without_claiming_death(self):
+        for protected in (False, True):
+            with self.subTest(protected=protected):
+                inventory = Inventory("owner")
+                rules = PlayerItemRules("owner", inventory, random.Random(1), guardian_scope="body")
+                if protected:
+                    rules.use_item(inventory.grant("guardian_angel").instance_id, self.context)
+                with patch.object(rules._rng, "choice", return_value=self.bodies[0]):
+                    events = rules.use_item(inventory.grant("spin_the_dagger").instance_id, self.context)
+                event = events[0]
+                self.assertEqual(event.subject_body_id, "p")
+                self.assertIn("its point settles on Pat.", event.public_text)
+                self.assertIn("Without a word, Pat reaches for the dagger.", event.public_text)
+                self.assertNotIn("dies", event.public_text)
+                self.assertEqual(event.death_decision.prevented, protected)
+                self.assertEqual(event.death_decision.killed, not protected)
+                self.assertEqual(event.death_decision.cause, DeathCause.GAMBLE)
+                self.assertEqual(any(value.event_type == "guardian_intervened" for value in events), protected)
+                observations = [value for value in events if value.event_type == "item_observation"]
+                self.assertEqual(len(observations), int(protected))
+                if protected:
+                    self.assertEqual([value.event_type for value in events],
+                                     ["immediate_death_resolved", "guardian_intervened", "item_observation", "item_used"])
+                    self.assertEqual(observations[0].public_text, "The dagger is gone. There is no stab wound.")
+                    self.assertEqual((observations[0].target_body_id, observations[0].target_name), ("p", "Pat"))
+                    self.assertIsNone(observations[0].death_decision)
+
+    def test_dagger_guardian_followup_captures_selected_guest_and_replays_once(self):
+        self.rules._body_protections.add("a")
+        entry = self.inventory.grant("spin_the_dagger")
+        with patch.object(self.rules._rng, "choice", return_value=self.bodies[1]) as choose:
+            events = self.rules.use_item(entry.instance_id, self.context, activation_id="saved-spin")
+            replay = self.rules.use_item(entry.instance_id, self.context, activation_id="saved-spin")
+        observation, = (value for value in events if value.event_type == "item_observation")
+        self.assertEqual((observation.target_body_id, observation.target_name), ("a", "Alice"))
+        self.assertEqual(observation.public_text, "The dagger is gone. There is no stab wound.")
+        self.assertEqual(tuple(value for value in replay if value.event_type == "item_observation"), (observation,))
+        self.assertFalse(self.rules.guardian_body_ids)
+        choose.assert_called_once()
 
     def test_compulsory_rejects_abstention_and_respects_blocked_weights(self):
         self.use("compulsory_attendance")
