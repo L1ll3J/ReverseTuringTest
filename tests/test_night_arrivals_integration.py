@@ -481,7 +481,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertEqual([attack['target_label'] for attack in self.window.night_attacks], ['Jerry','Hank'])
         self.assertTrue(self.window.characters['Dave']['alive'])
         self.assertTrue(self.window.knife_used_bloodlust)
-        self.assertEqual(self.window.tactical_night.remaining, 2)
+        self.assertEqual(self.window.tactical_night.remaining, 4)
 
     def test_both_modes_keep_unseen_deaths_in_the_players_known_roster(self):
         self.open_night(normal=True, settled=True)

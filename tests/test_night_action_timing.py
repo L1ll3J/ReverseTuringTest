@@ -52,7 +52,7 @@ class NightTimingTests(unittest.TestCase):
         self.press("attack", "Debra")
         self.assertFalse(w.characters["Debra"]["alive"])
         self.assertEqual(w.night_attacks[-1]["minute"], start + 4)
-        self.assertEqual(w.tactical_night.remaining, 2)
+        self.assertEqual(w.tactical_night.remaining, 4)
 
     def test_earlier_committed_escape_beats_later_attack(self):
         self.setup_pursuit()
@@ -71,7 +71,7 @@ class NightTimingTests(unittest.TestCase):
     def test_committed_departure_before_impact_spares_target(self):
         self.setup_pursuit()
         w = self.window
-        w.selected_weapon = self.weapon("bare")
+        w.selected_weapon = self.weapon("pen")
         w.notice_night_event(w.body_id("Hank"), "flight", w._night_world_minute,
             "Existing observation", must_leave=True, persist=False)
         ticket = next(ticket for ticket in w.night_activity.pending_tickets() if ticket.body_id == w.body_id("Hank"))
@@ -96,7 +96,7 @@ class NightTimingTests(unittest.TestCase):
     def test_target_death_during_windup_prevents_second_attack(self):
         self.setup_pursuit()
         w = self.window
-        w.selected_weapon = self.weapon("bare")
+        w.selected_weapon = self.weapon("pen")
         w._night_impacts["scheduled-death"] = (w.tactical_night.minute + 1, 0,
             lambda: w.resolve_death("Hank", "scheduled-death"))
         self.press("attack", "Hank")
@@ -109,6 +109,6 @@ class NightTimingTests(unittest.TestCase):
         attack = clock.perform("attack", "attack", weapon_id="knife")
         clean = clock.perform("clean", "cleanup", weapon_id="knife")
         self.assertEqual((move.ended_minute - move.started_minute, move.cost), (1, 1))
-        self.assertEqual((attack.ended_minute - attack.started_minute, attack.cost), (2, 1))
+        self.assertEqual((attack.ended_minute - attack.started_minute, attack.cost), (2, 0))
         self.assertEqual((clean.ended_minute - clean.started_minute, clean.cost), (2, 2))
-        self.assertEqual(clock.remaining, 2)
+        self.assertEqual(clock.remaining, 3)

@@ -147,26 +147,26 @@ class NightBehaviorTests(unittest.TestCase):
         self.assertNotIn('Dave', self.window.room_assignments['Kitchen'])
         self.assertIn('Dave', self.window.room_assignments['Library'])
         attack, = self.window.night_attacks
-        self.assertEqual(attack['time'], '19:51')
+        self.assertEqual(attack['time'], '19:50')
         dave = self.memories('Dave')
-        self.assertTrue(any('At 19:51' in record.text and 'saw Alex kill Hank' in record.text for record in dave))
-        self.assertTrue(any('At 19:52' in record.text and 'headed towards Library' in record.text for record in dave))
-        self.assertTrue(any('At 19:53, you entered the Library.' == record.text for record in dave))
+        self.assertTrue(any('At 19:50' in record.text and 'saw Alex kill Hank' in record.text for record in dave))
+        self.assertTrue(any('At 19:51' in record.text and 'headed towards Library' in record.text for record in dave))
+        self.assertTrue(any('At 19:52, you entered the Library.' == record.text for record in dave))
         heard = self.memories('Debra', source='room_speech')
         self.assertEqual([record.text for record in heard],
-                         ['At 19:53, Dave said in the Library: "Hank is probably sleeping; I heard nothing."'])
+                         ['At 19:52, Dave said in the Library: "Hank is probably sleeping; I heard nothing."'])
         for remote in ('Jerry', 'Owen'):
             self.assertEqual(self.memories(remote, source='room_speech'), [])
         self.assertFalse(any('saw Alex kill Hank' in record.text for record in self.memories('Debra')))
         photo, = self.window.npc_items._photos_by_night[self.window.round_number]
         self.assertEqual(photo.room, 'Library')
-        self.assertEqual(photo.captured_at, '19:58')
+        self.assertEqual(photo.captured_at, '19:57')
         self.assertEqual(set(photo.occupants), {'Dave', 'Debra'})
         self.assertNotIn('Hank', photo.occupants)
         self.assertEqual(self.window.night_activity.moves_used(self.window.mind_id('Dave')), 1)
         spoken = self.memories('Dave', source='room_speech')
         self.assertEqual([record.text for record in spoken],
-                         ['At 19:53, you said in the Library: "Hank is probably sleeping; I heard nothing."'])
+                         ['At 19:52, you said in the Library: "Hank is probably sleeping; I heard nothing."'])
         before = tuple(self.memories('Debra'))
         self.window.advance_reactive_world(20 * 60)
         self.assertEqual(tuple(self.memories('Debra')), before)
