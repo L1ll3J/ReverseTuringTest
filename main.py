@@ -33,6 +33,7 @@ from private_experiences import PrivateExperienceStore
 from catalogue_gameplay import CatalogueGameplay
 from item_playstyles_gameplay import ItemPlaystylesGameplay
 from voting_gameplay import VotingGameplay
+from item_reward_gameplay import ItemRewardGameplay
 from catalogue_progress import CatalogueProgress
 from muffled import TONES, TONE_LABELS, muffled_sound
 from progression import ProfileStore, ProfileSnapshot, ProgressEvent, ProfileError
@@ -130,7 +131,7 @@ class AIWorker(QThread):
             self.result_ready.emit(result)
 
 
-class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
+class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
     development_trace_notice = pyqtSignal(str, str)
     history_record_added = pyqtSignal(object)
     night_arrival_resolved = pyqtSignal(object)
@@ -164,6 +165,7 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
         self.profile_store = ProfileStore(os.getenv("ALIBAI_PROFILE_PATH") or None, CONTENT_CATALOGUE)
         self.profile = ProfileSnapshot()
         self.pending_progress = []
+        self.pending_banked_rewards = []
         self.resize(800, 600)
 
         # weapon registry (easy to extend)
@@ -274,6 +276,10 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
         self._round_robin_day = None
         self._round_robin_spoken = set()
         self._tea_interval = None
+        self._loan_context = None
+        self._loan_page = None
+        self._pocket_pending = None
+        self._bank_delivery_pending = False
         self._slip_bruises = set()
         self.soul_resolver = SoulResolver()
         self.voodoo_resolver = VoodooResolver()
@@ -583,6 +589,10 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
         self.progress_notice.show()
 
     def retry_progress(self):
+        if not self.retry_pending_banked_rewards():
+            return
+        if self._bank_delivery_pending and not self.deliver_banked_reward():
+            return
         if self.flush_progress() and self.load_profile():
             self.progress_retry_button.hide()
             if self.phase == "weapon_select":
@@ -671,6 +681,7 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
     def cancel_item_offer(self):
         """Invalidate an obsolete phase's offer without accepting its room action."""
         self.pending_room_action = None
+        self.cancel_loan_offer()
         self._draft_room_selection_visible = False
         self._draft_message_log_visible = False
         if self.item_drafts is not None and self.item_drafts.pending_offer is not None:
@@ -737,9 +748,9 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
         self.overlay_host.resume_unlocks()
 
     def can_use_items(self):
-        return ((self.phase == "conversation" and not self.ai_busy and not self.game_over and self.player_alive)
+        return (self._loan_context is None and ((self.phase == "conversation" and not self.ai_busy and not self.game_over and self.player_alive)
                 or (self.phase == "action" and self.tactical_night is not None
-                    and self.tactical_available() and self.tactical_night.can_perform("item")))
+                    and self.tactical_available() and self.tactical_night.can_perform("item"))))
 
     def update_inventory_button(self):
         if not hasattr(self, "inventory_button"):
@@ -769,6 +780,8 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
         unavailable.update({item_id: "Not available in this development build yet."
                        for item_id in OPTIONAL_ITEM_NARRATION_PENDING})
         options["living_pair"] = options["living_body"]
+        options["inventory_item"] = [(entry.instance_id, ITEM_CATALOGUE[entry.item_id].name)
+                                     for entry in self.inventory.entries if entry.item_id != "pocket_dimension"]
         scoped_targets = {}
         if self.phase == "action":
             scoped_targets['night_roster'] = self.item_known_night_targets()
@@ -802,13 +815,18 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
                               minute=self.tactical_night.minute if self.phase == "action" else None,
                               body_rooms=self.item_night_snapshot() if self.phase == "action" else (),
                               known_target_body_ids=tuple(body for body, _ in self.item_known_night_targets())
-                              if self.phase == "action" else ())
+                              if self.phase == "action" else (),
+                              bank_slot_available=self.pocket_slot_available())
 
-    def use_inventory_item(self, instance_id, target_body_id=None, *, secondary_body_id=None, message=None, room_id=None, activation_id=None):
+    def use_inventory_item(self, instance_id, target_body_id=None, *, secondary_body_id=None, message=None, room_id=None, activation_id=None, target_instance_id=None):
         if not self.can_use_items():
             return False
         activation_id = activation_id or uuid4().hex
-        context = self.item_activation_contexts.get(activation_id) or self.item_use_context()
+        try:
+            context = self.item_activation_contexts.get(activation_id) or self.item_use_context()
+        except ProfileError as error:
+            self.show_profile_error(str(error))
+            return False
         try:
             item_id = self.item_rules.activation_item_id(activation_id)
             if item_id is None:
@@ -825,8 +843,8 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
             events = self.item_rules.use_item(instance_id, context, target_body_id,
                                              secondary_body_id=secondary_body_id,
                                              message=message, room_id=room_id, drafts=self.item_drafts,
-                                             activation_id=activation_id)
-        except (ItemRuleError, InventoryError) as error:
+                                             activation_id=activation_id, target_instance_id=target_instance_id)
+        except (ItemRuleError, InventoryError, ProfileError) as error:
             self.secondary_output_area.setText(str(error))
             self.secondary_output_area.show()
             if self.inventory_page is not None:
@@ -854,6 +872,8 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
         fresh_events = tuple(event for event in events if event.event_id not in self.applied_item_events)
         death_applied = self.apply_item_events(events)
         self.trace_action("inventory_item_used", events=events)
+        if self.begin_special_item_reward(fresh_events, night_action):
+            return True
         if night_action is not None:
             self.advance_reactive_world(night_action.ended_minute, lambda: self.finish_night_item(night_action))
             return True
@@ -941,6 +961,7 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
                             self.perceived_name(decision.target_body_id))
             self.apply_catalogue_event(event, personal_data, personal_handle)
             self.apply_playstyles_event(event, personal_data, personal_handle)
+            self.remember_reward_event(event)
             self.applied_item_events.add(event.event_id)
             self.trace.record("item_effect", {"event": event})
             recipient = self.label_for_body(event.target_body_id)
@@ -1365,6 +1386,10 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
         return result
 
     def overlay_page_closed(self, title):
+        if title == "Loan Shark" and self._loan_context is not None:
+            offer = self.item_drafts.pending_offer
+            if offer is not None:
+                self.skip_loan_offer(offer.offer_id)
         if title == "Inventory":
             self.inventory_page = None
         elif title == "Transcript":
@@ -2849,6 +2874,7 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
         self.run_item_pool = tuple(item_id for item_id in available_content(self.profile, "item")
                                    if item_id not in OPTIONAL_ITEM_NARRATION_PENDING)
         self.item_drafts = DraftState(self.player_owner_id, self.run_item_pool)
+        self.deliver_banked_reward()
         self.inventory_button.show()
         self.selected_weapon = weapon
         self.trace_action("weapon_selected", weapon_id=weapon["id"])
@@ -4821,6 +4847,7 @@ class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, Nigh
         self.update_inventory_button()
         won = self.player_alive and sum(data["alive"] for name, data in self.characters.items()
                                         if name != self.player_name) <= 1
+        self.complete_pocket_run(won)
         if won and len(self.used_item_types) >= 3:
             self.queue_progress("three_item_types_victory")
         if won and self.coin_survived_this_run:

@@ -451,6 +451,9 @@ class InventoryPage(QWidget):
                     kwargs["secondary_body_id"] = second.currentData()
                 if room_box is not None:
                     kwargs["room_id"] = room_box.currentData()
+                if kind == "inventory_item":
+                    kwargs["target_instance_id"] = target_id
+                    target_id = None
                 if kind == "room":
                     kwargs["room_id"] = target_id
                     target_id = None
@@ -493,13 +496,14 @@ class InlineItemDraftPage(QWidget):
 
     def __init__(self, offer, definitions, on_take, on_reroll, on_leave, *,
                  reroll_count, can_reroll, picks_remaining=1,
-                 body_font=None, title_font=None, parent=None):
+                 body_font=None, title_font=None, parent=None, heading=None, status_text=None,
+                 leave_text="Leave these behind"):
         super().__init__(parent)
         if not all(callable(callback) for callback in (on_take, on_reroll, on_leave)):
             raise TypeError("Room rewards require take, reroll and leave callbacks")
         self.setObjectName("inlineItemDraftPage")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setAccessibleName(f"Items found in {offer.room_id}")
+        self.setAccessibleName(heading or f"Items found in {offer.room_id}")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self._body_font = QFont(body_font if body_font is not None else
                                 QFontDatabase.systemFont(QFontDatabase.GeneralFont))
@@ -541,7 +545,7 @@ class InlineItemDraftPage(QWidget):
         rows.setSpacing(12)
         rows.addStretch()
         heading = QHBoxLayout()
-        title = self._label(f"Found in the {offer.room_id}", self._title_font)
+        title = self._label(heading or f"Found in the {offer.room_id}", self._title_font)
         title.setObjectName("inlineItemHeading")
         heading_font = QFont(self._title_font)
         if heading_font.pixelSize() > 0:
@@ -556,7 +560,7 @@ class InlineItemDraftPage(QWidget):
         rows.addLayout(heading)
         count = "item" if picks_remaining == 1 else "items"
         status = self._label(
-            f"Choose {picks_remaining} {count}. Rerolls remaining: {reroll_count}.",
+            status_text or f"Choose {picks_remaining} {count}. Rerolls remaining: {reroll_count}.",
             self._body_font,
         )
         status.setObjectName("inlineItemStatus")
@@ -650,7 +654,7 @@ class InlineItemDraftPage(QWidget):
             contents.addLayout(footer)
             self.offer_grid.add_card(take)
         self.leave_button = self._button(
-            "Leave these behind", "inlineItemLeave", "Leave the remaining items behind",
+            leave_text, "inlineItemLeave", leave_text,
         )
         self.leave_button.clicked.connect(lambda _checked=False: on_leave(offer_id))
         self.leave_button.setStyleSheet('''
