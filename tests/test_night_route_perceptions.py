@@ -56,6 +56,30 @@ class RoutePerceptionTests(unittest.TestCase):
         host.register_route_journey('return', 'a', 'Cellar', None, 1144, 1145)
         self.assertEqual(host.remember_night_record.call_count, 2)
 
+    def test_retry_keeps_departure_identity_after_appearance_and_mind_change(self):
+        host = Perceptions()
+        args = ('one', 'a', None, 'Kitchen', 1140, 1141)
+        original = host.register_route_journey(*args)
+        host.names['a'] = 'Different face'
+        host.owners['a'] = 'different-mind'
+        self.assertIs(host.register_route_journey(*args), original)
+        with self.assertRaises(ValueError):
+            host.register_route_journey('one', 'a', None, 'Attic', 1140, 1141)
+
+    def test_cellar_to_interior_crossing_is_seen_only_when_it_reaches_outside(self):
+        host = Perceptions()
+        host.night_people.return_value = (('b', 'mind-b', 'Dave'),)
+        host.register_route_journey('crossing', 'a', 'Cellar', 'Kitchen', 1140, 1141)
+        host.remember_night_record.assert_not_called()
+        host.publish_route_observations(Fraction(4561, 4), inclusive=False)
+        host.remember_night_record.assert_not_called()
+        host.publish_route_observations(Fraction(4561, 4))
+        host.remember_night_record.assert_called_once()
+        self.assertEqual(host.remember_night_record.call_args.args[2],
+            'At 19:00, you saw Hank enter the house through the front door.')
+        host.publish_route_observations(1141)
+        self.assertEqual(host.remember_night_record.call_count, 1)
+
     def test_reciprocal_local_encounter_is_permanent_frozen_and_replay_safe(self):
         host = Perceptions()
         host.register_pair()

@@ -166,6 +166,31 @@ class OutdoorNightWorldTests(unittest.TestCase):
         self.assertEqual(photo.room, 'Kitchen')
         self.assertEqual(photo.captured_at, w.tactical_night.time)
 
+    def test_final_world_continuation_dispatches_one_queued_move_without_manual_drain(self):
+        w = self.opening()
+        original = w.advance_reactive_world
+        pending = []
+        def hold(until, continuation=None):
+            w._night_work_busy = True
+            pending.append((until, continuation))
+            w.refresh_night_actions()
+        with patch.object(w, 'advance_reactive_world', side_effect=hold):
+            w.tactical_move('Kitchen')
+            w.tactical_move('Library')
+            self.assertEqual(w.night_movement_intents.pending.destination, 'Library')
+            self.assertEqual(w.tactical_night.remaining, 5)
+            until, continuation = pending.pop(0)
+            original(until, continuation)
+            self.assertIsNone(w.night_movement_intents.pending)
+            self.assertEqual(w.tactical_night.remaining, 4)
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(w.night_arrivals.committed_room, None)
+            until, continuation = pending.pop(0)
+            original(until, continuation)
+        self.assertEqual(w.night_arrivals.committed_room, 'Library')
+        self.assertFalse(w._night_player_in_transit)
+        self.assertEqual(len(w.night_journeys.journeys), 2)
+
     def test_actual_departure_registers_once_and_publication_precedes_entry(self):
         w = self.opening()
         first = w.night_arrivals.events[0]
