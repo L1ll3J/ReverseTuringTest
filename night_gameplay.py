@@ -378,13 +378,32 @@ class NightGameplay:
         else:
             self.complete_night_aftermath()
 
+    @staticmethod
+    def compelled_attack_records(attack, observer_body):
+        """Render the compelled participant's experience and shareable account together."""
+        if attack['weapon_id'] != 'blackmagic' or observer_body != attack['attacker_body_id']:
+            return None
+        time, room = attack['time'], attack['room']
+        controller, target = attack['player_name'], attack['target_name']
+        experience = (f'At {time}, you felt your body move against your will, compelled by {controller}. '
+                      f'You attacked {target} in the {room}.')
+        account = f'At {time}, {controller} compelled me to attack {target} in the {room}.'
+        if attack['killed']:
+            outcome = f' {target} died.'
+            experience += outcome
+            account += outcome
+        return experience, account
+
     def remember_attack_snapshot(self, attack):
         room, killer, target = attack['room'], attack['attacker_name'], attack['target_name']
         killed = attack['killed']
         for mind, body, observer in attack['observers']:
             if mind == self.player_owner_id:
                 continue
-            if attack.get('deferred') and body == attack['target_body_id']:
+            compelled = self.compelled_attack_records(attack, body)
+            if compelled is not None:
+                text = compelled[0]
+            elif attack.get('deferred') and body == attack['target_body_id']:
                 text = (f"At {attack['time']}, you shared a pleasant encounter with {killer} in the {room}. "
                         f'You remember feeling mildly warmer towards {killer} afterwards.')
             elif attack['weapon_id'] == 'stopwatch' and body != attack['target_body_id']:
@@ -406,10 +425,8 @@ class NightGameplay:
                 text = f'At {attack["time"]}, you saw {killer} {outcome} {target} in the {room}.'
                 if not killed:
                     text += f' Against all expectation, {target} survived.'
-            if attack['weapon_id'] == 'blackmagic' and body == attack['attacker_body_id']:
-                text += f' You felt your body move against your will, compelled by {attack["player_name"]}.'
             self.remember_private(self.mind_data[mind], observer, 'experience', text)
-            self.notice_attack_reaction(attack, mind, text)
+            self.notice_attack_reaction(attack, mind, text, observer_body=body)
             if attack['player_attack'] and attack['weapon_id'] != 'c4' and body != attack['target_body_id']:
                 self.witness_body_ids.add(self.identity_state.body_for_mind(mind))
 

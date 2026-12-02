@@ -505,7 +505,7 @@ class NightBehavior:
                     (f'At {event.time}, you heard thunder outside.' if kind == SoundKind.THUNDER else
                      f'At {event.time}, you heard an explosion from inside the house.'), 'hearing')
 
-    def notice_attack_reaction(self, attack, mind, text):
+    def notice_attack_reaction(self, attack, mind, text, *, observer_body):
         body = self.identity_state.body_for_mind(mind)
         time = attack['time']
         minute = int(time[:2]) * 60 + int(time[3:])
@@ -515,7 +515,10 @@ class NightBehavior:
                 account=f'At {time}, I shared a pleasant encounter with {killer} in the {room}.',
                 mind=mind, persist=False)
             return
-        if attack['weapon_id'] == 'stopwatch':
+        compelled = self.compelled_attack_records(attack, observer_body)
+        if compelled is not None:
+            account = compelled[1]
+        elif attack['weapon_id'] == 'stopwatch':
             account = f'At {time}, I remember a struggle involving {killer} and {target} in the {room}, but its details are blurred.'
         elif attack['weapon_id'] == 'c4':
             account = f'At {time}, an explosion struck the {room}.'
