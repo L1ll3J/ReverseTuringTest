@@ -14,7 +14,7 @@ UNLOCK_GOALS = {
     "stopwatch": "Survive a vote while a living witness has seen you kill.",
     "voodoo": "Use Soul Transfusion, then kill your former body the following night.",
     "guardian_angel": "Survive using an (Un)Lucky Coin, then finish that run alive.",
-    "booby_trap": "Kill the suspect marked with Watch This Drive in the next action phase.",
+    "booby_trap": "Kill the suspect marked with Hold My Beer in the next action phase.",
     "presidential_decree": "Survive a vote where your Spare Paper copies counted.",
     "occult_ritual": "Kill a suspect in the room you assigned them with Room Reservation.",
     "spin_the_dagger": "Win a run after using three different item types.",
@@ -29,11 +29,15 @@ UNLOCK_GOALS = {
 }
 
 ITEM_UNLOCK_RULES = {
+    "long_stick": UnlockRule("own_placed_hazard_triggered", 1),
+    "backwards_crown": UnlockRule("survived_zero_votes", 1),
+    "can_of_laughter": UnlockRule("banana_after_survived_vote", 1),
+    "golden_handshake": UnlockRule("legendary_loan_accepted", 1),
     "proposal_ring": UnlockRule("cupid_used", 1),
     "show_of_hands": UnlockRule("survived_proxy_paper_vote", 1),
     "loan_shark": UnlockRule("three_item_types_used", 1),
     "hot_potato": UnlockRule("survived_punched_vote", 1),
-    "false_moustache": UnlockRule("survived_throw_voice_vote", 1),
+    "false_moustache": UnlockRule("former_body_voice_used", 1),
     "red_glove": UnlockRule("survived_stolen_self_vote", 1),
     "cupids_dare": UnlockRule("love_and_soul_used", 1),
     "letter_of_introduction": UnlockRule("two_banana_recipients", 1),
@@ -69,7 +73,11 @@ UNLOCK_GOALS.update({
     "show_of_hands": "Survive a vote where a stolen ballot and your Spare Paper copies both counted.",
     "loan_shark": "Use three different item types in one run.",
     "hot_potato": "Take a Red Glove punch, then survive that vote.",
-    "false_moustache": "Use Throw Voice, then survive that vote.",
+    "false_moustache": "Use Soul Transfusion, then Throw Voice as your still-living former body.",
+    "long_stick": "Personally trigger your own placed Chime, Peel or Booby Trap.",
+    "backwards_crown": "Survive an actual vote with zero effective votes against you.",
+    "can_of_laughter": "Give a banana after surviving an actual vote in the same run.",
+    "golden_handshake": "Accept a Legendary item from Loan Shark.",
     "cupids_dare": "Available from the start.",
 })
 

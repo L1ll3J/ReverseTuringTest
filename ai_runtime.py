@@ -175,7 +175,10 @@ class AIRuntime:
         eligible = self._eligible_targets(context)
         if context.vote_nominees is not None:
             eligible = tuple(name for name in eligible if name in context.vote_nominees)
-        output_schema = _schema("CharacterVote", target=(_literal((*eligible, "NONE")), ...))
+        choices = (*eligible, "NONE") if context.abstention_allowed else eligible
+        if not choices:
+            raise AIRequestError("There are no legal ballot targets.")
+        output_schema = _schema("CharacterVote", target=(_literal(choices), ...))
         messages = render_character_messages(context)
         result = self._request(
             self.config.vote_model,
