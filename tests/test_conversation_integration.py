@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import QApplication
 import ai_runtime
 import main as game
 from tests.offline_night import offline_night_decisions
-from ai_context import MemoryRecord, render_character_context
+from ai_context import MemoryRecord, render_character_context, render_character_messages
 from game_rules import MUFFLED_SPEECH
 from muffled import muffled_sound
 
@@ -267,13 +267,13 @@ class ConversationIntegrationTests(unittest.TestCase):
         self.assertFalse(self.window.ai_busy)
         self.assertTrue(self.window.pass_button.isEnabled())
         self.assertEqual({call.args[0].character for call in self.speech.call_args_list}, {"Dave", "Hank", "Jerry"})
-        self.assertEqual(self.selector.call_count, 1)
+        self.assertEqual(self.selector.call_count, 2)
         self.preparation_paused = True
         self.window.pass_conversation()
         self.assertEqual(len(self.window.public_dialogue), len(before) + 1)
-        self.assertEqual(self.speech.call_count, 3)
-        self.assertEqual(self.selector.call_count, 1)
-        self.assertIsNone(self.window.turn_preparation.ready)
+        self.assertEqual(self.speech.call_count, 6)
+        self.assertEqual(self.selector.call_count, 2)
+        self.assertIsNotNone(self.window.turn_preparation.ready)
 
     def test_pass_joins_inflight_pipeline_and_finished_worker_prepares_following_turn(self):
         self.free_floor()
@@ -289,8 +289,202 @@ class ConversationIntegrationTests(unittest.TestCase):
         self.cached()
         self.assertGreater(self.window.turn_preparation.ready.ticket_id, first)
         self.assertEqual(len(self.window.public_dialogue), 2)
+        self.assertEqual(self.speech.call_count, 9)
+        self.assertEqual(self.selector.call_count, 3)
+
+    def test_two_private_turns_use_only_selected_speech_and_preserve_author_roles(self):
+        self.free_floor()
+        before = self.window.group_turn_snapshot()
+        self.selector.side_effect = lambda _state, _events, _dialogue, proposals: "Hank"
+        self.prepare()
+        self.cached()
+        self.assertEqual(self.window.group_turn_snapshot(), before)
+        self.assertEqual(self.window.turn_preparation.depth, 2)
+        self.assertEqual(self.speech.call_count, 6)
+        second = self.window.turn_preparation.tail.snapshot
+        for context in second.contexts:
+            self.assertEqual(context.dialogue[-1].text, "Hank draft")
+            self.assertEqual(context.dialogue[-1].speaker_mind_id, self.window.mind_id("Hank"))
+            self.assertEqual(render_character_messages(context)[-1]["role"],
+                             "assistant" if context.character == "Hank" else "user")
+        self.assertEqual(len(self.window.public_dialogue), 1)
+        self.assertEqual(self.window.weapon_aftermath.turn, before.weapon_turn)
+        self.preparation_paused = True
+        self.window.pass_conversation()
+        self.assertEqual(self.window.group_turn_snapshot(), second)
+        self.window.pass_conversation()
         self.assertEqual(self.speech.call_count, 6)
         self.assertEqual(self.selector.call_count, 2)
+        self.assertEqual(len(self.window.public_dialogue), 3)
+
+    def test_round_robin_projection_never_mutates_real_floor_before_commit(self):
+        self.free_floor()
+        self.window._round_robin_day = 1
+        self.window._round_robin_spoken = {self.window.mind_id("Dave")}
+        self.prepare()
+        self.cached()
+        self.assertEqual(self.window._round_robin_spoken, {self.window.mind_id("Dave")})
+        self.assertEqual([context.character for context in self.window.turn_preparation.tail.snapshot.contexts], ["Jerry"])
+        expected = self.window.turn_preparation.tail.snapshot
+        self.preparation_paused = True
+        self.window.pass_conversation()
+        self.assertEqual(self.window.group_turn_snapshot(), expected)
+        self.assertEqual(self.window._round_robin_spoken,
+                         {self.window.mind_id("Dave"), self.window.mind_id("Hank")})
+
+    def test_player_address_stops_preparation_at_first_or_second_selected_turn(self):
+        self.free_floor()
+        self.speech.side_effect = lambda context: game.SpeechProposal(
+            "Alex" if len(context.dialogue) >= 2 else None, context.character + " asks")
+        self.prepare()
+        self.cached()
+        self.assertEqual(self.window.turn_preparation.depth, 2)
+        self.assertIsNone(self.window.turn_preparation.tail.following_snapshot)
+        self.preparation_paused = True
+        self.window.pass_conversation()
+        self.window.pass_conversation()
+        self.assertTrue(self.window.player_reply_required())
+        self.assertEqual(self.speech.call_count, 6)
+        self.window.append_speech("Alex", "My answer")
+        self.window.append_speech("Dave", "Another account")
+        self.window.run_conversation_loop()
+        self.speech.reset_mock()
+        self.speech.side_effect = lambda context: game.SpeechProposal("Alex", context.character + " asks")
+        self.prepare()
+        self.cached()
+        self.assertEqual(self.window.turn_preparation.depth, 1)
+        self.assertEqual(self.speech.call_count, 3)
+
+    def test_consuming_parent_keeps_inflight_child_and_pass_joins_it(self):
+        self.free_floor()
+        entered, release = Event(), Event()
+        self.releases.append(release)
+
+        def reply(context):
+            if len(context.dialogue) == 2:
+                entered.set()
+                release.wait(4)
+            return self.reply(context)
+
+        self.speech.side_effect = reply
+        self.prepare()
+        self.wait_for(entered.is_set)
+        child = self.window.turn_preparation.active
+        self.preparation_paused = True
+        self.window.pass_conversation()
+        self.assertFalse(child.cancelled.is_set())
+        self.window.pass_conversation()
+        self.assertEqual(self.window.awaiting_preparation, child.identifier)
+        release.set()
+        self.wait_for(lambda: not self.window.active_workers)
+        self.assertEqual(self.speech.call_count, 6)
+        self.assertEqual(self.selector.call_count, 2)
+        self.assertEqual(len(self.window.public_dialogue), 3)
+
+    def test_cancelled_child_drains_before_replacement_group_batch(self):
+        self.free_floor()
+        entered, release = Event(), Event()
+        self.releases.append(release)
+        child_contexts = []
+
+        def reply(context):
+            if len(context.dialogue) == 2:
+                child_contexts.append(context)
+                if len(child_contexts) == 3:
+                    entered.set()
+                release.wait(4)
+            return self.reply(context)
+
+        self.speech.side_effect = reply
+        self.prepare()
+        self.wait_for(entered.is_set)
+        old = self.window.turn_preparation.active
+        self.preparation_paused = True
+        self.window.remember("Hank", "experience", "A changed fact")
+        for _ in range(4):
+            self.window.pass_conversation()
+        self.assertTrue(old.cancelled.is_set())
+        self.assertEqual(self.speech.call_count, 6)
+        self.assertTrue(self.window.ai_busy)
+        release.set()
+        self.wait_for(lambda: not self.window.active_workers)
+        self.assertEqual(self.speech.call_count, 9)
+        self.assertEqual(len(self.window.public_dialogue), 2)
+
+    def test_pocket_discovery_at_commit_discards_child_without_future_private_knowledge(self):
+        self.free_floor()
+        w = self.window
+        body, mind = w.body_id("Hank"), w.mind_id("Hank")
+        w.body_weapons[body] = {"id": "knife"}
+        with patch.object(w.weapon_aftermath.rng, "randint", return_value=1):
+            w.weapon_aftermath.schedule_pocket("test-pocket", body, mind, "knife", description="A private object")
+        self.prepare()
+        self.cached()
+        child = w.turn_preparation.tail
+        self.assertTrue(all("A private object" not in render_character_context(context)
+                            for context in child.snapshot.contexts))
+        self.preparation_paused = True
+        w.pass_conversation()
+        self.assertIsNone(w.turn_preparation.ready)
+        self.assertTrue(any("A private object" in record.text for record in w.characters["Hank"]["experiences"]))
+        self.assertEqual(len(w.public_dialogue), 2)
+
+    def test_child_failure_waits_until_needed_and_does_not_retry_automatically(self):
+        self.free_floor()
+
+        def reply(context):
+            if len(context.dialogue) == 2:
+                raise game.AIRequestError("Child unavailable")
+            return self.reply(context)
+
+        self.speech.side_effect = reply
+        self.prepare()
+        self.wait_for(lambda: self.window.turn_preparation.failure is not None
+                      and self.window.turn_preparation.active is None)
+        self.assertTrue(self.window.retry_button.isHidden())
+        self.assertEqual(self.speech.call_count, 6)
+        self.window.pass_conversation()
+        self.assertTrue(self.window.retry_button.isHidden())
+        self.assertEqual(self.speech.call_count, 6)
+        self.window.pass_conversation()
+        self.assertTrue(self.window.retry_button.isVisible())
+        self.assertEqual(len(self.window.public_dialogue), 2)
+        self.assertEqual(self.speech.call_count, 6)
+
+    def test_full_actual_snapshot_rejects_unannounced_commit_side_effect(self):
+        self.free_floor()
+        self.prepare()
+        self.cached()
+        self.preparation_paused = True
+        with patch.object(self.window, "process_pocket_discoveries", side_effect=lambda:
+                self.window.characters["Hank"]["experiences"].append(
+                    MemoryRecord(1, "experience", "Unprojected knowledge"))):
+            self.window.pass_conversation()
+        self.assertIsNone(self.window.turn_preparation.ready)
+        self.assertEqual(len(self.window.public_dialogue), 2)
+
+    def test_reset_cannot_start_another_group_batch_until_old_workers_drain(self):
+        self.free_floor()
+        release, _seen = self.block_proposals()
+        old = self.window.turn_preparation.active
+        self.window.restart_game()
+        self.window.player_name = "Alex"
+        self.window.characters = {name: {"alive": True, "profile": [], "experiences": [], "dispositions": []}
+                                  for name in ("Dave", "Hank", "Jerry")}
+        self.window.phase = "conversation"
+        self.window.round_number = 1
+        self.window.menu_widget.hide()
+        self.preparation_paused = True
+        self.window.append_speech("Dave", "New run")
+        self.window.run_conversation_loop()
+        self.window.pass_conversation()
+        self.assertTrue(old.cancelled.is_set())
+        self.assertEqual(self.speech.call_count, 3)
+        self.assertTrue(self.window.ai_busy)
+        release.set()
+        self.wait_for(lambda: not self.window.active_workers)
+        self.assertEqual(self.speech.call_count, 6)
+        self.assertEqual(len(self.window.public_dialogue), 2)
 
     def test_interjection_invalidates_old_candidates_but_direct_reply_does_not_wait(self):
         self.free_floor()
@@ -333,8 +527,8 @@ class ConversationIntegrationTests(unittest.TestCase):
         self.assertEqual(self.speech.call_count, 3)
         release.set()
         self.cached()
-        self.assertEqual(self.speech.call_count, 6)
-        self.assertEqual(self.selector.call_count, 1)
+        self.assertEqual(self.speech.call_count, 9)
+        self.assertEqual(self.selector.call_count, 2)
         hank = next(context for context in self.window.turn_preparation.ready.snapshot.contexts if context.character == "Hank")
         self.assertEqual(len(hank.experiences), 5)
 

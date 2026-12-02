@@ -56,6 +56,43 @@ class DirectReplyPolicyTests(unittest.TestCase):
 
 
 class TurnPreparationTests(unittest.TestCase):
+    def test_two_dependent_turns_are_bounded_and_cancelled_child_holds_pipeline(self):
+        state = TurnPreparation()
+        original = snapshot()
+        first = state.reserve(original)
+        state.worker_started(first)
+        proposal = SpeechProposal(None, "Selected")
+        following = original.after_selected("Dave", proposal)
+        self.assertTrue(state.publish(first, original, "Dave", proposal, following))
+        state.worker_finished(first)
+        child = state.reserve(following)
+        state.worker_started(child)
+        self.assertEqual(state.depth, 2)
+        self.assertIsNone(state.reserve(following))
+        self.assertTrue(state.matches(original))
+        state.take(original)
+        self.assertTrue(state.matches(following))
+        state.invalidate()
+        self.assertTrue(child.cancelled.is_set())
+        self.assertIsNone(state.reserve(original))
+        state.worker_finished(child)
+        self.assertIsNotNone(state.reserve(original))
+
+    def test_projection_resets_round_robin_cycle_using_minds_and_keeps_source_immutable(self):
+        original = snapshot()
+        dave = replace(original.contexts[0], mind_id="dave-mind")
+        hank = replace(dave, character="Hank", mind_id="hank-mind")
+        original = replace(original, contexts=(dave, hank), all_contexts=(dave, hank),
+                           perceived_names=(("Dave", "Jerry"),),
+                           round_robin=(frozenset({"dave-mind", "hank-mind"}),))
+        projected = original.after_selected("Dave", SpeechProposal(None, "The chosen line"))
+        self.assertEqual(projected.round_robin, (frozenset({"dave-mind"}),))
+        self.assertEqual(projected.contexts[0].character, "Hank")
+        self.assertEqual(projected.dialogue[-1].speaker, "Jerry")
+        self.assertEqual(projected.dialogue[-1].speaker_mind_id, "dave-mind")
+        self.assertEqual(len(original.dialogue), 1)
+        self.assertIsNone(original.after_selected("Dave", SpeechProposal("Alex", "Answer me")))
+
     def test_slot_held_until_both_stage_workers_finish_even_after_invalidation(self):
         state = TurnPreparation()
         original = snapshot()
