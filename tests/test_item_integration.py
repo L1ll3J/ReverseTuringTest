@@ -135,7 +135,7 @@ class ItemIntegrationTests(unittest.TestCase):
             self.window.skip_item_offer(self.window.item_drafts.pending_offer.offer_id)
 
     def settle_offer(self, item_id=None):
-        offer = self.window.item_drafts.pending_offer
+        offer = self.window.item_drafts.pending_offer if self.window.item_drafts is not None else None
         if offer is None and item_id is None:
             return
         self.assertIsNotNone(offer)
