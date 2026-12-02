@@ -4,6 +4,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+import main as game
+import test_item_integration as item_fixtures
+from night_arrivals import NightArrivals
 import test_love_potion_integration as love_fixtures
 import test_night_behavior as night_fixtures
 import test_runtime_regressions as runtime_fixtures
@@ -223,7 +226,18 @@ class NightPlaystyleTests(unittest.TestCase):
     weapon = night_fixtures.NightBehaviorTests.weapon
     conversation = night_fixtures.NightBehaviorTests.conversation
     action = night_fixtures.NightBehaviorTests.action
-    open_night = night_fixtures.NightBehaviorTests.open_night
+    def open_night(self, placements=None):
+        # Local item contracts begin with every participant physically in their room.
+        def schedule(day, assignments):
+            state = NightArrivals(day, assignments, rng=item_fixtures.ArrivalFixtureRng(),
+                                  initial_count=1, start_minute=1170, gap_minutes=(2, 7),
+                                  player_start_minute=1185, deadline_minute=1230)
+            state.events = tuple(replace(event, minute=1170 + 2 * index)
+                                 for index, event in enumerate(state.events))
+            return state
+        with patch.object(game, 'NightArrivals', side_effect=schedule):
+            return night_fixtures.NightBehaviorTests.open_night(self, placements)
+
     enter = night_fixtures.NightBehaviorTests.enter
     memories = night_fixtures.NightBehaviorTests.memories
 

@@ -10,6 +10,9 @@ from ai_context import render_character_context
 from ai_runtime import AIRequestError
 from forged_photo import CompiledPhotograph, scene_digest
 from npc_items import NPCItemState
+from night_arrivals import NightArrivals
+import main as game
+import test_item_integration as item_fixtures
 import test_love_potion_integration as love
 import test_night_behavior as night
 import test_catalogue_gameplay as catalogue
@@ -129,7 +132,14 @@ class CameraChallengeTests(unittest.TestCase):
     tearDown = night.NightBehaviorTests.tearDown
     weapon = night.NightBehaviorTests.weapon
     action = night.NightBehaviorTests.action
-    open_night = night.NightBehaviorTests.open_night
+    def open_night(self):
+        # Hank arrives at 19:46 and takes his photo at 19:51, after player entry.
+        with patch.object(game, 'NightArrivals', side_effect=lambda day, assignments: NightArrivals(
+                day, assignments, rng=item_fixtures.ArrivalFixtureRng(), initial_count=1,
+                start_minute=1183, gap_minutes=(1, 1), player_start_minute=1185,
+                deadline_minute=1230)):
+            return night.NightBehaviorTests.open_night(self)
+
     enter = night.NightBehaviorTests.enter
     vote = catalogue.CatalogueGameplayTests.vote
 
