@@ -290,6 +290,13 @@ class NightBehavior(NightRouteWorld):
             result.append((self.body_id(self.player_name), self.player_owner_id, self.perceived_actor(self.player_name)))
         return tuple(result)
 
+    def night_local_references(self, room):
+        """Freeze one local alias projection, including every actual participant."""
+        people = self.night_people(room)
+        handles = tuple(self.label_for_body(body) for body, _, _ in people)
+        labels = self.room_actor_labels(room, handles)
+        return tuple((body, label) for (body, _, _), label in zip(people, labels))
+
     def night_corpses(self, room):
         corpses = {}
         for record in self.item_deaths.values():
@@ -450,7 +457,7 @@ class NightBehavior(NightRouteWorld):
         present_bodies = {person for person, _, _ in people}
         if addressee_body not in present_bodies or addressee_body == body:
             addressee_body = None
-        addressee = self.display_label(addressee_body) if addressee_body is not None else None
+        addressee = dict(self.night_local_references(room)).get(addressee_body)
         line = DialogueLine(self.round_number, name, utterance, addressee=addressee, speaker_mind_id=mind,
                             public_order=self.public_history_order, minute=minute, room=room or "Outside")
         local = getattr(self, '_night_local_dialogue', None)
@@ -516,12 +523,12 @@ class NightBehavior(NightRouteWorld):
         contexts = {}
         for ticket in pending:
             room = self.night_location(ticket.body_id)
+            local_references = self.night_local_references(room)
+            recipients = {reference: body for body, reference in local_references if body != ticket.body_id}
             situation = NightSituation(self._night_world_minute, room, self.unoccupied_night_destinations(ticket),
-                tuple(self.display_label(body) for body, _, _ in self.night_people(room) if body != ticket.body_id),
+                tuple(recipients),
                 '\n'.join(trigger.text for trigger in ticket.triggers),
                 ticket.must_leave and room is not None)
-            recipients = {self.display_label(body): body for body, _, _ in self.night_people(room)
-                          if body != ticket.body_id}
             contexts[ticket.ticket_id] = (self.build_night_context(self.label_for_body(ticket.body_id)), situation, recipients)
         runtime, activity, identity = self.ai_runtime, self.night_activity, self.identity_state
         run, day, minute = self.run_id, self.round_number, self._night_world_minute

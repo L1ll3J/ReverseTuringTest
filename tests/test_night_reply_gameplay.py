@@ -182,6 +182,41 @@ class NightReplyGameplayTests(unittest.TestCase):
         self.assertTrue(any(kind == 'reaction' for kind, _ in events))
         self.assertEqual(w._night_world_minute, 1142)
 
+    def assert_duplicate_appearance_recipient(self, *, human):
+        w = self.opening()
+        player, copy = w.body_id('Alex'), w.body_id('Dave')
+        w.identity_state = w.identity_state.clone_appearance(player, copy)
+        references = dict(w.night_local_references(None))
+        target = references[player if human else copy]
+        captured = []
+        def react(context, situation, **kwargs):
+            if context.character == 'Hank':
+                captured.append(situation)
+                return NightReaction('stay', (), 'Where were you?', target)
+            return NightReaction('stay', (), None)
+        with patch.object(w.ai_runtime, 'react_night', side_effect=react):
+            self.say('Please tell us what happened.')
+        self.assertNotEqual(references[player], references[copy])
+        self.assertTrue(captured)
+        self.assertEqual(len(captured[0].people_here), len(set(captured[0].people_here)))
+        self.assertIn(references[player], captured[0].people_here)
+        self.assertIn(references[copy], captured[0].people_here)
+        line = next(line for line in w._night_local_dialogue[w.player_owner_id]
+                    if line.speaker_mind_id == w.mind_id('Hank'))
+        self.assertEqual(line.addressee, target)
+        self.assertEqual(w._night_reply_paused, human)
+        self.assertEqual(w.night_reply_budget.pending is not None, human)
+        if human:
+            self.assertEqual(w.night_reply_budget.pending.player_body_id, player)
+        else:
+            self.assertTrue(w.tactical_available())
+
+    def test_duplicate_appearance_npc_question_does_not_offer_human_reply(self):
+        self.assert_duplicate_appearance_recipient(human=False)
+
+    def test_duplicate_appearance_human_question_routes_to_actual_human(self):
+        self.assert_duplicate_appearance_recipient(human=True)
+
     def assert_stale_composer(self, change):
         w = self.ask_after_paid_speech()
         w.night_reply_button.click()
