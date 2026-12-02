@@ -1166,8 +1166,10 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.assertEqual(self.window.output_area.toPlainText().count("genuine photograph"), 1)
         self.window.run_action_phase()
         self.window.choose_room(self.window.night_rooms[0])
-        while self.window.tactical_night.remaining:
-            self.window.loiter_button.click()
+        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('bedtime'))
+        self.assertTrue(self.window.loiter_button.isEnabled())
+        self.window.loiter_button.click()
+        self.assertEqual(self.window.tactical_night.minute, self.window.night_arrivals.deadline_minute)
         self.assertEqual(self.window.npc_items._photos_by_night.get(2, ()), ())
 
     def test_possession_does_not_rewrite_photo_or_continue_the_npc_camera(self):
@@ -1184,8 +1186,10 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.assertEqual(set(photo.occupants), {"Alex", "Hank"})
         self.window.run_action_phase()
         self.window.choose_room(self.window.night_rooms[0])
-        while self.window.tactical_night.remaining:
-            self.window.loiter_button.click()
+        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('bedtime'))
+        self.assertTrue(self.window.loiter_button.isEnabled())
+        self.window.loiter_button.click()
+        self.assertEqual(self.window.tactical_night.minute, self.window.night_arrivals.deadline_minute)
         self.assertEqual(self.window.npc_items._photos_by_night.get(2, ()), ())
 
     def test_final_morning_still_presents_a_dead_owners_photo(self):
