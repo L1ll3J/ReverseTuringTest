@@ -40,6 +40,7 @@ from progression import ProfileStore, ProfileSnapshot, ProgressEvent, ProfileErr
 from content import CONTENT_CATALOGUE, UNLOCK_GOALS, available_content
 from item_ui import InlineItemDraftPage, InventoryPage, GameComboBox, CollectionTileButton, ITEM_SCROLLBAR_STYLE, dimmed_sprite
 from item_catalogue_ui import ItemCataloguePanel, CatalogueDetails, details_scroll
+from result_ui import RunResultPanel
 import sys
 from PyQt5.QtWidgets import QApplication, QMainWindow, QPushButton, QVBoxLayout, QWidget, QTextEdit, QLineEdit, QLabel, QHBoxLayout, QGridLayout, QSlider, QStackedLayout, QGraphicsDropShadowEffect, QToolButton, QFrame, QDialog, QDialogButtonBox, QComboBox, QSizePolicy, QScrollArea, QStyle, QStyleOptionButton, QLayout
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, QSize, QTimer, QPoint, QUrl, QEvent
@@ -2204,6 +2205,10 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.layout.addWidget(self.room_buttons_widget, 1)
         self.layout.addWidget(self.conversation_stage)
         self.layout.addWidget(self.message_log, 1)
+        self.result_panel = RunResultPanel(self.speaker_font, body_font)
+        self.result_panel.play_again.clicked.connect(self.restart_game)
+        self.result_panel.hide()
+        self.layout.addWidget(self.result_panel, 1, Qt.AlignHCenter)
         self.message_log.setMaximumWidth(1280)
         self.layout.setAlignment(self.message_log, Qt.AlignHCenter)
         self.layout.addWidget(self.secondary_output_area)
@@ -3888,6 +3893,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def complete_night_aftermath(self):
         self.update_witness_memories(None)
+        if self.check_victory(night_complete=True):
+            return
         self.run_conversation_phase()
 
     def process_pocket_discoveries(self):
@@ -4841,13 +4848,15 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         )
 
 
-    def check_victory(self):
+    def check_victory(self, *, night_complete=False):
+        if self.game_over:
+            return True
         alive_npcs = [char for char in self.characters if self.characters[char]["alive"] and char != self.player_name]
-
-        # Determine if the player wins
-        if self.player_alive and len(alive_npcs) <= 1:
+        # A remaining witness can escape only after the entire night has resolved.
+        # A vote or discussion item leaving one survivor still earns a final night.
+        if self.player_alive and (not alive_npcs or night_complete and len(alive_npcs) == 1):
             score = 5 - sum(1 for char in self.characters if self.characters[char]["alive"])
-            self.end_game_screen(score)  # Pass the score to end_game_screen for final messaging
+            self.end_game_screen(score)
             return True
 
         return False
@@ -4883,6 +4892,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.conversation_buttons_widget.hide()
         self.interject_input.hide()
         self.say_button.hide()
+        self.weapon_scroll.hide()
+        self.menu_widget.hide()
 
         if final_score == 5 and self.player_alive:
             message = "You win! A perfect score, you were able to deceive your way to a flawless victory.\n"
@@ -4894,48 +4905,18 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         else:
             message = "You were voted out! You were hanged for your crimes. \nBetter luck next time.\n\n"
 
-        # Append the final score and display the "Play Again" button
-        message += f"Final Score: {final_score}/5\n"
-        self.record_history(message, display=True)
-        # Create a layout for the game over screen
-        #game_over_layout = QVBoxLayout()
-
-        # Add the final message to the layout (output_area)
-        #game_over_layout.addWidget(self.output_area)
-
-        # Create the "Play Again" button
-        screen = QGuiApplication.primaryScreen()  # Get the primary screen
-        screen_size = screen.size()  # Get screen size
-        screen_width = screen_size.width()
-        conversation_button_font_size = max(int(32 *(screen_width/2560)), 18)
-
-        play_again_button = QPushButton("Play Again")
-        play_again_button.setObjectName("playAgain")
-        play_again_button.setStyleSheet(f"""
-            QPushButton {{
-                font-size: {int(conversation_button_font_size*2)}px;
-                padding: 20px;
-                color: white;
-            }}
-            QPushButton:hover {{
-                color: #808080;
-            }}
-        """)
-        play_again_button.clicked.connect(self.restart_game)
-        
-
-        # Add a spacer to push the button to the bottom
-        #game_over_layout.addStretch()
-        
-        # Add the "Play Again" button at the bottom center
-        self.layout.addWidget(play_again_button, alignment=Qt.AlignBottom | Qt.AlignCenter)
-
-        # # Create a container widget for the game over screen layout
-        # game_over_widget = QWidget()
-        # game_over_widget.setLayout(game_over_layout)
-
-        # # Set the game over layout as the central widget
-        # self.setCentralWidget(game_over_widget)
+        self.record_history(message + f"Final Score: {final_score}/5\n", display=True)
+        self.message_log.hide()
+        self.conversation_stage.hide()
+        self.secondary_output_area.hide()
+        self.recipient_controls.hide()
+        self.recipient_hint.hide()
+        self.muffled_player_controls.hide()
+        self.dictation_controls.hide()
+        self.dictation_status.hide()
+        self.result_panel.set_result(final_score, won, message)
+        self.result_panel.show()
+        self.transcript_button.show()
         self.transcript_button.raise_()
         
 
@@ -4986,6 +4967,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.ai_runtime = AIRuntime(prompt_root=os.path.dirname(resource_path("System Prompt.txt")),
                                     trace=self.trace, config=configuration)
         self.set_action_output_mode(False)
+        self.result_panel.hide()
         self.message_log.clear()
         self.house_view.reset_observations(tuple(RoomObservation(room_id) for room_id in ROOM_LABELS))
         self.secondary_output_area.clear()

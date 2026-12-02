@@ -266,17 +266,17 @@ class HouseIntegrationTests(unittest.TestCase):
         self.assertIs(self.window.message_log.parentWidget(), self.window.house_timeline)
         for name, character in self.window.characters.items():
             character['alive'] = name == 'Jerry'
-        self.assertTrue(self.window.check_victory())
+        self.assertFalse(self.window.check_victory())
+        self.assertTrue(self.window.check_victory(night_complete=True))
         QTest.qWait(10)
         self.assertEqual(self.window.phase, "game_over")
         self.assertTrue(self.window.game_over)
         self.assertEqual(self.window.message_log.maximumHeight(), 16777215)
-        self.assertGreater(self.window.message_log.height(), 128)
+        self.assertTrue(self.window.result_panel.isVisible())
         self.assertTrue(self.window.room_buttons_widget.isHidden())
         score = self.window.output_area.document().find("Final Score: 4/5")
         self.assertFalse(score.isNull())
-        self.assertTrue(self.window.output_area.viewport().rect().contains(
-            self.window.output_area.cursorRect(score)))
+        self.assertEqual(self.window.result_panel.stars.score, 4)
 
     def test_artwork_resource_is_exact_reviewed_asset(self):
         import main

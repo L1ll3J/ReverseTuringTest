@@ -1903,7 +1903,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.conversation()
         self.give("banana", "Dave")
         self.give("muffle", "Jerry")
-        for name in ("Hank", "Owen", "Debra"):
+        for name in ("Hank", "Owen", "Debra", "Jerry"):
             self.window.characters[name]["alive"] = False
         entry = self.window.inventory.grant("revolver")
         catalogue = dict(game.ITEM_CATALOGUE)
