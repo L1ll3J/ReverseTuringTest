@@ -130,6 +130,21 @@ class OutdoorCombatTests(unittest.TestCase):
         self.assertEqual(w.night_corpses(None), {})
         self.assertTrue(any('A blinding light flashes for a second.' in text for text in self.texts('Jerry')))
 
+    def test_old_body_guardian_keeps_the_exchanged_npc_physically_outside(self):
+        self.protect('Alex')
+        w = self.outside('voodoo')
+        old, new = w.body_id('Alex'), w.body_id('Hank')
+        self.attack()
+        self.assertEqual(w.player_name, 'Hank')
+        self.assertTrue(w.player_alive)
+        self.assertTrue(w.characters['Alex']['alive'])
+        people = tuple(body for body, _, _ in w.night_people(None))
+        self.assertEqual(people.count(old), 1)
+        self.assertEqual(people.count(new), 1)
+        self.assertIn(old, w._night_outside)
+        self.assertNotIn(new, w._night_outside)
+        self.assertEqual(w.night_corpses(None), {})
+
     def test_later_outdoor_arrival_discovers_the_body_without_closing_the_lawn(self):
         w = self.outside()
         body = w.body_id('Jerry')
