@@ -529,7 +529,7 @@ class LegacyItemProjectionTests(unittest.TestCase):
             window.finish_room_choice('Kitchen')
         self.assertTrue(window.characters['Alex']['alive'])
         local = [record.text for record in window.characters['Alex']['experiences'] if 'Against all expectation' in record.text]
-        self.assertEqual(local, ['In the Attic, Against all expectation, Alex survives.'])
+        self.assertEqual(local, ['In the Attic, A blinding light flashes for a second. Against all expectation, Alex survives.'])
         self.assertFalse(any('Against all expectation' in record.text for record in window.characters['Hank']['experiences']))
         self.assertFalse(any('Against all expectation' in record.text for record in window.public_events))
 

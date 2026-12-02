@@ -1,0 +1,112 @@
+"""Observable protection with actual discussion and local night audiences."""
+import unittest
+from unittest.mock import patch
+
+from ai_context import render_character_messages
+from game_rules import DeathCause, GUARDIAN_PUBLIC, SURVIVAL_PUBLIC
+import test_love_potion_integration as love
+import test_night_behavior as night
+
+
+class GuardianConversationTests(unittest.TestCase):
+    setUpClass = love.LovePotionIntegrationTests.__dict__['setUpClass']
+    setUp = love.LovePotionIntegrationTests.setUp
+    tearDown = love.LovePotionIntegrationTests.tearDown
+
+    def test_dagger_flash_and_missing_wound_are_once_only_events_not_spoken_examples(self):
+        window = self.window
+        target = next(body for body in window.body_states() if body.label == 'Dave')
+        window.item_rules._body_protections.add(target.body_id)
+        dagger = window.inventory.grant('spin_the_dagger')
+        with patch.object(window.item_rules._rng, 'choice', return_value=target) as choose:
+            self.assertTrue(window.use_inventory_item(dagger.instance_id, activation_id='visible-spin'))
+            before = tuple(window.public_events)
+            self.assertTrue(window.use_inventory_item(dagger.instance_id, activation_id='visible-spin'))
+            self.assertEqual(choose.call_count, 1)
+        self.assertEqual(tuple(window.public_events), before)
+        texts = [record.text for record in window.public_events]
+        action = next(index for index, text in enumerate(texts) if 'lays it flat on the ground' in text)
+        flash = texts.index(GUARDIAN_PUBLIC.format(target='Dave'))
+        gone = texts.index('The dagger is gone. There is no stab wound.')
+        self.assertLess(action, flash)
+        self.assertLess(flash, gone)
+        self.assertTrue(window.characters['Dave']['alive'])
+        self.assertFalse(window.public_dialogue)
+        window.append_speech('Dave', 'What just happened?')
+        window.round_number = 2
+        context = window.build_character_context('Dave')
+        self.assertIn(GUARDIAN_PUBLIC.format(target='Dave'), [record.text for record in context.public_events])
+        messages = render_character_messages(context)
+        own = [message['content'] for message in messages if message['role'] == 'assistant']
+        self.assertEqual(len(own), 1)
+        self.assertIn('What just happened?', own[0])
+        self.assertNotIn('lays it flat', own[0])
+        self.assertNotIn('blinding light', own[0])
+
+    def test_stay_of_execution_does_not_borrow_the_guardian_flash(self):
+        window = self.window
+        entry = window.inventory.grant('stay_of_execution')
+        player = window.body_id(window.player_name)
+        self.assertTrue(window.use_inventory_item(entry.instance_id, player))
+        bodies = window.body_states()
+        window.item_rules.open_vote('stayed', bodies, player, day=1)
+        window.item_rules.resolve_vote('stayed', {body.body_id: 'NONE' if body.body_id == player else player
+                                                 for body in bodies})
+        owner = next(body for body in bodies if body.body_id == player)
+        decision = window.item_rules.attempt_death('stayed-execution', owner, 1, window.player_owner_id,
+                                                  cause=DeathCause.EXECUTION, source_id='stayed')
+        window.apply_resolved_death(decision)
+        self.assertTrue(window.player_alive)
+        texts = [record.text for record in window.public_events]
+        self.assertIn(SURVIVAL_PUBLIC.format(target='Alex'), texts)
+        self.assertFalse(any('blinding light' in text for text in texts))
+
+
+class GuardianNightTests(unittest.TestCase):
+    setUpClass = night.NightBehaviorTests.__dict__['setUpClass']
+    setUp = night.NightBehaviorTests.setUp
+    tearDown = night.NightBehaviorTests.tearDown
+    weapon = night.NightBehaviorTests.weapon
+    action = night.NightBehaviorTests.action
+    open_night = night.NightBehaviorTests.open_night
+    enter = night.NightBehaviorTests.enter
+    memories = night.NightBehaviorTests.memories
+
+    def assert_local_flash(self, target, witnesses):
+        window = self.window
+        body = window.body_id(target)
+        window.item_rules._body_protections.add(body)
+        before = tuple(window.public_events)
+        decision = window.resolve_death(target, 'local-guardian', caused_by_player=True)
+        self.assertTrue(decision.prevented)
+        window.apply_item_events(decision.events)
+        self.assertEqual(tuple(window.public_events), before)
+        for name in window.characters:
+            flashes = [record for record in self.memories(name) if 'blinding light' in record.text]
+            self.assertEqual(len(flashes), int(name in witnesses), name)
+
+    def test_room_intervention_is_remembered_only_by_actual_room_witnesses(self):
+        self.open_night()
+        self.enter('Kitchen')
+        names = tuple(self.window.room_assignments['Kitchen'])
+        self.assertTrue(names)
+        self.assert_local_flash(names[0], names)
+
+    def test_outdoor_intervention_is_shared_with_actual_outdoor_witnesses(self):
+        self.open_night()
+        window = self.window
+        # Unarrived guests are not witnesses. Place two guests in known outdoor state.
+        outdoors = ('Dave', 'Hank')
+        for name in outdoors:
+            for occupants in window.room_assignments.values():
+                if name in occupants:
+                    occupants.remove(name)
+            window._night_outside.add(window.body_id(name))
+        witnesses = [window.label_for_body(body) for body, _, _ in window.night_people(None)
+                     if body != window.body_id(window.player_name)]
+        self.assertGreaterEqual(len(witnesses), 2)
+        self.assert_local_flash(witnesses[0], witnesses)
+
+
+if __name__ == '__main__':
+    unittest.main()

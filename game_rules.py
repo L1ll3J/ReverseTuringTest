@@ -33,7 +33,8 @@ MUFFLE_EXPIRED = (
     "You can speak clearly again. You remember being unable to speak during the previous discussion."
 )
 WEIGHTED_BALLOT_PUBLIC = "{voter}'s vote for {target} counted as {weight} votes."
-GUARDIAN_PUBLIC = "Against all expectation, {target} survives."
+SURVIVAL_PUBLIC = "Against all expectation, {target} survives."
+GUARDIAN_PUBLIC = "A blinding light flashes for a second. " + SURVIVAL_PUBLIC
 THROW_VOICE_PRIVATE = 'You heard your own voice say: "{message}" You did not say those words.'
 DIVINE_REVELATION_PRIVATE = 'You hear a voice inside your mind that seems to come from a higher power: "{message}"'
 DARK_WHISPER_PUBLIC = (

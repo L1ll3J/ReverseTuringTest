@@ -891,7 +891,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertFalse(self.window.item_rules.protection_armed)
         self.assertEqual(self.window.innocents_executed, 0)
         self.assertEqual(self.window.profile.counters["survived_vote"], 1)
-        self.assertIn("Against all expectation, Alex survives.", [event.text for event in self.window.public_events])
+        self.assertIn("A blinding light flashes for a second. Against all expectation, Alex survives.",
+                      [event.text for event in self.window.public_events])
         self.vote(ballots)
         self.assertFalse(self.window.player_alive)
         self.assertTrue(self.window.game_over)
@@ -1940,7 +1941,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.player_alive)
         texts = [event.text for event in self.window.public_events]
         shot = "Alex fires a revolver at Alex."
-        survival = "Against all expectation, Alex survives."
+        survival = "A blinding light flashes for a second. Against all expectation, Alex survives."
         self.assertLess(texts.index(shot), texts.index(survival))
         self.assertTrue(self.window.use_inventory_item(entry.instance_id, target, activation_id="protected-shot"))
         texts = [event.text for event in self.window.public_events]

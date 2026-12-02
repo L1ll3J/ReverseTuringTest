@@ -23,7 +23,7 @@ from overlay_host import OverlayHost
 from unlock_ui import UnlockPage, unlock_presentation
 from npc_items import NPCItemState, NPC_ITEM_REGISTRY
 from items import ITEM_CATALOGUE, Inventory, DraftState, InventoryError
-from game_rules import BodyState, DeathCause, ItemUseContext, NightMemoryView, PlayerItemRules, ItemRuleError, GUARDIAN_PUBLIC, SOUL_PRIVATE
+from game_rules import BodyState, DeathCause, ItemUseContext, NightMemoryView, PlayerItemRules, ItemRuleError, GUARDIAN_PUBLIC, SURVIVAL_PUBLIC, SOUL_PRIVATE
 from identity_state import IdentityState
 from soul_rules import SoulResolver
 from voodoo_rules import VoodooResolver
@@ -1009,7 +1009,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             elif event.event_type == "vote_skipped":
                 self.record_history("Presidential Decree: the next vote was skipped.", display=True)
             elif event.event_type == "execution_stayed":
-                self.add_public_event(GUARDIAN_PUBLIC.format(target=event.target_name or self.perceived_name(event.target_body_id)))
+                self.add_public_event(SURVIVAL_PUBLIC.format(target=event.target_name or self.perceived_name(event.target_body_id)))
             elif event.event_type == "guardian_intervened" and recipient == self.player_name:
                 self.guardian_intervened_this_run = True
             elif event.event_type == "item_used":

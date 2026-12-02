@@ -82,7 +82,7 @@ class VoodooMirrorTests(unittest.TestCase):
                 if event.event_id not in applied_events:
                     published.append(event.public_text)
                     applied_events.add(event.event_id)
-        self.assertEqual(published, ["Against all expectation, Debra survives."])
+        self.assertEqual(published, ["A blinding light flashes for a second. Against all expectation, Debra survives."])
         current = self.resolve(identity=cached.identity)
         self.assertEqual(current.application_state, "current")
         self.assertFalse(current.identity_application_required)
@@ -186,7 +186,7 @@ class VoodooMirrorTests(unittest.TestCase):
         self.arm("h")
         disguised = self.identity.clone_appearance("h", "d")
         result = self.resolve(identity=disguised, target="h")
-        self.assertEqual(result.protection.events[0].public_text, "Against all expectation, Debra survives.")
+        self.assertEqual(result.protection.events[0].public_text, "A blinding light flashes for a second. Against all expectation, Debra survives.")
         self.assertEqual(result.identity.appearance_name("p"), "Debra")
         self.assertEqual(result.identity.mind_for_body("h"), "h")
 
