@@ -44,8 +44,8 @@ def capture(output):
 
     def react_night(runtime, context, situation, *, trace_scope=None):
         if situation.must_leave:
-            return NightReaction("leave", situation.destinations[0], True)
-        return NightReaction("stay", None, False)
+            return NightReaction("leave", situation.destinations, None)
+        return NightReaction("stay", (), None)
 
     def immediate_night(window, operation, on_success, status, *, guard=None, trace_task="night_decision"):
         if guard is None or guard():

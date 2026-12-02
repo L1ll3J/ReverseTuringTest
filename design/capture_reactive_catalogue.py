@@ -80,7 +80,7 @@ def capture(output):
         stack.enter_context(patch.object(game.AIRuntime,"plan_night",side_effect=lambda context,rooms,reserved_room=None,**kw:
             NightPlan((reserved_room,) if reserved_room else tuple(rooms))))
         stack.enter_context(patch.object(game.AIRuntime,"react_night",side_effect=lambda context,situation,**kw:
-            NightReaction("leave",situation.destinations[0],True) if situation.must_leave else NightReaction("stay",None,False)))
+            NightReaction("leave",situation.destinations,None) if situation.must_leave else NightReaction("stay",(),None)))
         window = game.GameWindow()
         try:
             window.showNormal()
