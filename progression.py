@@ -1,8 +1,9 @@
 """Local, ordered progression events and persistent content availability."""
 
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 import errno
+from hashlib import sha256
 import json
 import math
 import os
@@ -111,6 +112,68 @@ class ProgressUpdate:
     applied: bool
 
 
+@dataclass(frozen=True)
+class BankedItem:
+    bank_id: str
+    source_run_id: str
+    item_id: str
+
+    def __post_init__(self):
+        for value in (self.bank_id, self.source_run_id, self.item_id):
+            _require_text(value)
+
+
+@dataclass(frozen=True)
+class BankedItemClaim(BankedItem):
+    run_id: str
+    receipt_id: str
+
+    def __post_init__(self):
+        super().__post_init__()
+        _require_text(self.run_id)
+        _require_text(self.receipt_id)
+        if self.run_id == self.source_run_id:
+            raise ValueError("A banked item must be claimed by another run")
+
+
+def _item_bank(document):
+    """Validate the complete ledger before any profile operation can rewrite it."""
+    if "item_bank" not in document:
+        return {"pending": None, "stored_receipts": {}, "claims": {}}
+    bank = document["item_bank"]
+    if (not isinstance(bank, dict) or not isinstance(bank.get("stored_receipts"), dict)
+            or not isinstance(bank.get("claims"), dict) or "pending" not in bank):
+        raise ValueError("Invalid item bank")
+    stored = {}
+    for bank_id, record in bank["stored_receipts"].items():
+        if not isinstance(record, dict):
+            raise ValueError("Invalid stored item receipt")
+        item = BankedItem(*(record[name] for name in ("bank_id", "source_run_id", "item_id")))
+        if bank_id != item.bank_id:
+            raise ValueError("Stored item receipt identifier mismatch")
+        stored[bank_id] = item
+    claimed = set()
+    for run_id, record in bank["claims"].items():
+        if not isinstance(record, dict):
+            raise ValueError("Invalid item claim")
+        claim = BankedItemClaim(*(record[name] for name in
+                                 ("bank_id", "source_run_id", "item_id", "run_id", "receipt_id")))
+        original = BankedItem(claim.bank_id, claim.source_run_id, claim.item_id)
+        if run_id != claim.run_id or stored.get(claim.bank_id) != original or claim.bank_id in claimed:
+            raise ValueError("Item claim does not match a unique stored receipt")
+        claimed.add(claim.bank_id)
+    pending = bank["pending"]
+    if pending is not None:
+        if not isinstance(pending, dict):
+            raise ValueError("Invalid pending item")
+        item = BankedItem(*(pending[name] for name in ("bank_id", "source_run_id", "item_id")))
+        if stored.get(item.bank_id) != item or item.bank_id in claimed:
+            raise ValueError("Pending item does not match an unclaimed stored receipt")
+    if set(stored) != claimed | ({pending["bank_id"]} if pending is not None else set()):
+        raise ValueError("Stored item receipt has no pending item or claim")
+    return bank
+
+
 def _unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -214,6 +277,68 @@ class ProfileStore:
             self._write_document(result, document)
             return result
 
+    def bank_item(self, bank_id, source_run_id, item_id):
+        item = BankedItem(bank_id, source_run_id, item_id)
+        with self._locked():
+            profile, document = self._read_document()
+            bank = _item_bank(document)
+            previous = bank["stored_receipts"].get(bank_id)
+            if previous is not None:
+                canonical = BankedItem(*(previous[name] for name in ("bank_id", "source_run_id", "item_id")))
+                if canonical != item:
+                    raise ProfileError("This item bank receipt already records a different item or run.")
+                return canonical
+            if bank["pending"] is not None:
+                raise ProfileError("Pocket Dimension already contains an item. Claim it in a later run first.")
+            if not self._bank_item_available(profile, item_id):
+                raise ProfileError("Only a known, unlocked and enabled item can enter Pocket Dimension.")
+            bank = {**bank, "pending": asdict(item),
+                    "stored_receipts": {**bank["stored_receipts"], bank_id: asdict(item)}}
+            self._write_document(profile, {**document, "item_bank": bank})
+            return item
+
+    def read_banked_item(self):
+        try:
+            self.path.stat()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            raise ProfileError("Could not read Pocket Dimension. The profile was left unchanged.") from None
+        with self._locked():
+            _profile, document = self._read_document()
+            pending = _item_bank(document)["pending"]
+            return None if pending is None else BankedItem(
+                *(pending[name] for name in ("bank_id", "source_run_id", "item_id")))
+
+    def claim_banked_item(self, run_id, eligible_ids):
+        _require_text(run_id)
+        eligible = _content_ids(eligible_ids)
+        with self._locked():
+            profile, document = self._read_document()
+            bank = _item_bank(document)
+            previous = bank["claims"].get(run_id)
+            if previous is not None:
+                return BankedItemClaim(*(previous[name] for name in
+                                        ("bank_id", "source_run_id", "item_id", "run_id", "receipt_id")))
+            pending = bank["pending"]
+            if (pending is None or pending["source_run_id"] == run_id
+                    or pending["item_id"] not in eligible
+                    or not self._bank_item_available(profile, pending["item_id"])):
+                return None
+            receipt = "item-bank:" + sha256(json.dumps(
+                [pending["bank_id"], run_id], ensure_ascii=False).encode("utf-8")).hexdigest()
+            claim = BankedItemClaim(pending["bank_id"], pending["source_run_id"],
+                                    pending["item_id"], run_id, receipt)
+            bank = {**bank, "pending": None, "claims": {**bank["claims"], run_id: asdict(claim)}}
+            self._write_document(profile, {**document, "item_bank": bank})
+            return claim
+
+    def _bank_item_available(self, profile, item_id):
+        content = self._by_id.get(item_id)
+        return (content is not None and content.category == "item"
+                and (content.default or item_id in profile.unlocked)
+                and item_id not in profile.disabled_items)
+
     def available_weapons(self):
         profile = self.read()
         return tuple(item.content_id for item in self.catalogue
@@ -240,6 +365,7 @@ class ProfileStore:
                 raise ProfileError("The progression profile uses an unsupported version. It was left unchanged.")
             profile = ProfileSnapshot(document["counters"], document["unlocked"],
                                       document["disabled_items"], document["last_sequences"])
+            _item_bank(document)
             return profile, document
         except (ValueError, TypeError, KeyError):
             raise ProfileError("The progression profile is invalid. It was left unchanged.") from None
