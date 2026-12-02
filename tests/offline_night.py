@@ -1,15 +1,17 @@
 """Explicit deterministic AI night choices for synchronous gameplay fixtures.
 
-Domain operations and success callbacks still run. Async lifecycle tests should
-use the real GameWindow worker instead of entering this context.
+Domain operations and lifecycle callbacks still run. Async lifecycle tests must
+restore the real GameWindow worker at the boundary they exercise.
 """
 
 from contextlib import ExitStack, contextmanager
 from unittest.mock import patch
 
 import main as game
+from ai_runtime import AIRequestError
 from night_decisions import NightPlan, NightReaction
 
+REAL_NIGHT_PLANNING_WORKER = game.GameWindow.start_night_planning_worker
 
 @contextmanager
 def offline_night_decisions():
@@ -25,8 +27,19 @@ def offline_night_decisions():
         if guard is None or guard():
             on_success(operation(None))
 
+    def immediate_prefetch(window, operation, ready, failed, finished):
+        try:
+            result = operation()
+        except AIRequestError as error:
+            failed(str(error))
+        else:
+            ready(result)
+        finally:
+            finished()
+
     with ExitStack() as stack:
         stack.enter_context(patch.object(game.AIRuntime, "plan_night", plan_night))
         stack.enter_context(patch.object(game.AIRuntime, "react_night", react_night))
         stack.enter_context(patch.object(game.GameWindow, "submit_night_decision", immediate, create=True))
+        stack.enter_context(patch.object(game.GameWindow, "start_night_planning_worker", immediate_prefetch))
         yield

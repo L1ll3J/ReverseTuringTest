@@ -14,16 +14,21 @@ from night_arrivals import assign_guest_rooms
 from night_behavior import NightBehavior
 from night_decisions import NightPlan
 from night_planning import project_next_night, rules_version
+from tests.offline_night import REAL_NIGHT_PLANNING_WORKER
 
 
 class NightPlanningTests(unittest.TestCase):
     setUpClass = fixtures.ItemIntegrationTests.__dict__['setUpClass']
-    setUp = fixtures.ItemIntegrationTests.setUp
     tearDown = fixtures.ItemIntegrationTests.tearDown
     weapon = fixtures.ItemIntegrationTests.weapon
     conversation = fixtures.ItemIntegrationTests.conversation
     night = fixtures.ItemIntegrationTests.night
     action = fixtures.ItemIntegrationTests.action
+
+    def setUp(self):
+        fixtures.ItemIntegrationTests.setUp(self)
+        self.stack.enter_context(patch.object(self.window, 'start_night_planning_worker',
+            REAL_NIGHT_PLANNING_WORKER.__get__(self.window, game.GameWindow)))
 
     def wait_until(self, condition):
         deadline = monotonic() + 5
