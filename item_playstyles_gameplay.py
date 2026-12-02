@@ -145,7 +145,9 @@ class ItemPlaystylesGameplay:
             self.add_public_event(event.public_text, source='Observed event')
             return
         room = event.actor_room or (self.night_location(event.target_body_id) if event.target_body_id else None)
-        audience = tuple(self.night_people(room))
+        activity = getattr(self, 'night_activity', None)
+        active_night = activity is not None and activity.night == self.round_number
+        audience = tuple(self.night_people(room)) if room is not None or active_night else ()
         if room is None:
             # Only known shared outdoor presence establishes a wider audience.
             target = event.target_body_id
@@ -162,8 +164,7 @@ class ItemPlaystylesGameplay:
         prefix = (f'At {self.format_night_time(minute)}, {location}, ' if minute is not None
                   else f'In the {room}, ' if room is not None else 'Outside, ')
         text = prefix + event.public_text
-        activity = getattr(self, 'night_activity', None)
-        reactive = activity is not None and activity.night == self.round_number and minute is not None
+        reactive = active_night and minute is not None
         for body, mind, _ in audience:
             if reactive:
                 self.notice_night_event(body, event.event_id + ':visible', minute,

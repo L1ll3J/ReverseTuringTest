@@ -61,6 +61,19 @@ class GuardianConversationTests(unittest.TestCase):
         self.assertIn(SURVIVAL_PUBLIC.format(target='Alex'), texts)
         self.assertFalse(any('blinding light' in text for text in texts))
 
+    def test_night_boundary_without_locations_keeps_only_the_participant_experience(self):
+        window = self.window
+        window.phase = 'action'
+        window.room_assignments = {room: [] for room in window.rooms}
+        window.item_rules._body_protections.add(window.body_id('Dave'))
+        before = tuple(window.public_events)
+        decision = window.resolve_death('Dave', 'before-night-locations', caused_by_player=True)
+        self.assertTrue(decision.prevented)
+        self.assertEqual(tuple(window.public_events), before)
+        for name, data in window.characters.items():
+            flashes = [record for record in data['experiences'] if 'blinding light' in record.text]
+            self.assertEqual(len(flashes), int(name == 'Dave'))
+
 
 class GuardianNightTests(unittest.TestCase):
     setUpClass = night.NightBehaviorTests.__dict__['setUpClass']

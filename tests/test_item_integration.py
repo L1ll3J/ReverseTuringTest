@@ -2243,7 +2243,7 @@ class ItemIntegrationTests(unittest.TestCase):
     def test_all_registered_items_have_approved_runtime_narration(self):
         self.assertFalse(game.OPTIONAL_ITEM_NARRATION_PENDING)
 
-    def test_enabled_gambles_update_canonical_context_without_new_npc_prose(self):
+    def test_enabled_gambles_keep_death_state_and_only_dagger_has_public_action(self):
         self.conversation()
         for item_id, name in (("lucky_coin", "Dave"), ("spin_the_dagger", "Jerry")):
             loser = next(body for body in self.window.body_states() if body.label == name)
@@ -2253,7 +2253,14 @@ class ItemIntegrationTests(unittest.TestCase):
                 self.assertTrue(self.window.use_inventory_item(
                     entry.instance_id, self.window.body_id(name) if item_id == "lucky_coin" else None))
             self.assertIn(name, self.window.public_state().dead)
-            self.assertEqual(self.window.public_events, before)
+            if item_id == "spin_the_dagger":
+                self.assertEqual(self.window.public_events[:-1], before)
+                self.assertIn("The blade slows until its point settles on Jerry.",
+                              self.window.public_events[-1].text)
+                self.assertIn("Without a word, Jerry reaches for the dagger.",
+                              self.window.public_events[-1].text)
+            else:
+                self.assertEqual(self.window.public_events, before)
             self.assertTrue(any(name in record.text and "killed" in record.text
                                 for record in self.window.history_records))
         self.assertEqual(self.window.run_player_kills, 2)
