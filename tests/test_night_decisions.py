@@ -83,9 +83,20 @@ class NightDecisionTests(unittest.TestCase):
                 self.assertEqual(self.runtime.react_night(self.context, self.situation),
                                  NightReaction(action, rooms, utterance))
         schema = self.client.responses.parse.call_args.kwargs['text_format'].model_json_schema()
-        self.assertEqual(list(schema['properties']), ['action', 'room_order', 'utterance'])
+        self.assertEqual(list(schema['properties']), ['action', 'room_order', 'utterance', 'addressee'])
         self.assertFalse(schema['additionalProperties'])
         self.assertEqual(schema['properties']['room_order']['items']['enum'], ['Kitchen', 'Outside'])
+
+    def test_explicit_night_addressee_is_restricted_to_actual_people_present(self):
+        self.response({"action": "stay", "room_order": [], "utterance": "Where were you?", "addressee": "Alex"})
+        self.assertEqual(self.runtime.react_night(self.context, self.situation).addressee, "Alex")
+        schema = self.client.responses.parse.call_args.kwargs['text_format'].model_json_schema()
+        choices = schema['properties']['addressee']['anyOf'][0]
+        self.assertEqual(choices['const'], 'Alex')
+        for target, words in (("Debra", "Where were you?"), ("Alex", None), (42, "Hello")):
+            self.response({"action": "stay", "room_order": [], "utterance": words, "addressee": target})
+            with self.subTest(target=target), self.assertRaises(AIRequestError):
+                self.runtime.react_night(self.context, self.situation)
 
     def test_reaction_rejects_semantic_mismatch_and_non_strict_fields(self):
         invalid = ({"action": "stay", "room_order": ["Kitchen"], "utterance": None},
@@ -172,7 +183,7 @@ class NightDecisionTests(unittest.TestCase):
         self.assertEqual(records["request_started"]["task"], "night_reaction")
         self.assertEqual(records["request_started"]["input"], self.client.responses.parse.call_args.kwargs["input"])
         self.assertEqual(records["request_completed"]["result"],
-                         {"action": "leave", "room_order": ["Outside"], "utterance": "I am leaving."})
+                         {"action": "leave", "room_order": ["Outside"], "utterance": "I am leaving.", "addressee": None})
 
     def test_network_errors_are_sanitized_through_existing_request_path(self):
         request = httpx.Request("POST", "https://example.invalid")

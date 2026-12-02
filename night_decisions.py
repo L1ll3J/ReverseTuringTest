@@ -34,6 +34,7 @@ class NightReaction:
     action: str
     room_order: tuple[str, ...]
     utterance: str | None
+    addressee: str | None = None
 
     def __post_init__(self):
         if self.action not in ("stay", "leave"):
@@ -46,6 +47,10 @@ class NightReaction:
                 not isinstance(self.utterance, str) or not self.utterance.strip()
                 or len(self.utterance) > 1200):
             raise ValueError("Speech requires nonempty spoken words of at most 1200 characters")
+        if self.addressee is not None and (
+                not isinstance(self.addressee, str) or not self.addressee.strip()
+                or self.utterance is None):
+            raise ValueError("An addressee requires spoken words and a perceived reference")
 
 
 @dataclass(frozen=True)

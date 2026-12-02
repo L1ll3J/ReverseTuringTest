@@ -10,12 +10,13 @@ from item_ui import GameComboBox
 from room_speech_ui import MAX_ROOM_SPEECH, RoomSpeechPage
 from tactical_night import TacticalNight
 from night_intents import MovementIntentSlot
+from night_reply_gameplay import NightReplyGameplay
 from night_perceptions import SoundKind, weapon_sound_kind
 from night_time import format_night_time
 from house_routes import node_id
 
 
-class NightGameplay:
+class NightGameplay(NightReplyGameplay):
     NIGHT_WEAPON_DESCRIPTIONS = {
         'bare': 'One direct attack costs 1 step. A struggle can be heard in adjoining rooms.',
         'knife': 'Up to two attacks without spending steps. Each takes 2 minutes. Screams carry through the house; kills leave blood. Cleaning up costs 2 steps.',
@@ -48,6 +49,7 @@ class NightGameplay:
         self._camera_checked = set()
         self._tactical_busy = False
         self.night_movement_intents = MovementIntentSlot()
+        self.initialize_night_replies()
         self.transcript_button.show()
         previous = getattr(self, 'night_actions_panel', None)
         if previous is not None:
@@ -279,6 +281,7 @@ class NightGameplay:
                               and (enabled or self.can_queue_night_movement(room)))
         self.update_room_button_states()
         self.update_inventory_button()
+        self.refresh_night_reply_controls()
 
     def room_speech_audience(self):
         clock = self.tactical_night
@@ -618,8 +621,19 @@ class NightGameplay:
         if not self.tactical_available():
             return
         self._tactical_busy = True
-        action = self.tactical_night.finish(uuid4().hex)
-        self.advance_reactive_world(action.ended_minute, lambda: self.finish_tactical_night(action), final=True)
+        clock = self.tactical_night
+        run, day, activity = self.run_id, self.round_number, self.night_activity
+        receipt = uuid4().hex
+        until = (clock.deadline_minute if clock.deadline_minute is not None
+                 else clock.minute + clock.remaining * clock.minutes_per_beat)
+        def finished():
+            if (self.run_id != run or self.round_number != day or self.tactical_night is not clock
+                    or self.night_activity is not activity or self.game_over or self.phase != 'action'):
+                return
+            # Ending is committed only after the physical night, including local replies.
+            action = clock.finish(receipt)
+            self.finish_tactical_night(action)
+        self.advance_reactive_world(until, finished, final=True)
 
     def finish_tactical_night(self, action):
         if self.game_over or self.phase != 'action':

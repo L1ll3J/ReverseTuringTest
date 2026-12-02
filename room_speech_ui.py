@@ -9,7 +9,7 @@ class RoomSpeechPage(QWidget):
     submitted = pyqtSignal(str)
     cancelled = pyqtSignal()
 
-    def __init__(self, room, listeners, *, body_font, title_font):
+    def __init__(self, room, listeners, *, body_font, title_font, reply=False):
         super().__init__()
         self.setObjectName('roomSpeechPage')
         self.setStyleSheet('QWidget#roomSpeechPage { background:#090909; color:#eee; } '
@@ -44,7 +44,7 @@ class RoomSpeechPage(QWidget):
         layout.addWidget(self.counter)
         buttons = QHBoxLayout()
         self.cancel_button = QPushButton('Cancel')
-        self.send_button = QPushButton('Say this - 1 step / 1 minute')
+        self.send_button = QPushButton('Reply - 1 minute' if reply else 'Say this - 1 step / 1 minute')
         for button in (self.cancel_button, self.send_button):
             button.setFont(title_font)
             button.setStyleSheet(f'font-family:"{title_family}"; font-size:{title_size};')

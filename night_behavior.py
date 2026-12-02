@@ -428,7 +428,7 @@ class NightBehavior(NightRouteWorld):
                 self.observe_night_blood(body.body_id, other, minute, observer_mind=mind, subject_name=name)
             self.discover_night_corpses(body.body_id, room, minute, event_id, entering=False)
 
-    def commit_room_speech(self, body, utterance, event_id, minute):
+    def commit_room_speech(self, body, utterance, event_id, minute, *, addressee_body=None):
         """Commit one person's spoken claim only to the minds actually within earshot."""
         if not isinstance(utterance, str) or not utterance.strip() or len(utterance) > 1200:
             raise ValueError('A room utterance requires spoken words')
@@ -447,7 +447,11 @@ class NightBehavior(NightRouteWorld):
         time = self.format_night_time(minute)
         place = f'in the {room}' if room is not None else 'outside the house'
         self.public_history_order += 1
-        line = DialogueLine(self.round_number, name, utterance, speaker_mind_id=mind,
+        present_bodies = {person for person, _, _ in people}
+        if addressee_body not in present_bodies or addressee_body == body:
+            addressee_body = None
+        addressee = self.display_label(addressee_body) if addressee_body is not None else None
+        line = DialogueLine(self.round_number, name, utterance, addressee=addressee, speaker_mind_id=mind,
                             public_order=self.public_history_order, minute=minute, room=room or "Outside")
         local = getattr(self, '_night_local_dialogue', None)
         if local is None:
@@ -469,7 +473,11 @@ class NightBehavior(NightRouteWorld):
             self.record_history(utterance, kind='speech', speaker=name, speaker_id=body, display=True)
         self.trace_action('night_speech_committed', event_id=event_id, speaker_body_id=body,
                           speaker_mind_id=mind, minute=minute, room=room,
-                          audience_mind_ids=tuple(listener_mind for _, listener_mind, _ in people))
+                          audience_mind_ids=tuple(listener_mind for _, listener_mind, _ in people),
+                          addressee_body_id=addressee_body)
+        player_body = self.body_id(self.player_name)
+        if addressee_body == player_body and mind != self.player_owner_id and heard_by_player:
+            self.offer_night_reply(event_id, body, mind, player_body, room, minute)
         return True
 
     def reaction_destinations(self, ticket):
@@ -509,21 +517,24 @@ class NightBehavior(NightRouteWorld):
         for ticket in pending:
             room = self.night_location(ticket.body_id)
             situation = NightSituation(self._night_world_minute, room, self.unoccupied_night_destinations(ticket),
-                tuple(name for body, _, name in self.night_people(room) if body != ticket.body_id),
+                tuple(self.display_label(body) for body, _, _ in self.night_people(room) if body != ticket.body_id),
                 '\n'.join(trigger.text for trigger in ticket.triggers),
                 ticket.must_leave and room is not None)
-            contexts[ticket.ticket_id] = (self.build_night_context(self.label_for_body(ticket.body_id)), situation)
+            recipients = {self.display_label(body): body for body, _, _ in self.night_people(room)
+                          if body != ticket.body_id}
+            contexts[ticket.ticket_id] = (self.build_night_context(self.label_for_body(ticket.body_id)), situation, recipients)
         runtime, activity, identity = self.ai_runtime, self.night_activity, self.identity_state
         run, day, minute = self.run_id, self.round_number, self._night_world_minute
         def operation(scope=None):
             with ThreadPoolExecutor(max_workers=min(4, len(contexts))) as executor:
                 futures = {key: executor.submit(call_with_trace, runtime.react_night, context, situation,
-                    trace_scope=scope) for key, (context, situation) in contexts.items()}
+                    trace_scope=scope) for key, (context, situation, _) in contexts.items()}
                 reactions = {key: future.result() for key, future in futures.items()}
             for key, result in reactions.items():
                 situation = contexts[key][1]
                 if (not isinstance(result, NightReaction) or any(room not in situation.destinations for room in result.room_order)
-                        or result.action == 'stay' and situation.must_leave):
+                        or result.action == 'stay' and situation.must_leave
+                        or result.addressee is not None and result.addressee not in situation.people_here):
                     raise AIRequestError('A guest could not complete their response. Please retry.')
             return reactions
         def current():
@@ -552,7 +563,9 @@ class NightBehavior(NightRouteWorld):
             for ticket in committed:
                 reaction = reactions[ticket.ticket_id]
                 if reaction.utterance is not None and not self.item_rules.is_muffled(ticket.body_id):
-                    self.commit_room_speech(ticket.body_id, reaction.utterance, ticket.ticket_id + ':speech', minute)
+                    self.queue_night_speech(ticket.body_id, ticket.mind_id, reaction.utterance,
+                        ticket.ticket_id + ':speech', minute, self.night_location(ticket.body_id),
+                        contexts[ticket.ticket_id][2].get(reaction.addressee))
             self._process_night_events()
         self.submit_night_decision(operation, ready, 'Movement in the house.', guard=current, trace_task='night_reaction')
         return True
