@@ -14,6 +14,7 @@ from conversation_flow import DirectReplyPolicy, GroupTurnSnapshot, TurnPreparat
 from conversation_widgets import DialogueView, ConversationStage, StageParticipant, character_art_path
 from message_view import DisplayRecord, MessageLog
 from house_view import HouseView, RoomObservation, ROOM_LABELS, ARTWORK_SIZE
+from house_routes import room_observation_name
 from night_behavior import NightBehavior
 from night_gameplay import NightGameplay
 from night_intents import MovementIntentSlot
@@ -401,6 +402,10 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         old_label = self.player_name
         old_body_id = self.body_id(old_label)
         old_state = self.identity_state
+        outdoor_exchange = (self.phase == "action" and self.tactical_night is not None
+                            and target_body_id in getattr(self, '_night_outside', ())
+                            and self.night_arrivals.committed_room is None
+                            and not getattr(self, '_night_player_in_transit', False))
         new_state = old_state.exchange(target_body_id)
         if resolved_identity is not None and resolved_identity != new_state:
             raise ItemRuleError("The resolved exchange no longer matches the current identity")
@@ -418,6 +423,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                                  if mind_id is not None and mind_id != self.player_owner_id}
         self.identity_state = new_state
         self.player_name = target.label
+        if outdoor_exchange:
+            self._night_outside.discard(target_body_id)
+            self._night_outside.add(old_body_id)
         self.knife_used_bloodlust = self.body_has_night_blood(target_body_id)
         self.invalidate_prepared_turn("identity_changed", changed=True)
         self.request_serial += 1
@@ -1163,7 +1171,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 continue
             label = record.observed_name or self.label_for_body(record.body_id)
             self.add_public_event(
-                f"In the morning the Detective reveals {label}'s body was found in the {record.room_id}.")
+                f"In the morning the Detective reveals {label}'s body was found in the {room_observation_name(record.room_id)}.")
             self.published_item_deaths.add(record.attempt_id)
 
     def resolve_borrowed_night_deadlines(self):
@@ -1244,6 +1252,16 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.ensure_body_ids()
         attacker = attacker or self.player_name
         weapon_id = weapon_id or (self.selected_weapon or {}).get("id", "bare")
+        if room == 'Outside':
+            if self.tactical_night is None or self.night_arrivals is None:
+                return False
+            outdoors = tuple(self.night_people(None))
+            present = {body for body, _, _ in outdoors}
+            if self.body_id(target) not in present or self.body_id(attacker) not in present:
+                return False
+            participants = tuple(self.label_for_body(body) for body, _, _ in outdoors)
+        else:
+            participants = tuple(self.room_assignments.get(room, ()))
         attack = {"attack_id": uuid4().hex, "room": room, "weapon_id": weapon_id,
                   "attacker_label": attacker, "attacker_body_id": self.body_id(attacker),
                   "player_attack": attacker == self.player_name,
@@ -1253,10 +1271,10 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                   "attacker_name": self.perceived_actor(attacker), "target_name": self.perceived_actor(target),
                   "corpse_name": self.perceived_actor(target), "player_name": self.perceived_actor(self.player_name),
                   "observed_names": {self.body_id(name): self.perceived_actor(name)
-                                     for name in (*self.room_assignments.get(room, ()), attacker, target)}}
+                                     for name in (*participants, attacker, target)}}
         attack['time'] = self.night_arrivals.clock if self.night_arrivals else 'night'
         attack['minute'] = getattr(self, '_night_world_minute', None)
-        observer_handles = set(self.room_assignments.get(room, ())) | {attacker, target}
+        observer_handles = set(participants) | {attacker, target}
         if self.night_arrivals is not None and self.night_arrivals.committed_room == room:
             observer_handles.add(self.player_name)
         attack['observers'] = observer_snapshot if observer_snapshot is not None else tuple((self.mind_id(name), self.body_id(name), self.perceived_actor(name))
@@ -1289,14 +1307,15 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 old_body = self.player_name
                 self.exchange_player_mind(self.body_id(target), resolved_identity=resolution.identity)
                 self.voodoo_current_identity = target
-                self.room_assignments[room].remove(target)
-                if old_body not in self.room_assignments[room]:
-                    self.room_assignments[room].append(old_body)
+                if room != 'Outside':
+                    self.room_assignments[room].remove(target)
+                    if old_body not in self.room_assignments[room]:
+                        self.room_assignments[room].append(old_body)
                 attack.update(corpse_label=old_body, corpse_body_id=self.body_id(old_body),
                               corpse_name=attack["attacker_name"])
                 decision = self.resolve_death(old_body, attack["attack_id"], caused_by_player=True)
                 if decision.killed:
-                    self.record_history(f"You possessed the body of {attack['target_name']} in the {room} and left behind {attack['corpse_name']} as a corpse.")
+                    self.record_history(f"You possessed the body of {attack['target_name']} in the {room_observation_name(room)} and left behind {attack['corpse_name']} as a corpse.")
         else:
             decision = self.resolve_death(target, attack["attack_id"], caused_by_player=True)
         attack["killed"] = decision.killed
@@ -1305,7 +1324,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             if self.tactical_night is not None:
                 self.night_attacks.append(attack)
                 self.remember_attack_snapshot(attack)
-                self.record_history(f"You attacked {attack['target_name']} in the {room}, but they survived.", display=True)
+                self.record_history(f"You attacked {attack['target_name']} in the {room_observation_name(room)}, but they survived.", display=True)
             elif weapon_id == "voodoo":
                 self.night_attacks.append(attack)
                 self.trace_action("voodoo_survived", room=room, attack=attack)
@@ -1318,9 +1337,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if weapon_id == "pen":
             self.pen_last_victim_name = attack["corpse_label"]
         self.victims_last_night.append(attack["corpse_label"])
-        if room not in self.new_crime_scenes:
+        if room != 'Outside' and room not in self.new_crime_scenes:
             self.new_crime_scenes.append(room)
-        self.record_history(f"You killed {attack['corpse_name']} in the {room}.", display=True)
+        self.record_history(f"You killed {attack['corpse_name']} in the {room_observation_name(room)}.", display=True)
         self.queue_progress("player_kill")
         self.record_camera_kill(attack["corpse_body_id"])
         completed = [event_id for event_id, (body_id, due_day) in self.soul_former_bodies.items()
@@ -1929,7 +1948,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         room_layout.addWidget(self.house_view, 1)
         self.room_buttons = {label: self.house_view.buttons[room_id]
                              for room_id, label in ROOM_LABELS.items()}
-        self.house_view.room_selected.connect(lambda room_id: self.choose_room(ROOM_LABELS[room_id]))
+        self.room_buttons['Outside'] = self.house_view.outside_button
+        self.house_view.room_selected.connect(lambda room_id: self.choose_room(
+            'Outside' if room_id == 'outside' else ROOM_LABELS[room_id]))
         self.house_sidebar = QScrollArea()
         self.house_sidebar.setFixedWidth(280)
         self.house_sidebar.setFrameShape(QFrame.NoFrame)

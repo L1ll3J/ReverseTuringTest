@@ -13,7 +13,7 @@ from night_intents import MovementIntentSlot
 from night_reply_gameplay import NightReplyGameplay
 from night_perceptions import SoundKind, weapon_sound_kind
 from night_time import format_night_time
-from house_routes import node_id
+from house_routes import node_id, room_observation_name
 
 
 class NightGameplay(NightReplyGameplay):
@@ -220,8 +220,8 @@ class NightGameplay(NightReplyGameplay):
         if weapon == 'blackmagic':
             self.night_target.addItem('Choose a victim...', None)
             self.night_controlled.addItem('Choose a person...', None)
-        occupants = [name for name in self.room_assignments.get(clock.location, ())
-                     if name != self.player_name and self.characters.get(name, {}).get('alive')]
+        occupants = [self.label_for_body(body) for body, _, _ in self.night_people(clock.location)
+                     if body != self.body_id(self.player_name)]
         for name in occupants:
             self.night_target.addItem(self.display_actor(name), self.body_id(name))
             if weapon == 'blackmagic':
@@ -263,7 +263,7 @@ class NightGameplay(NightReplyGameplay):
                 legal = legal and not self.c4_cooldown_nights
             elif kind == 'socialize':
                 legal = legal and bool(occupants)
-            button.setVisible(legal or kind == 'end')
+            button.setVisible(kind != 'go_outside' and (legal or kind == 'end'))
             button.setEnabled((enabled or self.can_queue_night_movement('Outside')) and legal
                               if kind == 'go_outside' else enabled and legal)
             try:
@@ -496,8 +496,8 @@ class NightGameplay(NightReplyGameplay):
         weapon = self.tactical_weapon()
         target_body = self.night_target.currentData()
         target = self.label_for_body(target_body) if target_body is not None else None
-        occupants = [name for name in self.room_assignments.get(clock.location, ())
-                     if self.characters.get(name, {}).get('alive')]
+        occupants = [self.label_for_body(body) for body, _, _ in self.night_people(clock.location)
+                     if body != self.body_id(self.player_name)]
         if kind in ('attack', 'bonus_attack'):
             if target not in occupants or weapon in ('love','c4') and kind == 'attack':
                 return
@@ -535,7 +535,9 @@ class NightGameplay(NightReplyGameplay):
             def impact():
                 target_now = self.label_for_body(target_body)
                 attacker_now = self.label_for_body(attacker_body)
-                if (not self.player_alive or self.night_arrivals.committed_room != room
+                present = {body for body, _, _ in self.night_people(room)}
+                if (target_body not in present or attacker_body not in present
+                        or not self.player_alive or self.night_arrivals.committed_room != room
                         or not self.characters.get(target_now, {}).get('alive')
                         or self.night_location(target_body) != room
                         or (attacker_now != self.player_name and not self.characters.get(attacker_now, {}).get('alive'))
@@ -546,7 +548,7 @@ class NightGameplay(NightReplyGameplay):
                 sound = weapon_sound_kind(attack_weapon, muffled=self.item_rules.is_muffled(target_body))
                 hearers = self.night_attack_sound(action.receipt_id, room, impact_minute, sound,
                     attacker_body=attacker_body, target_body=target_body)
-                killed = self.commit_attack(target_now, room,
+                killed = self.commit_attack(target_now, room if room is not None else 'Outside',
                     attacker=attacker_now if attacker is not None else None, weapon_id=attack_weapon)
                 if killed:
                     self.record_heard_player_kill(action.receipt_id, hearers)
@@ -670,7 +672,7 @@ class NightGameplay(NightReplyGameplay):
         return experience, account
 
     def remember_attack_snapshot(self, attack):
-        room, killer, target = attack['room'], attack['attacker_name'], attack['target_name']
+        room, killer, target = room_observation_name(attack['room']), attack['attacker_name'], attack['target_name']
         killed = attack['killed']
         for mind, body, observer in attack['observers']:
             if mind == self.player_owner_id:
@@ -711,7 +713,7 @@ class NightGameplay(NightReplyGameplay):
         self._night_memories_written = True
         for attack in self.night_attacks:
             if attack['killed']:
-                self.add_public_event(f"In the morning the Detective reveals {attack['corpse_name']}'s body was found in the {attack['room']}.")
+                self.add_public_event(f"In the morning the Detective reveals {attack['corpse_name']}'s body was found in the {room_observation_name(attack['room'])}.")
         self.night_memory_views = tuple(NightMemoryView(
             self.identity_state.body_for_mind(mind), self.round_number,
             tuple(data['experiences'][self._night_experience_starts.get(mind, 0):]))

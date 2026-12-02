@@ -6,7 +6,7 @@ from typing import Iterable
 from house_routes import NODE_LABELS, canonical_route, route_edges
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion, QTransform
+from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion, QTransform
 from PyQt5.QtWidgets import QAbstractButton, QLabel, QVBoxLayout, QWidget
 
 
@@ -105,6 +105,13 @@ def room_paths() -> dict[str, QPainterPath]:
     cellar.closeSubpath()
     cellar.setFillRule(Qt.WindingFill)
     result["cellar"] = cellar
+    lawn = QPainterPath()
+    lawn.addPolygon(QPolygonF([QPointF(x, y) for x, y in (
+        (115, 1215), (425, 1190), (610, 1215), (850, 1205), (1040, 1235),
+        (1040, 1385), (110, 1385)
+    )]))
+    lawn.closeSubpath()
+    result["outside"] = lawn
     return result
 
 
@@ -122,7 +129,7 @@ def observation_text(observation: RoomObservation) -> str:
         lines.append("No one was observed.")
     if observation.unknown_remainder and observation.known_names:
         lines.append("Others may be present.")
-    if observation.light_on is not None:
+    if observation is not None and observation.light_on is not None:
         lines.append("Light observed " + ("on." if observation.light_on else "off."))
     if observation.crime_scene:
         lines.append("Crime scene: closed tonight.")
@@ -146,8 +153,8 @@ class RoomButton(QAbstractButton):
         self.owner = owner
         self.local_path = QPainterPath()
         self.hovered = False
-        self.setText(ROOM_LABELS[room_id])
-        self.setAccessibleName(ROOM_LABELS[room_id])
+        self.setText(NODE_LABELS[room_id])
+        self.setAccessibleName(NODE_LABELS[room_id])
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
         self.setMouseTracking(True)
@@ -213,15 +220,15 @@ class RoomButton(QAbstractButton):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, False)
-        observation = self.owner.observations[self.room_id]
-        if observation.light_on is not None:
+        observation = self.owner.observations.get(self.room_id)
+        if observation is not None and observation.light_on is not None:
             p.fillPath(self.local_path, QColor(255, 255, 255, 15) if observation.light_on else QColor(0, 0, 0, 28))
         active = self.isEnabled() and (self.hovered or self.hasFocus() or self.owner.selected_room == self.room_id)
         if active:
             p.fillPath(self.local_path, QColor(255, 255, 255, 32 if self.hasFocus() else 22))
         elif not self.isEnabled():
             p.fillPath(self.local_path, QColor(0, 0, 0, 45))
-        if observation.crime_scene:
+        if observation is not None and observation.crime_scene:
             for angle in (-12, 14):
                 p.save()
                 p.setClipPath(self.local_path)
@@ -237,15 +244,26 @@ class RoomButton(QAbstractButton):
                     p.setPen(Qt.NoPen)
                     p.setBrush(QColor('#242219'))
                     p.drawPolygon(stripe)
-                label = QRectF(-min(width * .36, 62), -height / 2, min(width * .72, 124), height)
-                p.fillRect(label, QColor('#bba96e'))
-                font = QFont(self.font())
-                font.setPixelSize(max(8, int(height * .6)))
-                font.setBold(True)
-                p.setFont(font)
-                p.setPen(QColor('#161510'))
-                p.drawText(label, Qt.AlignCenter, 'CRIME SCENE')
                 p.restore()
+            # Draw one upright, measured legend after both bands, so their words never overlap.
+            bounds = self.local_path.toSubpathPolygons()[0].boundingRect()
+            font = QFont(self.owner.info_body.font())
+            font.setPixelSize(max(9, min(18, int(bounds.width() / 15))))
+            font.setBold(True)
+            metrics = QFontMetricsF(font)
+            while metrics.horizontalAdvance('CRIME SCENE') + 16 > bounds.width() - 8 and font.pixelSize() > 7:
+                font.setPixelSize(font.pixelSize() - 1)
+                metrics = QFontMetricsF(font)
+            width = metrics.horizontalAdvance('CRIME SCENE') + 16
+            height = metrics.height() + 6
+            label = QRectF(bounds.center().x() - width / 2, bounds.center().y() - height / 2, width, height)
+            p.save()
+            p.setClipPath(self.local_path)
+            p.fillRect(label, QColor('#bba96e'))
+            p.setFont(font)
+            p.setPen(QColor('#161510'))
+            p.drawText(label, Qt.AlignCenter, 'CRIME SCENE')
+            p.restore()
 
 
 class HouseView(QWidget):
@@ -272,7 +290,9 @@ class HouseView(QWidget):
         self.image_rect = QRectF()
         self.image_transform = QTransform()
         self.buttons = {room_id: RoomButton(room_id, self) for room_id in ROOM_LABELS}
-        ordered = tuple(self.buttons.values())
+        self.outside_button = RoomButton("outside", self)
+        self.navigation_buttons = {**self.buttons, "outside": self.outside_button}
+        ordered = tuple(self.navigation_buttons.values())
         for first, second in zip(ordered, ordered[1:]):
             QWidget.setTabOrder(first, second)
         self.info_panel = QWidget(self)
@@ -325,7 +345,7 @@ class HouseView(QWidget):
         """Discard the previous night's selection and detail before projecting."""
         self.selected_room = None
         self.info_room = None
-        for button in self.buttons.values():
+        for button in self.navigation_buttons.values():
             button.hovered = False
             button.clearFocus()
         self.route_preview = ()
@@ -344,9 +364,9 @@ class HouseView(QWidget):
 
     def _refresh_route_preview(self):
         # Inspection stays available while movement activation is gated.
-        hovered = next((room for room, button in self.buttons.items()
+        hovered = next((room for room, button in self.navigation_buttons.items()
                         if button.hovered), None)
-        focused = next((room for room, button in self.buttons.items()
+        focused = next((room for room, button in self.navigation_buttons.items()
                         if button.hasFocus() and button.isEnabled()), None)
         target = hovered or focused
         if target is not None and target != self.info_room:
@@ -365,7 +385,7 @@ class HouseView(QWidget):
         self.update()
 
     def hideEvent(self, event):
-        for button in self.buttons.values():
+        for button in self.navigation_buttons.values():
             button.hovered = False
             button.clearFocus()
         self._refresh_route_preview()
@@ -373,8 +393,9 @@ class HouseView(QWidget):
 
     def _show_observation(self, room_id):
         self.info_room = room_id
-        self.info_title.setText(ROOM_LABELS[room_id].upper())
-        self.info_body.setText(observation_text(self.observations[room_id]))
+        self.info_title.setText(NODE_LABELS[room_id].upper())
+        self.info_body.setText("The lawn outside the house." if room_id == "outside"
+                               else observation_text(self.observations[room_id]))
         self._place_info()
 
     def _place_info(self):
@@ -404,7 +425,7 @@ class HouseView(QWidget):
         self.image_transform = QTransform.fromTranslate(self.image_rect.x(), self.image_rect.y())
         self.image_transform.scale(scale, scale)
         for room_id, path in self.paths.items():
-            self.buttons[room_id].set_path(self.image_transform.map(path))
+            self.navigation_buttons[room_id].set_path(self.image_transform.map(path))
         self._place_info()
         self.update()
 
@@ -420,11 +441,11 @@ class HouseView(QWidget):
         return next((room_id for room_id, path in self.paths.items() if path.contains(image_point)), None)
 
     def _selected(self, room_id):
-        if not self.observations[room_id].available:
+        if not self.navigation_buttons[room_id].isEnabled():
             return
         self.selected_room = room_id
         self._show_observation(room_id)
-        for button in self.buttons.values():
+        for button in self.navigation_buttons.values():
             button.update()
         self.room_selected.emit(room_id)
 
@@ -434,15 +455,15 @@ class HouseView(QWidget):
         origin = self.paths[room_id].boundingRect().center()
         choices = []
         for other_id, path in self.paths.items():
-            if other_id == room_id or not self.buttons[other_id].isEnabled():
+            if other_id == room_id or not self.navigation_buttons[other_id].isEnabled():
                 continue
             delta = path.boundingRect().center() - origin
             forward = delta.x() * vector[0] + delta.y() * vector[1]
             sideways = abs(delta.x() * vector[1] - delta.y() * vector[0])
             if forward > 1 and sideways <= forward:
-                choices.append((2 * sideways + forward, tuple(ROOM_LABELS).index(other_id), other_id))
+                choices.append((2 * sideways + forward, tuple(self.paths).index(other_id), other_id))
         if choices:
-            self.buttons[min(choices)[2]].setFocus(Qt.OtherFocusReason)
+            self.navigation_buttons[min(choices)[2]].setFocus(Qt.OtherFocusReason)
 
     def paintEvent(self, event):
         p = QPainter(self)

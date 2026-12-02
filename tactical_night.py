@@ -142,7 +142,9 @@ class TacticalNight:
             cost, destination = 1, self.planted_room
         else:
             destination = room if explicit_room else self.location
-            if destination is None or destination != self.location:
+            outdoor_attack = (action == "bonus_attack" or (action == "attack"
+                              and weapon_id in {"bare", "knife", "pen", "stopwatch", "voodoo"}))
+            if destination != self.location or (destination is None and not outdoor_attack):
                 raise ValueError("This action requires the player's current room")
             if action == "bonus_attack":
                 if self.bonus_attacks == 0:

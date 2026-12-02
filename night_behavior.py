@@ -12,6 +12,7 @@ from night_decisions import NightPlan, NightReaction, NightSituation
 from night_perceptions import SoundEvent, SoundKind, SoundObserver, project_sound
 from night_time import EVENING_START, format_night_time, clock_time_in_night
 from night_route_world import NightRouteWorld
+from house_routes import room_observation_name
 
 
 class NightBehavior(NightRouteWorld):
@@ -276,6 +277,8 @@ class NightBehavior(NightRouteWorld):
         return next((room for room, names in self.room_assignments.items() if label in names), None)
 
     def night_people(self, room):
+        if room == 'Outside':
+            room = None
         if room is None:
             result = [(body.body_id, self.identity_state.mind_for_body(body.body_id), self.perceived_name(body.body_id))
                       for body in self.body_states() if body.alive and body.body_id in self._night_outside]
@@ -298,6 +301,7 @@ class NightBehavior(NightRouteWorld):
         return tuple((body, label) for (body, _, _), label in zip(people, labels))
 
     def night_corpses(self, room):
+        room = 'Outside' if room is None else room
         corpses = {}
         for record in self.item_deaths.values():
             if record.day == self.round_number and record.room_id == room:
@@ -389,9 +393,9 @@ class NightBehavior(NightRouteWorld):
         return False
 
     def discover_night_corpses(self, body, room, minute, event_id, *, entering=True):
-        if room is None:
-            return
-        for corpse, name in self.night_corpses(room).items():
+        location = room
+        room = room_observation_name(room)
+        for corpse, name in self.night_corpses(location).items():
             if corpse == body:
                 continue
             time = self.format_night_time(minute)
@@ -404,9 +408,10 @@ class NightBehavior(NightRouteWorld):
             else:
                 text = f"At {time}, you found {name}'s body lying dead in the {room}."
                 account = f"At {time}, I found {name}'s body in the {room}."
-            self._night_bad_rooms.setdefault(self.identity_state.mind_for_body(body), set()).add(room)
+            if location not in (None, 'Outside'):
+                self._night_bad_rooms.setdefault(self.identity_state.mind_for_body(body), set()).add(location)
             self.notice_night_event(body, f'{event_id}:corpse:{corpse}', minute, text,
-                account=account, must_leave=True, dead_body=corpse)
+                account=account, must_leave=location not in (None, 'Outside'), dead_body=corpse)
 
     def forget_night_recollections(self):
         """Remove learned knowledge, then perceive only the current physical scene."""
@@ -729,7 +734,8 @@ class NightBehavior(NightRouteWorld):
         minute = attack.get('minute')
         if minute is None:
             minute = clock_time_in_night(time)
-        room, killer, target = attack['room'], attack['attacker_name'], attack['target_name']
+        location = attack['room']
+        room, killer, target = room_observation_name(location), attack['attacker_name'], attack['target_name']
         if attack.get('deferred') and body == attack['target_body_id']:
             self.notice_night_event(body, attack['attack_id'], minute, text,
                 account=f'At {time}, I shared a pleasant encounter with {killer} in the {room}.',
@@ -753,10 +759,10 @@ class NightBehavior(NightRouteWorld):
             verb = 'kill' if attack['killed'] else 'attack'
             account = f'At {time}, I saw {killer} {verb} {target} in the {room}.'
         self.notice_night_event(body, attack['attack_id'], minute, text, account=account,
-            must_leave=bool(self.night_corpses(room)), mind=mind, persist=False,
+            must_leave=location != 'Outside' and bool(self.night_corpses(location)), mind=mind, persist=False,
             dead_body=attack['corpse_body_id'] if attack['killed'] else None)
-        if attack['killed']:
-            self._night_bad_rooms.setdefault(mind, set()).add(room)
+        if attack['killed'] and location != 'Outside':
+            self._night_bad_rooms.setdefault(mind, set()).add(location)
 
     def finish_night_stays(self):
         minute = self._night_world_minute

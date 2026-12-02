@@ -50,7 +50,7 @@ class TacticalNightTests(unittest.TestCase):
 
     def test_failed_actions_leave_every_state_field_unchanged(self):
         night = TacticalNight(1)
-        failures = (("attack", {}), ("move", {}), ("search", {}),
+        failures = (("attack", {"weapon_id": "blackmagic"}), ("move", {}), ("search", {}),
                     ("detonate", {"weapon_id": "c4"}), ("unknown", {}))
         for index, (action, arguments) in enumerate(failures):
             before = dict(night.__dict__)
@@ -155,7 +155,9 @@ class TacticalNightTests(unittest.TestCase):
         speech = night.perform("speak", "room_speech", room="Outside")
         self.assertEqual((speech.room, speech.cost, speech.ended_minute - speech.started_minute), (None, 1, 1))
         self.assertEqual(night.remaining, 3)
-        for action in ("search", "attack", "plant", "cleanup", "socialize"):
+        self.assertTrue(night.can_perform("attack", room="Outside"))
+        self.assertFalse(night.can_perform("attack", room="Outside", weapon_id="blackmagic"))
+        for action in ("search", "plant", "cleanup", "socialize"):
             self.assertFalse(night.can_perform(action, room="Outside"))
 
     def test_custom_clock_and_immutable_result(self):

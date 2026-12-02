@@ -95,13 +95,31 @@ class HouseViewTests(unittest.TestCase):
 
     def test_hall_stair_front_door_grounds_and_shape_corners_are_not_buttons(self):
         selected = QSignalSpy(self.view.room_selected)
-        for point in ((520, 770), (520, 1060), (540, 1290), (300, 100),
+        for point in ((520, 770), (520, 1060), (300, 100),
                       (185, 225), (250, 310), (115, 200), (626, 950), (950, 1090)):
             with self.subTest(point=point):
                 self.assertIsNone(self.view.room_at(self.at(*point)))
                 self.assertNotIsInstance(self.view.childAt(self.at(*point)), RoomButton)
                 self.click_image(*point)
         self.assertEqual(len(selected), 0)
+
+    def test_lawn_is_a_native_outside_destination_with_route_preview(self):
+        selected = QSignalSpy(self.view.room_selected)
+        for width, height in ((800, 600), (2560, 1440), (3440, 1440)):
+            self.view.resize(width, height)
+            self.app.processEvents()
+            self.assertEqual(self.view.room_at(self.at(540, 1290)), 'outside')
+            self.assertIs(self.view.childAt(self.at(540, 1290)), self.view.outside_button)
+            self.view.set_current_location('library')
+            self.view.outside_button.setFocus()
+            self.assertEqual(self.view.route_preview[-1], 'outside')
+            self.assertEqual(self.view.outside_button.accessibleName(), 'Outside')
+            self.click_image(540, 1290)
+            self.assertEqual(list(selected[-1]), ['outside'])
+        before = len(selected)
+        self.view.outside_button.setEnabled(False)
+        self.click_image(540, 1290)
+        self.assertEqual(len(selected), before)
 
     def test_native_accessibility_names_and_tab_chain_cover_five_rooms(self):
         self.assertEqual(len(self.view.buttons), 5)

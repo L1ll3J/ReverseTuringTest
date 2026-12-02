@@ -40,6 +40,7 @@ class NightRouteWorld(NightRoutePerceptions):
                     self.notice_night_event(observer, event_id + ':outside:' + other, minute,
                         f'At {self.format_night_time(minute)}, you saw {appearance} outside the house.',
                         react=self.encounter_has_relevant_context(mind))
+            self.discover_night_corpses(observer, None, minute, event_id, entering=False)
 
     def settle_planned_arrival(self, event_id, status):
         if event_id not in self._night_planned_status:
