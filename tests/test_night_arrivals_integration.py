@@ -15,6 +15,12 @@ from night_time import format_night_time
 from unlock_ui import UnlockPage
 
 
+def dismiss_unlocks(fixture):
+    while isinstance(fixture.window.overlay_host.current_page, UnlockPage):
+        fixture.window.overlay_host.current_page.continue_button.click()
+        fixture.app.processEvents()
+
+
 class ArrivalRng:
     def shuffle(self, values):
         pass
@@ -62,22 +68,17 @@ class NightArrivalIntegrationTests(unittest.TestCase):
             self.window.skip_item_offer(self.window.item_drafts.pending_offer.offer_id)
         self.window.show()
         self.app.processEvents()
-        self.dismiss_unlocks()
+        dismiss_unlocks(self)
         return self.window.night_arrivals
 
-    def dismiss_unlocks(self):
-        while isinstance(self.window.overlay_host.current_page, UnlockPage):
-            self.window.overlay_host.current_page.continue_button.click()
-            self.app.processEvents()
-
     def enter(self, room, *, settle=True):
-        self.dismiss_unlocks()
+        dismiss_unlocks(self)
         self.window.choose_room(room)
         if settle and self.window.item_drafts is not None and self.window.item_drafts.pending_offer is not None:
             self.window.draft_page.leave_button.click()
 
     def act(self, kind, target=None):
-        self.dismiss_unlocks()
+        dismiss_unlocks(self)
         if target is not None:
             index = self.window.night_target.findData(self.window.body_id(target))
             self.assertGreaterEqual(index, 0)
@@ -85,7 +86,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.window.night_action_buttons[kind].click()
 
     def wait_until(self, minute):
-        self.dismiss_unlocks()
+        dismiss_unlocks(self)
         clock = self.window.tactical_night
         self.assertGreater(minute, clock.minute)
         self.window.night_wait_choice.addItem('Fixture wait', str(minute - clock.minute))
