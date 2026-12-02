@@ -456,6 +456,18 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.knife_used_bloodlust)
         self.assertEqual(self.window.tactical_night.remaining, 2)
 
+    def test_both_modes_keep_unseen_deaths_in_the_players_known_roster(self):
+        self.open_night(normal=True, settled=True)
+        w = self.window
+        dave = w.body_id('Dave')
+        self.assertIn(dave, w._night_known_alive_bodies)
+        w.characters['Dave']['alive'] = False
+        for normal in (True, False):
+            w.show_room_allocations = normal
+            self.assertIn('Dave', w.night_weapon_targets())
+        w.observe_night_death(dave)
+        self.assertNotIn('Dave', w.night_weapon_targets())
+
     def test_witnessed_trap_death_is_removed_from_the_known_alive_roster(self):
         self.conversation()
         self.arm_optional('booby_trap', room='Attic')

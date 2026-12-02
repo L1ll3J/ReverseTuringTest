@@ -5436,7 +5436,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def night_weapon_targets(self):
         """Use the player's night roster without probing undisclosed deaths."""
-        if not self.show_room_allocations and self._night_known_alive_bodies is not None:
+        if self._night_known_alive_bodies is not None:
             bodies = self._night_known_alive_bodies
         else:
             bodies = tuple(body.body_id for body in self.body_states() if body.is_npc and body.alive)

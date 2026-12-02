@@ -30,9 +30,24 @@ class NightRoutePerceptions:
         if journal is None:
             self.initialize_route_journal()
             journal = self.night_journeys
-        return journal.register(FrozenJourney(journey_id, self.round_number, body,
+        replay = any(trip.journey_id == journey_id for trip in journal.journeys)
+        trip = journal.register(FrozenJourney(journey_id, self.round_number, body,
             self.identity_state.mind_for_body(body), self.perceived_name(body), node_id(origin),
             node_id(destination), depart_minute, arrival_minute))
+        if not replay and trip.origin_id == 'outside':
+            time = format_night_time(int(trip.depart_minute))
+            text = (f'At {time}, you saw {trip.appearance_name} go down the outside steps into the Cellar.'
+                    if trip.route[1] == 'cellar' else
+                    f'At {time}, you saw {trip.appearance_name} enter the house through the front door.')
+            for observer, mind, _ in self.night_people(None):
+                if observer == body:
+                    continue
+                receipt = trip.journey_id + ':outside-threshold'
+                self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer)
+                self._night_known_names.setdefault(mind, {})[body] = trip.appearance_name
+                self.notice_night_event(observer, receipt, int(trip.depart_minute), text,
+                    persist=False, react=self.encounter_has_relevant_context(mind))
+        return trip
 
     def mark_route_recall_boundary(self):
         if getattr(self, 'night_journeys', None) is None:

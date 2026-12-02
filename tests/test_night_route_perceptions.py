@@ -23,6 +23,7 @@ class Perceptions(NightRoutePerceptions):
         self.remember_night_record = Mock()
         self.notice_night_event = Mock()
         self.encounter_has_relevant_context = Mock(return_value=False)
+        self.night_people = Mock(return_value=())
         self.initialize_route_journal()
 
     def perceived_name(self, body):
@@ -37,6 +38,24 @@ class Perceptions(NightRoutePerceptions):
 
 
 class RoutePerceptionTests(unittest.TestCase):
+    def test_waiting_outdoors_sees_only_actual_threshold_once(self):
+        host = Perceptions()
+        host.night_people.return_value = (('a', 'mind-a', 'Hank'), ('b', 'mind-b', 'Dave'))
+        args = ('depart-a', 'a', None, 'Attic', 1140, 1141)
+        host.register_route_journey(*args)
+        host.register_route_journey(*args)
+        host.remember_night_record.assert_called_once()
+        record = host.remember_night_record.call_args
+        self.assertEqual(record.args[0], 'mind-b')
+        self.assertEqual(record.args[2],
+            'At 19:00, you saw Hank enter the house through the front door.')
+        self.assertNotIn('Attic', record.args[2])
+        host.register_route_journey('depart-cellar', 'a', None, 'Cellar', 1142, 1143)
+        self.assertEqual(host.remember_night_record.call_args.args[2],
+            'At 19:02, you saw Hank go down the outside steps into the Cellar.')
+        host.register_route_journey('return', 'a', 'Cellar', None, 1144, 1145)
+        self.assertEqual(host.remember_night_record.call_count, 2)
+
     def test_reciprocal_local_encounter_is_permanent_frozen_and_replay_safe(self):
         host = Perceptions()
         host.register_pair()
