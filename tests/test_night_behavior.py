@@ -53,10 +53,19 @@ class NightBehaviorTests(unittest.TestCase):
         offer = self.window.item_drafts.pending_offer
         if offer is not None:
             self.window.skip_item_offer(offer.offer_id)
+        due = max((event.minute for event in self.window.night_arrivals.events if event.room == room),
+                  default=self.window.tactical_night.minute)
+        if due > self.window.tactical_night.minute:
+            self.wait_minutes(due - self.window.tactical_night.minute)
 
     def memories(self, name, *, source=None):
         records = self.window.mind_data[self.window.mind_id(name)]['experiences']
         return [record for record in records if source is None or record.source == source]
+
+    def wait_minutes(self, minutes):
+        self.window.night_wait_choice.addItem(f'{minutes} minutes for fixture', str(minutes))
+        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.count() - 1)
+        self.action('wait')
 
     def wait_until(self, condition, *, seconds=4):
         deadline = monotonic() + seconds
@@ -122,44 +131,45 @@ class NightBehaviorTests(unittest.TestCase):
 
         def react(context, situation, *, trace_scope=None):
             if context.character == 'Dave' and situation.must_leave:
-                return NightReaction('leave', 'Library', True)
-            return NightReaction('stay', None, False)
+                return NightReaction('leave', ('Library',), None)
+            if context.character == 'Dave' and situation.room == 'Library':
+                return NightReaction('stay', (), 'Hank is probably sleeping; I heard nothing.')
+            return NightReaction('stay', (), None)
 
         with patch.object(self.window.ai_runtime, 'react_night', side_effect=react):
             self.enter('Kitchen')
-            self.assertEqual(self.window.tactical_night.time, '19:50')
+            self.assertEqual(self.window.tactical_night.time, '19:49')
             self.action('attack', 'Hank')
+            self.wait_minutes(6)
         self.assertFalse(self.window.characters['Hank']['alive'])
         self.assertNotIn('Dave', self.window.room_assignments['Kitchen'])
         self.assertIn('Dave', self.window.room_assignments['Library'])
         attack, = self.window.night_attacks
-        self.assertEqual(attack['time'], '19:50')
+        self.assertEqual(attack['time'], '19:51')
         dave = self.memories('Dave')
-        self.assertTrue(any('At 19:50' in record.text and 'saw Alex kill Hank' in record.text for record in dave))
-        self.assertTrue(any('At 19:50' in record.text and 'headed towards Library' in record.text for record in dave))
-        self.assertTrue(any('At 19:52, you entered the Library.' == record.text for record in dave))
-        heard = self.memories('Debra', source='hearsay')
-        murder_reports = [record for record in heard if 'I saw Alex kill Hank in the Kitchen.' in record.text]
-        self.assertEqual(len(murder_reports), 1)
-        self.assertIn('At 19:52, Dave told you:', murder_reports[0].text)
+        self.assertTrue(any('At 19:51' in record.text and 'saw Alex kill Hank' in record.text for record in dave))
+        self.assertTrue(any('At 19:52' in record.text and 'headed towards Library' in record.text for record in dave))
+        self.assertTrue(any('At 19:53, you entered the Library.' == record.text for record in dave))
+        heard = self.memories('Debra', source='room_speech')
+        self.assertEqual([record.text for record in heard],
+                         ['At 19:53, Dave said in the Library: "Hank is probably sleeping; I heard nothing."'])
         for remote in ('Jerry', 'Owen'):
-            self.assertEqual(self.memories(remote, source='hearsay'), [])
-        self.assertFalse(any('saw Alex kill Hank' in record.text for record in self.memories('Debra')
-                             if record.source != 'hearsay'))
+            self.assertEqual(self.memories(remote, source='room_speech'), [])
+        self.assertFalse(any('saw Alex kill Hank' in record.text for record in self.memories('Debra')))
         photo, = self.window.npc_items._photos_by_night[self.window.round_number]
         self.assertEqual(photo.room, 'Library')
-        self.assertEqual(photo.captured_at, '19:57')
+        self.assertEqual(photo.captured_at, '19:58')
         self.assertEqual(set(photo.occupants), {'Dave', 'Debra'})
         self.assertNotIn('Hank', photo.occupants)
         self.assertEqual(self.window.night_activity.moves_used(self.window.mind_id('Dave')), 1)
-        told = [record for record in self.memories('Dave', source='self')
-                if 'you told Debra your account:' in record.text and 'I saw Alex kill Hank' in record.text]
-        self.assertEqual(len(told), 1)
+        spoken = self.memories('Dave', source='room_speech')
+        self.assertEqual([record.text for record in spoken],
+                         ['At 19:53, you said in the Library: "Hank is probably sleeping; I heard nothing."'])
         before = tuple(self.memories('Debra'))
-        self.window.deliver_room_reports('Library', 20 * 60)
+        self.window.advance_reactive_world(20 * 60)
         self.assertEqual(tuple(self.memories('Debra')), before)
 
-    def test_reaction_options_do_not_reveal_full_private_bookings_but_commit_honors_capacity(self):
+    def test_reaction_options_offer_free_destinations_without_other_guests_private_names(self):
         self.open_night()
         body = self.window.body_id('Jerry')
         requests = []
@@ -167,14 +177,14 @@ class NightBehaviorTests(unittest.TestCase):
         def react(context, situation, *, trace_scope=None):
             if context.character == 'Jerry':
                 requests.append(situation)
-                return NightReaction('leave', 'Kitchen', False)
-            return NightReaction('stay', None, False)
+                return NightReaction('leave', situation.destinations, None)
+            return NightReaction('stay', (), None)
 
         self.window.notice_night_event(body, 'private-capacity-check', 19 * 60 + 45,
                                        'You heard a sound.', persist=False)
         with patch.object(self.window.ai_runtime, 'react_night', side_effect=react):
             self.window.advance_reactive_world(19 * 60 + 49)
-        self.assertIn('Kitchen', requests[0].destinations)
+        self.assertNotIn('Kitchen', requests[0].destinations)
         self.assertEqual(requests[0].people_here, ())
         self.assertNotIn('Hank', str(requests[0]))
         self.assertNotIn('Dave', str(requests[0]))
@@ -247,8 +257,8 @@ class NightBehaviorTests(unittest.TestCase):
 
         def move(context, situation, *, trace_scope=None):
             if context.character == 'Jerry' and situation.destinations:
-                return NightReaction('leave', situation.destinations[0], False)
-            return NightReaction('stay', None, False)
+                return NightReaction('leave', situation.destinations, None)
+            return NightReaction('stay', (), None)
 
         with patch.object(self.window.ai_runtime, 'react_night', side_effect=move):
             for index in range(3):
@@ -375,7 +385,7 @@ class NightBehaviorTests(unittest.TestCase):
             started.set()
             if not release.wait(3):
                 raise AIRequestError('Test gate timed out')
-            return NightReaction('leave', 'Library', True)
+            return NightReaction('leave', ('Library',), None)
 
         with patch.object(self.window.ai_runtime, 'react_night', side_effect=react):
             try:

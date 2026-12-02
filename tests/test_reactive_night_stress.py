@@ -81,8 +81,8 @@ class ReactiveStressTests(unittest.TestCase):
             move = situation.must_leave or (policy == 'roam' and active and index % 3 != 0)
             if move and situation.destinations:
                 destination = situation.destinations[(sum(map(ord, context.character)) + index) % len(situation.destinations)]
-                return NightReaction('leave', destination, index % 2 == 0)
-            return NightReaction('stay', None, policy == 'share')
+                return NightReaction('leave', (destination,), 'I need some air.' if index % 2 == 0 else None)
+            return NightReaction('stay', (), 'I think it is safe here.' if policy == 'share' else None)
         self.stack.enter_context(patch.object(self.window.ai_runtime, 'react_night', side_effect=react))
 
     def run_weapon(self, weapon, policy='share', *, guardian=False, trap=False):
