@@ -1583,8 +1583,10 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                                 SelfIdentity(self.identity_state.mind_name(self.mind_id(character)),
                                              self.perceived_actor(character), self.display_actor(character)),
                                 mind_id=self.mind_id(character), vote_nominees=nominees,
-                                abstention_allowed=not getattr(snapshot, "compulsory_attendance", False),
-                                vote_reversed=getattr(snapshot, "backwards_crown", False))
+                                abstention_allowed=not (snapshot.compulsory_attendance if snapshot is not None
+                                                       else self.item_rules.compulsory_attendance_armed),
+                                vote_reversed=(snapshot.backwards_crown if snapshot is not None
+                                               else self.item_rules.backwards_crown_armed))
 
     def advance_love_histories(self, *, discussion):
         changed = False

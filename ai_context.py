@@ -282,14 +282,13 @@ def render_character_context(context: CharacterContext, *, include_dialogue: boo
         nominees = ET.SubElement(root, "vote_nominees")
         for name in context.vote_nominees:
             ET.SubElement(nominees, "person", {"reference": name})
-    if context.vote_nominees is not None or not context.abstention_allowed or context.vote_reversed:
-        rules = ET.SubElement(root, "vote_rules", {
-            "abstention_allowed": str(context.abstention_allowed).lower(),
-            "fewest_votes_execute": str(context.vote_reversed).lower()})
-        if context.vote_reversed:
-            rules.text = "The living nominee with the fewest weighted votes, including zero, is executed. A tie executes nobody."
-        if not context.abstention_allowed:
-            ET.SubElement(rules, "participation").text = "Every eligible voter must choose another living body."
+    rules = ET.SubElement(root, "vote_rules", {
+        "abstention_allowed": str(context.abstention_allowed).lower(),
+        "fewest_votes_execute": str(context.vote_reversed).lower()})
+    if context.vote_reversed:
+        rules.text = "The living nominee with the fewest weighted votes, including zero, is executed. A tie executes nobody."
+    if not context.abstention_allowed:
+        ET.SubElement(rules, "participation").text = "Every eligible voter must choose another living body."
     _append_records(
         root, "private_experiences", context.experiences, "experience", context.reference
     )
