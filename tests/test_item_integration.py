@@ -406,11 +406,11 @@ class ItemIntegrationTests(unittest.TestCase):
     def test_new_run_includes_ready_rewards_without_changing_earned_unlocks_or_preferences(self):
         store = self.window.profile_store
         for sequence, event_type in enumerate(("three_kills_one_run", "survived_spare_paper_vote",
-                                                "marked_kill_completed"), 1):
+                                                "reserved_room_kill"), 1):
             store.record(ProgressEvent("prior-run", sequence, event_type))
-        store.set_item_enabled("booby_trap", False)
+        store.set_item_enabled("occult_ritual", False)
         earned = store.read()
-        self.assertIn("revolver", earned.unlocked)
+        self.assertNotIn("revolver", earned.unlocked)
         self.assertNotIn("revolver", earned.disabled_items)
         next_window = game.GameWindow()
         try:
@@ -419,12 +419,12 @@ class ItemIntegrationTests(unittest.TestCase):
             next_window.select_weapon_and_start(next(weapon for weapon in next_window.weapons
                                                      if weapon["id"] == "bare"))
             self.assertIn("revolver", next_window.run_item_pool)
-            self.assertNotIn("booby_trap", next_window.run_item_pool)
+            self.assertNotIn("occult_ritual", next_window.run_item_pool)
             self.assertIn("presidential_decree", next_window.run_item_pool)
             self.assertEqual(next_window.item_drafts.eligible_item_ids, next_window.run_item_pool)
             def prefer_earned_reward(candidates):
                 return next((item for item in ("presidential_decree", "revolver") if item in candidates), candidates[0])
-            with patch.object(next_window.item_drafts._rng, "random", return_value=.99), patch.object(
+            with patch.object(next_window.item_drafts._rng, "random", return_value=.75), patch.object(
                     next_window.item_drafts._rng, "choice", side_effect=prefer_earned_reward):
                 next_window.choose_room("Attic")
             offer = next_window.item_drafts.pending_offer
@@ -1565,7 +1565,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.phase, "conversation")
         self.assertTrue(any("you saw Alex kill Hank" in record.text for record in self.window.characters["Owen"]["experiences"]))
         self.assertFalse(self.window.characters["Owen"]["dispositions"])
-        self.assertIn("booby_trap", self.window.profile.unlocked)
+        self.assertIn("booby_trap", self.window.profile_store.item_pool())
+        self.assertEqual(self.window.profile.counters["marked_kill_completed"], 1)
 
     def test_watch_bonus_revisited_room_has_no_second_reward(self):
         self.watch_night()
@@ -1601,7 +1602,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.attack("Debra", bonus=True)
         self.assertEqual([attack["weapon_id"] for attack in self.window.night_attacks], ["c4", "c4", "bare"])
         self.assertEqual(self.window.run_player_kills, 3)
-        self.assertIn("revolver", self.window.profile.unlocked)
+        self.assertIn("revolver", self.window.profile_store.item_pool())
         self.assertIn("c4", self.window.profile.unlocked)
 
     def test_item_event_replay_does_not_duplicate_private_memory_or_usage(self):
@@ -1642,7 +1643,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.end_game_screen(5)
         self.assertNotIn("coin_survived_run_alive", self.window.profile.counters)
 
-    def test_survived_coin_unlocks_guardian_only_after_actual_run_victory_once(self):
+    def test_survived_coin_records_actual_run_victory_once_without_unlocking_default_guardian(self):
         self.conversation()
         coin = self.window.inventory.grant("lucky_coin")
         target = next(body for body in self.window.body_states() if body.label == "Dave")
@@ -1655,7 +1656,8 @@ class ItemIntegrationTests(unittest.TestCase):
         for name, data in self.window.characters.items():
             data["alive"] = False
         self.window.end_game_screen(5)
-        self.assertIn("guardian_angel", self.window.profile.unlocked)
+        self.assertNotIn("guardian_angel", self.window.profile.unlocked)
+        self.assertIn("guardian_angel", self.window.profile_store.item_pool())
         self.assertEqual(self.window.profile.counters["coin_survived_run_alive"], 1)
         self.window.end_game_screen(5)
         self.assertEqual(self.window.profile.counters["coin_survived_run_alive"], 1)

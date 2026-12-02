@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton, QWidge
 
 from content import CONTENT_CATALOGUE, UNLOCK_GOALS
 from item_catalogue_ui import ItemCataloguePanel
-from item_ui import InventoryPage, ItemDraftDialog
+from item_ui import InventoryPage, ItemDraftDialog, RARITY_COLORS
 from items import ITEM_CATALOGUE, DraftOffer, InventoryEntry, ItemDefinition
 from progression import ProfileError, ProfileSnapshot, ProfileStore, ProgressEvent
 
@@ -61,13 +61,13 @@ class ItemCatalogueTests(unittest.TestCase):
                 continue
             self.assertEqual(panel.findChild(QLabel, f"itemName_{item_id}").text(), item.name)
             self.assertTrue(panel.findChild(QLabel, f"itemIcon_{item_id}").isVisible())
-            expected = "Default" if item.default else "Locked"
+            expected = "" if item.default else "Locked"
             self.assertEqual(panel.findChild(QLabel, f"itemStatus_{item_id}").text(), expected)
             if not item.default:
                 panel._inspect(item_id)
                 self.assertEqual(panel.detail_goal.text(), "Unlock: " + UNLOCK_GOALS[item_id])
-        panel._inspect("guardian_angel")
-        self.assertEqual(panel.detail_goal.text(), "Unlock: " + UNLOCK_GOALS["guardian_angel"])
+        panel._inspect("borrowed_time")
+        self.assertEqual(panel.detail_goal.text(), "Unlock: " + UNLOCK_GOALS["borrowed_time"])
         self.assertFalse(panel.checkboxes)
         self.assertFalse(panel.findChildren(QCheckBox))
         self.callback.assert_not_called()
@@ -95,32 +95,32 @@ class ItemCatalogueTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = ProfileStore(Path(directory) / "profile.json", CONTENT_CATALOGUE)
             panel = self.panel(store.read())
-            self.assertEqual(len(panel.findChildren(QLabel, "itemName_booby_trap")), 1)
-            profile = store.record(ProgressEvent("run", 1, "marked_kill_completed")).profile
+            self.assertEqual(len(panel.findChildren(QLabel, "itemName_occult_ritual")), 1)
+            profile = store.record(ProgressEvent("run", 1, "reserved_room_kill")).profile
             panel.refresh(profile)
-            self.assertEqual(set(panel.checkboxes), {"booby_trap"})
-            self.assertIn("booby_trap", store.item_pool())
+            self.assertEqual(set(panel.checkboxes), {"occult_ritual"})
+            self.assertIn("occult_ritual", store.item_pool())
             self.callback.side_effect = store.set_item_enabled
-            panel.checkboxes["booby_trap"].setChecked(False)
-            self.assertNotIn("booby_trap", store.item_pool())
+            panel.checkboxes["occult_ritual"].setChecked(False)
+            self.assertNotIn("occult_ritual", store.item_pool())
             reopened = ProfileStore(store.path, CONTENT_CATALOGUE)
             panel.refresh(reopened.read())
-            self.assertFalse(panel.checkboxes["booby_trap"].isChecked())
-            self.assertNotIn("booby_trap", reopened.item_pool())
-            self.assertEqual(panel.findChild(QLabel, "itemStatus_booby_trap").text(), "Disabled")
+            self.assertFalse(panel.checkboxes["occult_ritual"].isChecked())
+            self.assertNotIn("occult_ritual", reopened.item_pool())
+            self.assertEqual(panel.findChild(QLabel, "itemStatus_occult_ritual").text(), "Disabled")
 
     def test_optional_checkbox_uses_returned_snapshot_and_refresh_does_not_write(self):
-        profile = ProfileSnapshot(unlocked={"guardian_angel"})
-        excluded = ProfileSnapshot(unlocked={"guardian_angel"}, disabled_items={"guardian_angel"})
+        profile = ProfileSnapshot(unlocked={"borrowed_time"})
+        excluded = ProfileSnapshot(unlocked={"borrowed_time"}, disabled_items={"borrowed_time"})
         panel = self.panel(profile)
-        self.assertEqual(set(panel.checkboxes), {"guardian_angel"})
-        self.assertTrue(panel.checkboxes["guardian_angel"].isChecked())
+        self.assertEqual(set(panel.checkboxes), {"borrowed_time"})
+        self.assertTrue(panel.checkboxes["borrowed_time"].isChecked())
         self.callback.return_value = excluded
-        panel.checkboxes["guardian_angel"].setChecked(False)
-        self.callback.assert_called_once_with("guardian_angel", False)
+        panel.checkboxes["borrowed_time"].setChecked(False)
+        self.callback.assert_called_once_with("borrowed_time", False)
         self.assertIs(panel.profile, excluded)
-        self.assertFalse(panel.checkboxes["guardian_angel"].isChecked())
-        self.assertEqual(panel.findChild(QLabel, "itemStatus_guardian_angel").text(), "Disabled")
+        self.assertFalse(panel.checkboxes["borrowed_time"].isChecked())
+        self.assertEqual(panel.findChild(QLabel, "itemStatus_borrowed_time").text(), "Disabled")
         panel.refresh(ProfileSnapshot())
         self.assertFalse(panel.checkboxes)
         self.assertEqual(self.callback.call_count, 1)
@@ -142,17 +142,44 @@ class ItemCatalogueTests(unittest.TestCase):
         self.assertEqual(ItemDefinition("id", "Name", "Effect", "self", True, True, True).flavour, "")
         self.callback.assert_not_called()
 
+    def test_inspector_name_uses_rarity_color_and_defaults_show_only_tier(self):
+        panel = self.panel()
+        for item_id, definition in ITEM_CATALOGUE.items():
+            if definition.retired:
+                continue
+            with self.subTest(item=item_id):
+                panel._inspect(item_id)
+                self.app.processEvents()
+                self.assertEqual(panel.detail_name.palette().color(QPalette.WindowText).name(),
+                                 RARITY_COLORS[definition.rarity])
+                self.assertNotIn("Default", panel.detail_status.text())
+                if definition.default:
+                    self.assertNotIn(" / ", panel.detail_status.text())
+                    self.assertTrue(panel.detail_goal.isHidden())
+
+    def test_promoted_default_ignores_old_disabled_flag_in_catalogue(self):
+        panel = self.panel(ProfileSnapshot(unlocked={"guardian_angel"}, disabled_items={"guardian_angel"}))
+        panel._inspect("guardian_angel")
+        self.app.processEvents()
+        self.assertFalse(panel.cards["guardian_angel"].isCheckable())
+        self.assertNotIn("guardian_angel", panel.checkboxes)
+        self.assertEqual(panel.detail_status.text(), "Legendary")
+        self.assertTrue(panel.detail_goal.isHidden())
+        name = panel.findChild(QLabel, "itemName_guardian_angel")
+        self.assertEqual(name.palette().color(QPalette.WindowText).name(), RARITY_COLORS["gold"])
+        self.callback.assert_not_called()
+
     def test_profile_error_rolls_back_without_retrying_or_losing_snapshot(self):
-        profile = ProfileSnapshot(unlocked={"guardian_angel"}, disabled_items={"guardian_angel"})
+        profile = ProfileSnapshot(unlocked={"borrowed_time"}, disabled_items={"borrowed_time"})
         panel = self.panel(profile)
         self.callback.side_effect = ProfileError("Could not save <local> preferences.")
-        panel.checkboxes["guardian_angel"].setChecked(True)
+        panel.checkboxes["borrowed_time"].setChecked(True)
         self.assertIs(panel.profile, profile)
-        self.assertFalse(panel.checkboxes["guardian_angel"].isChecked())
+        self.assertFalse(panel.checkboxes["borrowed_time"].isChecked())
         self.assertTrue(panel.error_label.isVisible())
         self.assertEqual(panel.error_label.text(), "Could not save <local> preferences.")
         self.assertEqual(panel.error_label.textFormat(), Qt.PlainText)
-        self.callback.assert_called_once_with("guardian_angel", True)
+        self.callback.assert_called_once_with("borrowed_time", True)
         panel.refresh(profile)
         self.assertTrue(panel.error_label.isHidden())
 
@@ -183,7 +210,7 @@ class ItemCatalogueTests(unittest.TestCase):
         self.assertEqual(icon.pixmap().toImage(), expected.toImage())
 
     def test_all_text_resolves_to_readable_font_despite_parent_style(self):
-        panel = self.panel(ProfileSnapshot(unlocked={"guardian_angel"}))
+        panel = self.panel(ProfileSnapshot(unlocked={"borrowed_time"}))
         expected = QFontInfo(self.font).family()
         for widget in panel.findChildren(QLabel) + panel.findChildren(QCheckBox):
             with self.subTest(widget=widget.objectName()):
@@ -232,27 +259,27 @@ class ItemCatalogueTests(unittest.TestCase):
                     self.assertEqual(label.font().pixelSize(), 12)
 
     def test_inspector_toggle_is_explicit_and_hover_never_writes_preferences(self):
-        profile = ProfileSnapshot(unlocked={"guardian_angel"})
+        profile = ProfileSnapshot(unlocked={"borrowed_time"})
         panel = self.panel(profile)
         for item_id, item in ITEM_CATALOGUE.items():
             if not item.retired:
                 panel._inspect(item_id)
         self.callback.assert_not_called()
-        panel._inspect("guardian_angel")
+        panel._inspect("borrowed_time")
         checkbox = panel.findChild(QCheckBox, "itemPoolToggle")
         self.assertTrue(checkbox.isVisible())
         self.assertTrue(checkbox.isChecked())
-        self.callback.return_value = ProfileSnapshot(unlocked={"guardian_angel"}, disabled_items={"guardian_angel"})
+        self.callback.return_value = ProfileSnapshot(unlocked={"borrowed_time"}, disabled_items={"borrowed_time"})
         checkbox.click()
-        self.callback.assert_called_once_with("guardian_angel", False)
-        self.assertFalse(panel.checkboxes["guardian_angel"].isChecked())
+        self.callback.assert_called_once_with("borrowed_time", False)
+        self.assertFalse(panel.checkboxes["borrowed_time"].isChecked())
         panel._inspect("banana")
         self.assertTrue(checkbox.isHidden())
         checkbox.click()
         self.assertEqual(self.callback.call_count, 1)
-        panel._inspect("booby_trap")
+        panel._inspect("occult_ritual")
         self.assertTrue(checkbox.isHidden())
-        self.assertFalse(panel.cards["booby_trap"].isCheckable())
+        self.assertFalse(panel.cards["occult_ritual"].isCheckable())
 
     def test_real_details_fit_without_an_internal_scroll_at_normal_browser_sizes(self):
         panel = self.panel()
@@ -270,15 +297,15 @@ class ItemCatalogueTests(unittest.TestCase):
 
     def test_locked_art_is_gray_and_unlock_restores_colour_without_replacing_cards(self):
         panel = self.panel()
-        card = panel.cards["guardian_angel"]
-        icon = card.findChild(QLabel, "itemIcon_guardian_angel")
+        card = panel.cards["borrowed_time"]
+        icon = card.findChild(QLabel, "itemIcon_borrowed_time")
         locked = icon.pixmap().toImage()
         painted = [locked.pixelColor(x, y) for x in range(locked.width()) for y in range(locked.height())
                    if locked.pixelColor(x, y).alpha() > 20]
         self.assertTrue(painted)
         self.assertTrue(all(colour.red() == colour.green() == colour.blue() for colour in painted))
-        panel.refresh(ProfileSnapshot(unlocked={"guardian_angel"}))
-        self.assertIs(panel.cards["guardian_angel"], card)
+        panel.refresh(ProfileSnapshot(unlocked={"borrowed_time"}))
+        self.assertIs(panel.cards["borrowed_time"], card)
         colour = icon.pixmap().toImage()
         self.assertTrue(any(colour.pixelColor(x, y).red() != colour.pixelColor(x, y).blue()
                             for x in range(colour.width()) for y in range(colour.height())))
@@ -319,9 +346,9 @@ class ItemCatalogueTests(unittest.TestCase):
                 skip.assert_not_called()
 
     def test_card_text_and_checkbox_show_card_background_under_parent_black_style(self):
-        panel = self.panel(ProfileSnapshot(unlocked={"guardian_angel"}))
+        panel = self.panel(ProfileSnapshot(unlocked={"borrowed_time"}))
         name = panel.findChild(QLabel, "itemName_banana")
-        checkbox = panel.checkboxes["guardian_angel"]
+        checkbox = panel.checkboxes["borrowed_time"]
         for widget in (name, checkbox):
             with self.subTest(widget=widget.objectName()):
                 panel.scroll.ensureWidgetVisible(widget)

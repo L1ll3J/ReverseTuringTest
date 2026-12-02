@@ -34,8 +34,8 @@ class ItemGridTests(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def catalogue(self):
-        profile = ProfileSnapshot(unlocked={'guardian_angel'})
-        callback = Mock(return_value=ProfileSnapshot(unlocked={'guardian_angel'}, disabled_items={'guardian_angel'}))
+        profile = ProfileSnapshot(unlocked={'borrowed_time'})
+        callback = Mock(return_value=ProfileSnapshot(unlocked={'borrowed_time'}, disabled_items={'borrowed_time'}))
         page = ItemCataloguePanel(ITEM_CATALOGUE, profile, UNLOCK_GOALS, callback, QFont('Segoe UI', 12))
         self.pages.append(page)
         page.resize(800, 600)
@@ -46,16 +46,16 @@ class ItemGridTests(unittest.TestCase):
     def test_hover_and_keyboard_focus_expose_full_details_without_new_window(self):
         page, callback = self.catalogue()
         windows = set(QApplication.topLevelWidgets())
-        card = page.cards['guardian_angel']
+        card = page.cards['borrowed_time']
         page.scroll.ensureWidgetVisible(card)
         self.app.processEvents()
         QTest.mouseMove(card, QPoint(10, 10))
         self.app.processEvents()
-        self.assertEqual(page.detail_description.text(), ITEM_CATALOGUE['guardian_angel'].description)
-        locked = page.cards['booby_trap']
+        self.assertEqual(page.detail_description.text(), ITEM_CATALOGUE['borrowed_time'].description)
+        locked = page.cards['occult_ritual']
         locked.setFocus()
         self.app.processEvents()
-        self.assertEqual(page.detail_goal.text(), 'Unlock: ' + UNLOCK_GOALS['booby_trap'])
+        self.assertEqual(page.detail_goal.text(), 'Unlock: ' + UNLOCK_GOALS['occult_ritual'])
         self.assertTrue(locked.property('locked'))
         self.assertFalse(locked.isCheckable())
         self.assertEqual(set(QApplication.topLevelWidgets()), windows)
@@ -63,20 +63,20 @@ class ItemGridTests(unittest.TestCase):
 
     def test_whole_optional_card_toggles_by_mouse_and_space_and_preserves_widgets(self):
         page, callback = self.catalogue()
-        card = page.cards['guardian_angel']
+        card = page.cards['borrowed_time']
         page.scroll.ensureWidgetVisible(card)
         self.app.processEvents()
-        label = card.findChild(QLabel, 'itemName_guardian_angel')
+        label = card.findChild(QLabel, 'itemName_borrowed_time')
         point = label.mapTo(card, label.rect().center())
         QTest.mouseClick(card, Qt.LeftButton, pos=point)
-        callback.assert_called_once_with('guardian_angel', False)
+        callback.assert_called_once_with('borrowed_time', False)
         self.assertFalse(card.isChecked())
-        self.assertIs(page.checkboxes['guardian_angel'], card)
+        self.assertIs(page.checkboxes['borrowed_time'], card)
         callback.reset_mock()
-        callback.return_value = ProfileSnapshot(unlocked={'guardian_angel'})
+        callback.return_value = ProfileSnapshot(unlocked={'borrowed_time'})
         card.setFocus()
         QTest.keyClick(card, Qt.Key_Space)
-        callback.assert_called_once_with('guardian_angel', True)
+        callback.assert_called_once_with('borrowed_time', True)
         self.assertTrue(card.isChecked())
         identities = dict(page.cards)
         page.refresh(page.profile)
