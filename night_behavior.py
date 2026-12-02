@@ -678,6 +678,9 @@ class NightBehavior(NightRouteWorld):
             observers = tuple(SoundObserver(body, mind, location, True)
                 for location in self.rooms if not local_only or location == room
                 for body, mind, _ in self.night_people(location) if body not in exclude_bodies)
+            if kind == SoundKind.CRY and not local_only:
+                present = {observer.body_id for observer in observers}
+                observers += self.travelling_sound_observers(minute, set(exclude_bodies) | present)
             origins = {'nearby': 'nearby', 'above': 'from above me', 'below': 'from below me', 'same_floor': 'on the same floor'}
             sounds = {'explosion': 'an explosion', 'struggle': 'a struggle', 'cry': 'a cry', 'chime': 'a tin-can chime', 'thunder': 'thunder outside'}
             deliveries = []

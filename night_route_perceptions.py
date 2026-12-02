@@ -6,6 +6,7 @@ from house_routes import node_id, node_label
 from night_journeys import FrozenJourney, JourneyJournal
 from night_time import format_night_time
 from night_evidence import NightEvidence
+from night_perceptions import SoundObserver
 
 
 def encounter_place(event):
@@ -23,6 +24,37 @@ def encounter_place(event):
 
 
 class NightRoutePerceptions(NightEvidence):
+    def travelling_sound_observers(self, minute, exclude_bodies=()):
+        journal = getattr(self, 'night_journeys', None)
+        if journal is None:
+            return ()
+        levels = {'outside': 0, 'entrance_hall': 0, 'basement': 0, 'cellar': 0,
+                  'upstairs_landing': 1, 'kitchen': 1, 'library': 1,
+                  'attic_stairs': 1, 'attic': 2}
+        living = {body.body_id for body in self.body_states() if body.alive}
+        observers = {}
+        for trip in journal.active_at(minute):
+            if (trip.body_id not in living or trip.body_id in exclude_bodies
+                    or self.identity_state.mind_for_body(trip.body_id) != trip.mind_id):
+                continue
+            offset = ((Fraction(minute) - trip.depart_minute) * (len(trip.route) - 1)
+                      / (trip.arrival_minute - trip.depart_minute))
+            index = min(int(offset), len(trip.route) - 1)
+            first = trip.route[index]
+            if offset == index:
+                if first == 'outside':
+                    continue
+                place, level = node_label(first), Fraction(levels[first])
+            else:
+                second = trip.route[index + 1]
+                # Exterior steps are outside the house-wide indoor scream audience.
+                if 'outside' in (first, second):
+                    continue
+                place = 'passage between the ' + ' and '.join((node_label(first), node_label(second)))
+                level = levels[first] + (levels[second] - levels[first]) * (offset - index)
+            observers[trip.body_id] = SoundObserver(trip.body_id, trip.mind_id, place, True, level)
+        return tuple(observers.values())
+
     def initialize_route_journal(self):
         self.night_journeys = JourneyJournal()
         self._route_recall_boundaries = {}

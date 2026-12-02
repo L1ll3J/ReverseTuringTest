@@ -1,6 +1,7 @@
 """Pure audible facts projected from frozen event-time room and identity snapshots."""
 
 from dataclasses import dataclass
+from fractions import Fraction
 from night_time import format_night_time, validate_night_minute
 from enum import Enum
 from typing import Iterable
@@ -84,11 +85,20 @@ class SoundObserver:
     mind_id: str
     room: str
     alive: bool
+    place_level: Fraction | None = None
 
     def __post_init__(self):
         _identifier(self.body_id)
         _identifier(self.mind_id)
-        _room(self.room)
+        if self.place_level is None:
+            _room(self.room)
+        else:
+            _identifier(self.room)
+            if (isinstance(self.place_level, bool) or not isinstance(self.place_level, (int, Fraction))
+                    or not 0 <= self.place_level <= 2):
+                raise ValueError("An observer requires a physical house level")
+            if self.room in ROOM_LEVELS and self.place_level != ROOM_LEVELS[self.room]:
+                raise ValueError("An observer cannot change a room's physical level")
         if type(self.alive) is not bool:
             raise ValueError("A sound observer requires an explicit living status")
 
@@ -137,9 +147,11 @@ def project_sound(event: SoundEvent, observers: Iterable[SoundObserver]) -> tupl
     for observer in observers:
         if not observer.alive:
             continue
-        difference = ROOM_LEVELS[event.room] - ROOM_LEVELS[observer.room]
+        difference = ROOM_LEVELS[event.room] - (ROOM_LEVELS[observer.room]
+            if observer.place_level is None else observer.place_level)
         if event.kind == SoundKind.STRUGGLE:
-            if observer.room != event.room and observer.room not in adjacent_rooms(event.room):
+            if observer.place_level is not None or (observer.room != event.room
+                    and observer.room not in adjacent_rooms(event.room)):
                 continue
         else:
             reach = _FLOOR_REACH[event.kind]

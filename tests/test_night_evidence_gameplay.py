@@ -143,6 +143,25 @@ class NightEvidenceGameplayTests(unittest.TestCase):
             w.night_attack_sound('attack-retry', 'Library', 1185, SoundKind.CRY,
                 attacker_body=attacker, target_body=victim)
 
+    def test_house_wide_cry_reaches_indoor_traveller_but_masking_does_not(self):
+        w = self.night()
+        body = w.body_id('Owen')
+        w.room_assignments['Cellar'].remove('Owen')
+        w.register_route_journey('indoor-hearer', body, 'Kitchen', 'Attic', 1184, 1186)
+        heard = w.emit_night_sound('travelling-cry', 'Cellar', 1185, SoundKind.CRY)
+        self.assertIn(body, heard)
+        record = next(text for text in self.memories('Owen') if 'cry of distress' in text)
+        self.assertIn('while in the passage between the Upstairs landing and Attic stairs', record)
+        self.assertNotIn('Cellar', record)
+        self.assertNotIn(body, w.emit_night_sound('covered-cry', 'Cellar', 1185,
+            SoundKind.CRY, local_only=True))
+        w.record_heard_player_kill('audible-traveller-kill', heard)
+        w.flush_progress()
+        self.assertIn('thunder_bottle', w.run_item_pool)
+        w.night_journeys.cancel('indoor-hearer', 1185)
+        self.assertNotIn(body, w.emit_night_sound('cancelled-traveller-cry', 'Cellar', 1185, SoundKind.CRY))
+        self.assertIn(body, w.emit_night_sound('travelling-cry', 'Cellar', 1185, SoundKind.CRY))
+
     def test_blood_stays_with_old_body_after_soul_exchange(self):
         w = self.night()
         self.move('Kitchen')

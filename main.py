@@ -5908,8 +5908,8 @@ class HowToPlayPage(QWidget):
             "You are the killer. Survive the group's suspicions until only one other suspect remains."
             '\n\n'
             'Before your run\nChoose a weapon. Locked weapons show exactly how to unlock them. Newly unlocked '
-            'weapons become available next run. Newly unlocked items are enabled and join the current run?s '
-            'future offers. Open Items on the main menu to view the catalogue and switch unlocked optional '
+            'weapons become available next run. Newly unlocked items are enabled and join future offers '
+            'in the current run. Open Items on the main menu to view the catalogue and switch unlocked optional '
             'items off before another run.'
             '\n\n'
             'At night\nYou have six tactical steps during the evening, before the house settles around 01:00. '
