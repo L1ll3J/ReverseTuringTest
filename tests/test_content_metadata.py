@@ -15,7 +15,7 @@ class ContentMetadataTests(unittest.TestCase):
         items = {entry.content_id: entry for entry in CONTENT_CATALOGUE if entry.category == "item"}
         self.assertEqual(tuple(items), tuple(item_id for item_id, item in ITEM_CATALOGUE.items() if not item.retired))
         self.assertEqual(len(items), 47)
-        self.assertEqual(sum(entry.default for entry in items.values()), 35)
+        self.assertEqual(sum(entry.default for entry in items.values()), 34)
         self.assertTrue(items["love_potion"].default)
         self.assertTrue(items["soul"].default)
         self.assertTrue(items["cupids_dare"].default)
@@ -40,6 +40,7 @@ class ContentMetadataTests(unittest.TestCase):
 
     def test_optional_routes_use_completed_conditions_and_enable_only_after_unlock(self):
         routes = {
+            "thunder_bottle": "heard_player_kill",
             "red_glove": "survived_stolen_self_vote",
             "deepfake_photo": "survived_camera_victim_vote",
             "long_stick": "own_placed_hazard_triggered",

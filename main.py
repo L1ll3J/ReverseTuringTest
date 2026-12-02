@@ -177,10 +177,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         # weapon registry (easy to extend)
         self.weapons = [
             {"id": "bare", "name": "Bare Hands", "desc": "No effect, no gimmick. \n A hardcore killer's weapon of choice.", "image": "icons/weapons/bare.png"},
-            {"id": "pen", "name": "Pen", "desc": "Before a kill, write a fake 'last note' your victim will be found with. "+
-                                                  f"{int(self.weapon_pen_backfire*100)}% chance to implicate yourself.", "image": "icons/weapons/pen.png"},
+            {"id": "pen", "name": "Pen", "desc": "Before a kill, write a fake 'last note' your victim will be found with.", "image": "icons/weapons/pen.png"},
             {"id": "knife", "name": "Knife",
-            "desc": "Two fast attacks, 1 step each. Kills leave blood; cleaning up costs 2 steps. Movement costs time too.",
+            "desc": "Two attacks without spending steps, each taking 2 minutes. Screams carry through the house; kills leave blood. Cleaning up costs 2 steps.",
             "image": "icons/weapons/knife.png"},
 
             {"id": "c4", "name": "C4",
@@ -188,7 +187,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             "image": "icons/weapons/c4.png"},
 
             {"id": "stopwatch", "name": "Stopwatch",
-            "desc": "A slow attack costs 3 steps. Witnesses remember a blur and feel compelled to vouch for you.",
+            "desc": "A silent attack costs 2 steps. Witnesses remember a blur and feel compelled to vouch for you.",
             "image": "icons/weapons/polished-stopwatch.png"},
             {"id": "voodoo", "name": "Voodoo Blade", "desc": "Possess the body of whoever you stab; the body you previously inhabited is the one that is found dead.", "image": "icons/weapons/polished-voodoo.png"},
             {"id": "blackmagic", "name": "Dark Magic", "desc": "Compel one person in your room to attack another (2 steps). They remember your control. You must be there.", "image": "icons/weapons/polished-blackmagic.png"},
@@ -328,7 +327,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.vote_id = None
         self.vote_snapshot = None
         self.selected_weapon = None           
-        self.weapon_pen_backfire = 0.1     
+        self.weapon_pen_backfire = 0.0
         self.pending_pen_note_text = None          
         self.black_magic_controller = None
         self.black_magic_target = None
@@ -336,6 +335,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.knife_first_room = None
         self.knife_choice_panel = None
         self.knife_used_bloodlust = False
+        self.night_evidence = None
         self.c4_target_room = None
         self.c4_cooldown_nights = 0
         self.player_sleep_room = None          
@@ -418,6 +418,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                                  if mind_id is not None and mind_id != self.player_owner_id}
         self.identity_state = new_state
         self.player_name = target.label
+        self.knife_used_bloodlust = self.body_has_night_blood(target_body_id)
         self.invalidate_prepared_turn("identity_changed", changed=True)
         self.request_serial += 1
         self.retry_action = None
@@ -561,7 +562,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 self.enqueue_unlock_celebrations(unlocked)
                 self.show_profile_error(str(error))
                 return False
+            previously_unlocked = self.profile.unlocked
             self.profile = update.profile
+            self.extend_run_item_pool(self.profile.unlocked - previously_unlocked)
             self.trace.record("progress_saved", {"event": self.pending_progress[0],
                                                  "newly_unlocked": update.newly_unlocked,
                                                  "applied": update.applied})
@@ -574,6 +577,19 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.progress_notice.setText("Progress saved.")
             self.progress_notice.show()
         return True
+
+    def extend_run_item_pool(self, unlocked):
+        """Committed item unlocks join this run without rerolling an existing choice."""
+        if self.item_drafts is None:
+            return ()
+        available = available_content(self.profile, "item")
+        additions = tuple(item_id for item_id in available if item_id in unlocked
+                          and item_id not in OPTIONAL_ITEM_NARRATION_PENDING)
+        added = self.item_drafts.add_eligible_items(additions)
+        self.run_item_pool = tuple(dict.fromkeys((*self.run_item_pool, *additions)))
+        if added:
+            self.trace.record("run_item_pool_extended", {"item_ids": added, "pool": self.run_item_pool})
+        return added
 
     def enqueue_unlock_celebrations(self, unlocked):
         # ProfileStore is authoritative: never infer unlocks from loaded profiles.
@@ -594,7 +610,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def show_unlock_error(self, message):
         # Presentation failures must not suggest retrying already persisted events.
-        notice = message + " Your unlock is saved and available next run."
+        notice = message + " Your unlock is saved and available."
         if not self.progress_retry_button.isHidden():
             notice = self.progress_notice.text() + " " + notice
         self.progress_notice.setText(notice)
@@ -1110,14 +1126,21 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         result = self.item_rules.resolve_entry(entry_id, room_id, entrants, self.round_number, owners=owners, minute=getattr(self, "_night_world_minute", None))
         if not result.decisions and not result.events:
             return False
+        hearers = set()
         if (getattr(self, 'night_activity', None) is not None
                 and self.night_activity.night == self.round_number):
             for event in result.events:
                 if event.event_type == 'room_trap_triggered' and result.is_new:
                     from night_perceptions import SoundKind
-                    self.emit_night_sound(event.event_id + ':sound', room_id,
-                                          self._night_world_minute, SoundKind.EXPLOSION)
+                    hearers.update(self.emit_night_sound(event.event_id + ':sound', room_id,
+                                          self._night_world_minute, SoundKind.EXPLOSION))
+                elif event.event_type == 'room_trap_triggered':
+                    original = getattr(self, '_night_sound_receipts', {}).get(event.event_id + ':sound')
+                    if original is not None:
+                        hearers.update(original[2])
         self.apply_delayed_item_resolution(result, room_id=room_id, disclose=disclose)
+        if any(decision.killed for decision in result.decisions):
+            self.record_heard_player_kill(entry_id, hearers)
         return self.finish_item_death_outcomes(result.decisions)
 
     def finish_item_death_outcomes(self, decisions):
@@ -1291,7 +1314,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if self.tactical_night is not None:
             self.remember_attack_snapshot(attack)
         if weapon_id == "knife" and attack["player_attack"]:
-            self.knife_used_bloodlust = True
+            self.mark_night_blood(attack)
         if weapon_id == "pen":
             self.pen_last_victim_name = attack["corpse_label"]
         self.victims_last_night.append(attack["corpse_label"])
@@ -1343,6 +1366,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                   "pen_last_victim_name", "had_to_change_rooms", "awaiting_player_vote", "voting_resolved",
                   "ai_busy", "request_serial")
         state = {name: getattr(self, name, None) for name in fields}
+        evidence = getattr(self, 'night_evidence', None)
+        state['night_bloodied_bodies'] = sorted(evidence.body_ids) if evidence is not None else []
         if self.tactical_night is not None:
             clock = self.tactical_night
             state['night_clock'] = {'minute': clock.minute, 'remaining': clock.remaining,
@@ -3268,6 +3293,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.play_sound_effect("sounds/start_button.mp3")
         self.message_log.clear()
         self.round_number += 1
+        self.reset_night_evidence()
         self.advance_love_histories(discussion=False)
         self.night_attacks = []
         self._night_memories_written = False
@@ -3876,11 +3902,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         note, signature = None, None
         pen_note = pen.get("pen_note", self.pending_pen_note_text) if pen is not None else None
         if pen_note:
-            roll = random.random()
-            signature = (pen["attacker_name"] if roll < self.weapon_pen_backfire else pen["corpse_name"])
+            signature = pen["corpse_name"]
             note = pen_note
-            self.trace.record("random_outcome", {"kind": "pen_signature", "roll": roll,
-                              "threshold": self.weapon_pen_backfire, "signed_name": signature})
         return self.weapon_aftermath.freeze(NightFacts(
             self.round_number, (self.selected_weapon or {}).get("id", "bare"),
             self.weapon_aftermath.current_rooms.get(self.round_number),
@@ -5179,8 +5202,12 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             note = facts.pen_note + " - Signed: " + facts.pen_signature
             self.add_public_event("The Detective reveals that a note was found by the body, it reads: " + note)
         bloodlust = facts.bloodlust
+        bloody_bodies = {body.body_id for body in self.body_states()
+                        if body.alive and self.body_has_night_blood(body.body_id)}
         if bloodlust:
-            self.add_public_event(f"The Detective points out to everyone that {self.perceived_actor(self.player_name)} is covered in blood!")
+            bloody_bodies.add(self.body_id(self.player_name))
+        for body in sorted(bloody_bodies):
+            self.add_public_event(f"The Detective points out to everyone that {self.perceived_name(body)} is covered in blood!")
         first = self.player_name if bloodlust else random.choice(self.alive_characters)
         if bloodlust:
             speech = f"{self.perceived_actor(first)}, you're covered in blood! Where were you last night?!"
@@ -5880,17 +5907,18 @@ class HowToPlayPage(QWidget):
         self.text_area.setPlainText(
             "You are the killer. Survive the group's suspicions until only one other suspect remains."
             '\n\n'
-            'Before your run\nChoose a weapon. Locked weapons show exactly how to unlock them. New unlocks become '
-            'available on your next run. Your item pool always includes Banana of Friendship, Muffle and '
-            'Spare Paper. Open Items on the main menu to view the catalogue and switch unlocked optional items '
-            'off before your next run.'
+            'Before your run\nChoose a weapon. Locked weapons show exactly how to unlock them. Newly unlocked '
+            'weapons become available next run. Newly unlocked items are enabled and join future offers '
+            'in the current run. Open Items on the main menu to view the catalogue and switch unlocked optional '
+            'items off before another run.'
             '\n\n'
             'At night\nYou have six tactical steps during the evening, before the house settles around 01:00. '
-            'Moving costs one step and takes a few minutes. Waiting costs one step and can advance to a later '
+            'Moving costs one step and takes a few minutes. Waiting spends no steps and can advance to a later '
             'time or the next arrival. Entering a room does not attack anyone. Choose a person in your room '
             'and use an action in the sidebar. Weapon cards explain attack costs and drawbacks. '
             'Arrivals, photographs and discoveries happen while time passes. People remember the entries, '
-            'departures and events they actually see. Normal reveals initial arrivals; Hard keeps them hidden. '
+            'departures and events they actually see. Everyone begins outside; watching the front door does not reveal '
+            'which room someone eventually enters. '
             'End night when ready, including if you choose not to kill. Crime scenes close on later nights.'
             '\n\n'
             'Nightly items and inventory\nAt the beginning of each night, choose one of three items '
@@ -5916,7 +5944,7 @@ class HowToPlayPage(QWidget):
             '\n\n'
             'Voting\nAfter enough discussion, Call Vote becomes available. Choose another living suspect or '
             'abstain. The highest weighted vote wins; a tie or an abstention winning means no execution. Ballot '
-            'results are public. Surviving a vote can unlock more options for your next run.'
+            'results are public. Completing challenges unlocks more items and weapon choices.'
             '\n\n'
             'Use Transcript to revisit the conversation. Close this guide to return to the game.'
         )

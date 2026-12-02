@@ -1,11 +1,13 @@
 """Pure audible facts projected from frozen event-time room and identity snapshots."""
 
 from dataclasses import dataclass
+from fractions import Fraction
 from night_time import format_night_time, validate_night_minute
 from enum import Enum
 from typing import Iterable
 
 from ai_context import MemoryRecord
+from house_acoustics import ROOM_LEVELS, adjacent_rooms
 
 
 class SoundKind(str, Enum):
@@ -23,11 +25,22 @@ class SoundDirection(str, Enum):
     SAME_FLOOR = "same_floor"
 
 
-# Rooms share an acoustic floor without privileged vertical room pairings.
-# Different sound kinds cross different numbers of floors. A None reach covers
-# every house room. Relative direction deliberately cannot pinpoint a remote room.
-_FLOORS = {"Attic": 2, "Kitchen": 1, "Library": 1, "Basement": 0, "Cellar": 0}
-_FLOOR_REACH = {SoundKind.STRUGGLE: 0, SoundKind.CRY: 1, SoundKind.EXPLOSION: None, SoundKind.CHIME: 1, SoundKind.THUNDER: None}
+# Quiet struggles stop at the adjoining wall or ceiling. Other sound profiles
+# deliberately preserve their broader established reach.
+_FLOOR_REACH = {SoundKind.CRY: None, SoundKind.EXPLOSION: None,
+                SoundKind.CHIME: 1, SoundKind.THUNDER: None}
+
+
+def weapon_sound_kind(weapon_id, *, muffled=False):
+    """Return an explicit attack profile; silence never suppresses eyewitnesses."""
+    if type(muffled) is not bool:
+        raise ValueError("A weapon sound requires an explicit muffled status")
+    if (not isinstance(weapon_id, str)
+            or weapon_id not in {"bare", "pen", "knife", "blackmagic", "voodoo", "stopwatch", "love", "c4"}):
+        raise ValueError("Unknown weapon sound profile")
+    if weapon_id in {"voodoo", "stopwatch", "love", "c4"}:
+        return None
+    return SoundKind.CRY if weapon_id == "knife" and not muffled else SoundKind.STRUGGLE
 
 
 def _identifier(value):
@@ -36,7 +49,7 @@ def _identifier(value):
 
 
 def _room(value):
-    if not isinstance(value, str) or value not in _FLOORS:
+    if not isinstance(value, str) or value not in ROOM_LEVELS:
         raise ValueError("A sound snapshot requires a known house room")
 
 
@@ -72,11 +85,20 @@ class SoundObserver:
     mind_id: str
     room: str
     alive: bool
+    place_level: Fraction | None = None
 
     def __post_init__(self):
         _identifier(self.body_id)
         _identifier(self.mind_id)
-        _room(self.room)
+        if self.place_level is None:
+            _room(self.room)
+        else:
+            _identifier(self.room)
+            if (isinstance(self.place_level, bool) or not isinstance(self.place_level, (int, Fraction))
+                    or not 0 <= self.place_level <= 2):
+                raise ValueError("An observer requires a physical house level")
+            if self.room in ROOM_LEVELS and self.place_level != ROOM_LEVELS[self.room]:
+                raise ValueError("An observer cannot change a room's physical level")
         if type(self.alive) is not bool:
             raise ValueError("A sound observer requires an explicit living status")
 
@@ -125,10 +147,16 @@ def project_sound(event: SoundEvent, observers: Iterable[SoundObserver]) -> tupl
     for observer in observers:
         if not observer.alive:
             continue
-        difference = _FLOORS[event.room] - _FLOORS[observer.room]
-        reach = _FLOOR_REACH[event.kind]
-        if reach is not None and abs(difference) > reach:
-            continue
+        difference = ROOM_LEVELS[event.room] - (ROOM_LEVELS[observer.room]
+            if observer.place_level is None else observer.place_level)
+        if event.kind == SoundKind.STRUGGLE:
+            if observer.place_level is not None or (observer.room != event.room
+                    and observer.room not in adjacent_rooms(event.room)):
+                continue
+        else:
+            reach = _FLOOR_REACH[event.kind]
+            if reach is not None and abs(difference) > reach:
+                continue
         direction = (SoundDirection.NEARBY if event.room == observer.room else
                      SoundDirection.ABOVE if difference > 0 else
                      SoundDirection.BELOW if difference < 0 else SoundDirection.SAME_FLOOR)

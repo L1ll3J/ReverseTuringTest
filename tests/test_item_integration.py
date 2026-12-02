@@ -1036,7 +1036,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertFalse(self.window.player_alive)
         self.assertFalse(self.window.item_rules.protection_armed)
 
-    def test_unlocks_saved_from_actions_only_and_frozen_until_next_run(self):
+    def test_action_unlocks_extend_item_pool_but_keep_weapons_for_next_run(self):
         self.night(settled=True)
         original_pool = self.window.run_item_pool
         self.window.append_speech("Dave", "I killed three people and survived a vote.")
@@ -1047,7 +1047,10 @@ class ItemIntegrationTests(unittest.TestCase):
         self.attack("Debra")
         self.assertIn("knife", self.window.profile.unlocked)
         self.assertNotIn("knife", self.window.run_weapons)
-        self.assertEqual(self.window.run_item_pool, original_pool)
+        self.assertEqual(self.window.run_item_pool, original_pool + ("thunder_bottle",))
+        self.assertIn("thunder_bottle", self.window.profile.unlocked)
+        self.assertNotIn("thunder_bottle", self.window.profile.disabled_items)
+        self.assertIn("thunder_bottle", self.window.item_drafts.eligible_item_ids)
         self.assertEqual(self.window.profile_store.available_weapons(), ("bare", "knife"))
 
     def test_save_failure_preserves_order_and_retries_same_sequences_without_double_progress(self):
@@ -1105,6 +1108,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.night()
         self.window.choose_room("Attic")
         self.settle_offer()
+        self.wait_for_room_arrivals("Attic")
         self.attack("Dave")
         self.assertIn(self.window.body_id("Jerry"), self.window.witness_body_ids)
         ballots = {name: "NONE" for name, data in self.window.characters.items() if data["alive"]}
@@ -1117,6 +1121,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.night()
         self.window.choose_room("Attic")
         self.settle_offer()
+        self.wait_for_room_arrivals("Attic")
         self.attack("Dave")
         original_player_body = self.window.body_id("Alex")
         witness_body = self.window.body_id("Jerry")
@@ -1160,6 +1165,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.night()
         self.window.choose_room("Attic")
         self.settle_offer()
+        self.wait_for_room_arrivals("Attic")
         self.attack("Dave")
         self.assertIn(self.window.body_id("Jerry"), self.window.witness_body_ids)
         self.window.resolve_death("Jerry", "test-witness-death")

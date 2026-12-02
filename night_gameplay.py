@@ -10,29 +10,30 @@ from item_ui import GameComboBox
 from room_speech_ui import MAX_ROOM_SPEECH, RoomSpeechPage
 from tactical_night import TacticalNight
 from night_intents import MovementIntentSlot
-from night_perceptions import SoundKind
+from night_reply_gameplay import NightReplyGameplay
+from night_perceptions import SoundKind, weapon_sound_kind
 from night_time import format_night_time
 from house_routes import node_id
 
 
-class NightGameplay:
+class NightGameplay(NightReplyGameplay):
     NIGHT_WEAPON_DESCRIPTIONS = {
-        'bare': 'One direct attack costs 2 steps. No extra preparation or special effect.',
-        'knife': 'Up to two attacks, 1 step each. Kills leave visible blood. Cleaning up costs 2 steps.',
-        'pen': 'One attack costs 2 steps. Write a forged last note first; a 10% signature backfire can implicate you.',
+        'bare': 'One direct attack costs 1 step. A struggle can be heard in adjoining rooms.',
+        'knife': 'Up to two attacks without spending steps. Each takes 2 minutes. Screams carry through the house; kills leave blood. Cleaning up costs 2 steps.',
+        'pen': 'One attack costs 2 steps. Write a forged last note first. A struggle can be heard in adjoining rooms.',
         'c4': 'Plant here (2 steps), move or wait, then detonate (1). The blast hits everyone in that room, including you. One night cooldown.',
-        'stopwatch': 'One slow attack costs 3 steps. Witnesses remember a blur and feel compelled to vouch for you.',
-        'voodoo': "One attack costs 3 steps. Take your target's body and leave your former body dead. The blade follows your soul.",
+        'stopwatch': 'One silent attack costs 2 steps. Witnesses remember a blur and feel compelled to vouch for you.',
+        'voodoo': "One silent attack costs 3 steps. Take your target's body and leave your former body dead. The blade follows your soul.",
         'blackmagic': 'Compel one person in your room to attack another (2 steps). They remember your control. You must be present.',
         'love': 'Spend 2 steps together to build lasting affection and a shared encounter. No innate attack: rely on items for kills.',
     }
     NIGHT_WEAPON_HINTS = {
-        'bare': 'Attack: 2 steps.\nOne attack per night.',
-        'knife': 'Attack: 1 step (up to 2).\nCleanup: 2 steps.\nKills leave blood.',
-        'pen': 'Attack: 2 steps.\nClick to prepare a note.\n10% signature backfire.',
+        'bare': 'Attack: 1 step.\nOne attack per night.\nNearby struggle.',
+        'knife': 'Attack: 0 steps (up to 2).\nCleanup: 2 steps.\nLoud; kills leave blood.',
+        'pen': 'Attack: 2 steps.\nClick to prepare a note.\nNearby struggle.',
         'c4': 'Plant: 2. Detonate: 1.\nMove or wait in between.\nOne night cooldown.',
-        'stopwatch': 'Attack: 3 steps.\nWitness memories blur;\nthey are inclined to vouch.',
-        'voodoo': 'Attack: 3 steps.\nTake your target body.\nLeave your old body behind.',
+        'stopwatch': 'Attack: 2 steps. Silent.\nWitness memories blur;\nthey are inclined to vouch.',
+        'voodoo': 'Attack: 3 steps. Silent.\nTake your target body.\nLeave your old body behind.',
         'blackmagic': 'Attack: 2 steps.\nNeeds two people here.\nThey remember your control.',
         'love': 'Spend time together: 2.\nBuild lasting affection.\nNo innate attack.',
     }
@@ -48,6 +49,7 @@ class NightGameplay:
         self._camera_checked = set()
         self._tactical_busy = False
         self.night_movement_intents = MovementIntentSlot()
+        self.initialize_night_replies()
         self.transcript_button.show()
         previous = getattr(self, 'night_actions_panel', None)
         if previous is not None:
@@ -186,7 +188,12 @@ class NightGameplay:
         self.arrival_clock.setText(f'{self.night_arrivals.clock}   {clock.remaining}/6 steps')
         self.arrival_clock.show()
         self.arrival_status.setText(('Outside.' if clock.location is None else f'In the {clock.location}.')
-                                   + '\nMove: 1 step. Waiting is free.')
+                                   + '\nMove: 1 step.')
+        if clock.location is None and not getattr(self, '_night_player_in_transit', False):
+            entering = [self.perceived_name(event.body_id) for event in
+                        getattr(self, '_night_planned_travelling', {}).values()]
+            if entering:
+                self.arrival_status.setText(self.arrival_status.text() + '\nEntering the house: ' + ', '.join(entering) + '.')
         self.arrival_status.show()
         enabled = self.tactical_available()
         pending = self.night_movement_intents.pending
@@ -194,7 +201,7 @@ class NightGameplay:
         self.night_movement_label.setVisible(pending is not None)
         self.night_movement_cancel.setVisible(pending is not None)
         self.night_wait_choice.setEnabled(enabled and clock.minute < self.night_arrivals.deadline_minute)
-        self.loiter_button.setText('Wait outside - free' if clock.location is None else 'Wait here - free')
+        self.loiter_button.setText('Wait outside' if clock.location is None else 'Wait here')
         self.loiter_button.show()
         self.loiter_button.setEnabled(enabled and clock.can_perform('wait'))
         try:
@@ -231,7 +238,7 @@ class NightGameplay:
         self.night_target_label.setVisible(bool(occupants) and weapon == 'blackmagic')
         self.night_controlled.setVisible(weapon == 'blackmagic' and bool(occupants))
         self.night_controlled_label.setVisible(weapon == 'blackmagic' and bool(occupants))
-        labels = {'room_speech': 'Speak - 1 step', 'attack': 'Attack - 1' if weapon == 'knife' else 'Attack - ' + str(3 if weapon in ('stopwatch','voodoo') else 2),
+        labels = {'room_speech': 'Speak - 1 step', 'attack': 'Attack' if weapon == 'knife' else 'Attack - ' + str(3 if weapon == 'voodoo' else 1 if weapon == 'bare' else 2),
                   'bonus_attack': 'Extra attack (Drive)', 'cleanup': 'Clean blood - 2',
                   'plant': 'Plant C4 - 2', 'detonate': 'Detonate C4 - 1',
                   'socialize': 'Spend time - 2', 'go_outside': 'Go outside - 1', 'end': 'End night'}
@@ -274,6 +281,7 @@ class NightGameplay:
                               and (enabled or self.can_queue_night_movement(room)))
         self.update_room_button_states()
         self.update_inventory_button()
+        self.refresh_night_reply_controls()
 
     def room_speech_audience(self):
         clock = self.tactical_night
@@ -535,17 +543,20 @@ class NightGameplay:
                     return
                 attacker_name = self.perceived_actor(attacker_now)
                 target_name = self.perceived_actor(target_now)
-                sound = SoundKind.CRY if attack_weapon == 'knife' and not self.item_rules.is_muffled(target_body) else SoundKind.STRUGGLE
-                self.night_attack_sound(action.receipt_id, room, impact_minute, sound)
+                sound = weapon_sound_kind(attack_weapon, muffled=self.item_rules.is_muffled(target_body))
+                hearers = self.night_attack_sound(action.receipt_id, room, impact_minute, sound,
+                    attacker_body=attacker_body, target_body=target_body)
                 killed = self.commit_attack(target_now, room,
                     attacker=attacker_now if attacker is not None else None, weapon_id=attack_weapon)
+                if killed:
+                    self.record_heard_player_kill(action.receipt_id, hearers)
                 if attack_weapon == 'blackmagic':
                     outcome = f'kills {target_name}' if killed else f'attacks {target_name}, who survives'
                     self.record_history(f'{attacker_name} (under your control) {outcome} in the {room}.', display=True)
                     self.trace_action('controlled_kill_resolved', controller=attacker_now, victim=target_now, room=room)
             self._night_impacts[action.receipt_id] = impact_minute, 0, impact
         elif kind == 'cleanup':
-            self.knife_used_bloodlust = False
+            self.clean_night_blood(action.receipt_id, self.body_id(self.player_name))
             self.record_history(f'At {time}, you cleaned the blood from yourself.', display=True)
             for name in occupants:
                 self.remember_arrival(action.receipt_id, self.body_id(name),
@@ -567,14 +578,17 @@ class NightGameplay:
             self._c4_exploded_last_night = True
             self._c4_last_room = blast_room
             self.record_history(f'At {time}, the C4 exploded in the {blast_room}.', display=True)
-            self.emit_night_sound(action.receipt_id + ':sound', blast_room, action.started_minute, SoundKind.EXPLOSION)
+            hearers = self.emit_night_sound(action.receipt_id + ':sound', blast_room, action.started_minute, SoundKind.EXPLOSION)
+            killed_any = False
             blast_people = tuple(name for name in self.room_assignments[blast_room]
                                  if self.characters.get(name, {}).get('alive'))
             blast_observers = tuple((self.mind_id(name), self.body_id(name), self.perceived_actor(name))
                                     for name in blast_people)
             for name in blast_people:
                 if self.characters.get(name, {}).get('alive'):
-                    self.commit_attack(name, blast_room, weapon_id='c4', observer_snapshot=blast_observers)
+                    killed_any = self.commit_attack(name, blast_room, weapon_id='c4', observer_snapshot=blast_observers) or killed_any
+            if killed_any:
+                self.record_heard_player_kill(action.receipt_id, hearers)
             self.trace_action('explosion_resolved', room=blast_room, victims=tuple(
                 name for name in blast_people if not self.characters[name]['alive']))
             if room == blast_room and self.player_alive:
@@ -607,8 +621,19 @@ class NightGameplay:
         if not self.tactical_available():
             return
         self._tactical_busy = True
-        action = self.tactical_night.finish(uuid4().hex)
-        self.advance_reactive_world(action.ended_minute, lambda: self.finish_tactical_night(action), final=True)
+        clock = self.tactical_night
+        run, day, activity = self.run_id, self.round_number, self.night_activity
+        receipt = uuid4().hex
+        until = (clock.deadline_minute if clock.deadline_minute is not None
+                 else clock.minute + clock.remaining * clock.minutes_per_beat)
+        def finished():
+            if (self.run_id != run or self.round_number != day or self.tactical_night is not clock
+                    or self.night_activity is not activity or self.game_over or self.phase != 'action'):
+                return
+            # Ending is committed only after the physical night, including local replies.
+            action = clock.finish(receipt)
+            self.finish_tactical_night(action)
+        self.advance_reactive_world(until, finished, final=True)
 
     def finish_tactical_night(self, action):
         if self.game_over or self.phase != 'action':

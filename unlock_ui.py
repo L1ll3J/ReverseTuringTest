@@ -120,7 +120,8 @@ class UnlockPage(QWidget):
         details.addWidget(self.sprite, 0, Qt.AlignHCenter)
         self.name_label = label(presentation.name, "unlockName", title)
         self.effect_label = label(presentation.description, "unlockEffect", body)
-        label("Available next run.", "unlockAvailability", body)
+        availability = "Added to the item pool." if presentation.category == "Item" else "Available next run."
+        label(availability, "unlockAvailability", body)
         details.addStretch(1)
         self.scroll.setWidget(contents)
         layout.addWidget(self.scroll, 1)

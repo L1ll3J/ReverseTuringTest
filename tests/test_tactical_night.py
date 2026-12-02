@@ -14,11 +14,13 @@ class TacticalNightTests(unittest.TestCase):
         night.perform("attack", "attack", weapon_id="knife")
         self.assertEqual((night.time, night.attacks, night.cleaned), ("19:03", 1, False))
         night.perform("clean", "cleanup", weapon_id="knife")
-        self.assertEqual((night.time, night.remaining, night.cleaned), ("19:05", 2, True))
+        self.assertEqual((night.time, night.remaining, night.cleaned), ("19:05", 3, True))
         night.perform("again", "attack", weapon_id="knife")
         self.assertFalse(night.cleaned)
         self.assertFalse(night.can_perform("attack", weapon_id="knife"))
-        self.assertFalse(night.can_perform("cleanup", weapon_id="knife"))
+        self.assertTrue(night.can_perform("cleanup", weapon_id="knife"))
+        night.perform("clean-again", "cleanup", weapon_id="knife")
+        self.assertEqual(night.remaining, 1)
 
     def test_weapon_attack_costs_and_allowances(self):
         for weapon in ("bare", "pen", "stopwatch", "voodoo", "blackmagic"):
@@ -26,7 +28,7 @@ class TacticalNightTests(unittest.TestCase):
                 night = TacticalNight(1)
                 night.perform("move", "move", room="Library")
                 result = night.perform("attack", "attack", weapon_id=weapon)
-                cost = 3 if weapon in ("stopwatch", "voodoo") else 2
+                cost = {"bare": 1, "pen": 2, "stopwatch": 2, "voodoo": 3, "blackmagic": 2}[weapon]
                 self.assertEqual((result.cost, night.remaining), (cost, 5 - cost))
                 self.assertFalse(night.can_perform("attack", weapon_id=weapon))
 
@@ -177,7 +179,7 @@ class TacticalNightTests(unittest.TestCase):
         self.assertEqual(night.remaining, 6)
 
     def test_earned_bonus_attack_survives_exhausted_time_but_not_finish(self):
-        night = TacticalNight(1, beats=3)
+        night = TacticalNight(1, beats=2)
         night.perform("move", "move", room="Kitchen")
         night.perform("attack", "attack")
         self.assertFalse(night.can_perform("bonus_attack"))
@@ -186,7 +188,7 @@ class TacticalNightTests(unittest.TestCase):
         self.assertEqual((night.bonus_attacks, night.remaining), (1, 0))
         self.assertFalse(night.can_perform("bonus_attack", room="Attic"))
         extra = night.perform("extra", "bonus_attack")
-        self.assertEqual((extra.cost, extra.started_minute, extra.ended_minute), (0, 1144, 1146))
+        self.assertEqual((extra.cost, extra.started_minute, extra.ended_minute), (0, 1143, 1145))
         self.assertEqual((night.attacks, night.bonus_attacks_used, night.bonus_attacks), (1, 1, 0))
         self.assertIs(night.perform("extra", "bonus_attack"), extra)
         self.assertFalse(night.can_perform("bonus_attack"))
@@ -194,6 +196,48 @@ class TacticalNightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             night.grant_bonus_attack("late")
         self.assertEqual(night.grant_bonus_attack("earned"), 1)
+
+    def test_free_knife_attacks_at_zero_steps_remain_timed_bounded_and_replay_safe(self):
+        night = TacticalNight(1, beats=1, deadline_minute=1147)
+        night.perform("enter", "move", room="Kitchen")
+        first = night.perform("first", "attack", weapon_id="knife")
+        self.assertEqual((first.cost, first.started_minute, first.ended_minute), (0, 1141, 1143))
+        second = night.perform("second", "attack", weapon_id="knife")
+        self.assertEqual((second.cost, second.started_minute, second.ended_minute), (0, 1143, 1145))
+        self.assertEqual((night.remaining, night.attacks), (0, 2))
+        self.assertIs(night.perform("first", "attack", weapon_id="knife"), first)
+        self.assertFalse(night.can_perform("attack", weapon_id="knife"))
+        self.assertFalse(night.can_perform("cleanup", weapon_id="knife"))
+        night.finish("end")
+        self.assertFalse(night.can_perform("attack", weapon_id="knife"))
+        short = TacticalNight(1, beats=1, deadline_minute=1142)
+        short.perform("enter", "move", room="Kitchen")
+        self.assertFalse(short.can_perform("attack", weapon_id="knife"))
+        self.assertEqual((short.remaining, short.attacks), (0, 0))
+
+    def test_committed_actions_are_an_immutable_replay_deduplicated_snapshot(self):
+        night = TacticalNight(1)
+        enter = night.perform("enter", "move", room="Kitchen")
+        first = night.actions
+        night.grant_bonus_attack("credit")
+        wait = night.perform("wait", "wait")
+        self.assertEqual(first, (enter,))
+        self.assertEqual(night.actions, (enter, wait))
+        self.assertIs(night.perform("enter", "move", room="Kitchen"), enter)
+        self.assertEqual(night.actions, (enter, wait))
+
+    def test_settled_world_time_advances_only_an_open_clock_without_action_or_cost(self):
+        night = TacticalNight(1, deadline_minute=1500)
+        self.assertEqual(night.advance_to(1200), 1200)
+        self.assertEqual(night.advance_to(1200), 1200)
+        self.assertEqual((night.remaining, night.actions), (6, ()))
+        for invalid in (1199, 1501, True, "20:00"):
+            with self.assertRaises(ValueError):
+                night.advance_to(invalid)
+            self.assertEqual((night.minute, night.remaining), (1200, 6))
+        night.finish("end")
+        with self.assertRaises(ValueError):
+            night.advance_to(1500)
 
     def test_bonus_grant_receipts_cannot_collide_with_actions(self):
         night = TacticalNight(1)

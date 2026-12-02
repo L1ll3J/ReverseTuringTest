@@ -38,6 +38,18 @@ class Perceptions(NightRoutePerceptions):
 
 
 class RoutePerceptionTests(unittest.TestCase):
+    def test_travelling_sound_positions_follow_indoor_segments_and_cancellations(self):
+        host = Perceptions()
+        host.register_route_journey('trip', 'a', None, 'Attic', 1140, 1144)
+        self.assertEqual(host.travelling_sound_observers(Fraction(2281, 2)), ())
+        hall = host.travelling_sound_observers(1141)[0]
+        self.assertEqual((hall.room, hall.place_level), ('Entrance hall', 0))
+        stairs = host.travelling_sound_observers(Fraction(2283, 2))[0]
+        self.assertIn('Entrance hall and Upstairs landing', stairs.room)
+        self.assertEqual(stairs.place_level, Fraction(1, 2))
+        host.night_journeys.cancel('trip', 1142)
+        self.assertEqual(host.travelling_sound_observers(1142), ())
+
     def test_waiting_outdoors_sees_only_actual_threshold_once(self):
         host = Perceptions()
         host.night_people.return_value = (('a', 'mind-a', 'Hank'), ('b', 'mind-b', 'Dave'))

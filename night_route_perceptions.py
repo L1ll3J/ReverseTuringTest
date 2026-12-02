@@ -5,6 +5,8 @@ from fractions import Fraction
 from house_routes import node_id, node_label
 from night_journeys import FrozenJourney, JourneyJournal
 from night_time import format_night_time
+from night_evidence import NightEvidence
+from night_perceptions import SoundObserver
 
 
 def encounter_place(event):
@@ -21,7 +23,38 @@ def encounter_place(event):
     return 'passage between the ' + ' and '.join(node_label(node) for node in event.place_edge)
 
 
-class NightRoutePerceptions:
+class NightRoutePerceptions(NightEvidence):
+    def travelling_sound_observers(self, minute, exclude_bodies=()):
+        journal = getattr(self, 'night_journeys', None)
+        if journal is None:
+            return ()
+        levels = {'outside': 0, 'entrance_hall': 0, 'basement': 0, 'cellar': 0,
+                  'upstairs_landing': 1, 'kitchen': 1, 'library': 1,
+                  'attic_stairs': 1, 'attic': 2}
+        living = {body.body_id for body in self.body_states() if body.alive}
+        observers = {}
+        for trip in journal.active_at(minute):
+            if (trip.body_id not in living or trip.body_id in exclude_bodies
+                    or self.identity_state.mind_for_body(trip.body_id) != trip.mind_id):
+                continue
+            offset = ((Fraction(minute) - trip.depart_minute) * (len(trip.route) - 1)
+                      / (trip.arrival_minute - trip.depart_minute))
+            index = min(int(offset), len(trip.route) - 1)
+            first = trip.route[index]
+            if offset == index:
+                if first == 'outside':
+                    continue
+                place, level = node_label(first), Fraction(levels[first])
+            else:
+                second = trip.route[index + 1]
+                # Exterior steps are outside the house-wide indoor scream audience.
+                if 'outside' in (first, second):
+                    continue
+                place = 'passage between the ' + ' and '.join((node_label(first), node_label(second)))
+                level = levels[first] + (levels[second] - levels[first]) * (offset - index)
+            observers[trip.body_id] = SoundObserver(trip.body_id, trip.mind_id, place, True, level)
+        return tuple(observers.values())
+
     def initialize_route_journal(self):
         self.night_journeys = JourneyJournal()
         self._route_recall_boundaries = {}
@@ -61,6 +94,8 @@ class NightRoutePerceptions:
             if minute >= self._route_recall_boundaries.get(mind, Fraction(0)):
                 self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer)
                 self._night_known_names.setdefault(mind, {})[trip.body_id] = trip.appearance_name
+                self.observe_night_blood(observer, trip.body_id, int(minute),
+                    observer_mind=mind, subject_name=trip.appearance_name)
                 self.notice_night_event(observer, receipt, int(minute), text,
                     persist=False, react=self.encounter_has_relevant_context(mind))
             if minute >= self._route_recall_boundaries.get(trip.mind_id, Fraction(0)):
@@ -69,6 +104,8 @@ class NightRoutePerceptions:
                 self.remember_night_record(trip.mind_id, receipt + ':waiting:' + observer,
                     own_text, 'eyewitness', body_id=trip.body_id)
                 self._night_known_names.setdefault(trip.mind_id, {})[observer] = seen_name
+                self.observe_night_blood(trip.body_id, observer, int(minute),
+                    observer_mind=trip.mind_id, subject_name=seen_name)
 
     def mark_route_recall_boundary(self):
         if getattr(self, 'night_journeys', None) is None:
@@ -117,6 +154,8 @@ class NightRoutePerceptions:
                                        body_id=event.observer_body_id)
             self._night_known_names.setdefault(event.observer_mind_id, {})[
                 event.other_body_id] = event.other_appearance_name
+            self.observe_night_blood(event.observer_body_id, event.other_body_id, minute,
+                observer_mind=event.observer_mind_id, subject_name=event.other_appearance_name)
             current_body = self.identity_state.body_for_mind(event.observer_mind_id)
             if current_body == event.observer_body_id:
                 self.notice_night_event(current_body, event.receipt_id + ':reaction', minute, text,

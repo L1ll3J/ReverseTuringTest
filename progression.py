@@ -251,7 +251,10 @@ class ProfileStore:
                     newly_unlocked.append(content.content_id)
             sequences = dict(profile.last_sequences)
             sequences[event.run_id] = event.sequence
-            result = ProfileSnapshot(counters, unlocked, profile.disabled_items, sequences)
+            new_items = {content_id for content_id in newly_unlocked
+                         if self._by_id[content_id].category == "item"}
+            disabled = profile.disabled_items - new_items
+            result = ProfileSnapshot(counters, unlocked, disabled, sequences)
             self._write_document(result, document)
             return ProgressUpdate(result, tuple(newly_unlocked), True)
 

@@ -380,7 +380,8 @@ class NightPlaystyleTests(unittest.TestCase):
         remote = '\n'.join(record.text for record in self.memories('Jerry', source='hearing'))
         self.assertIn('thunder outside', remote)
         self.assertNotIn('cry of distress', remote)
-        self.assertIn('cry of distress', local)
+        self.assertIn(f'{people[0]} screamed as Alex stabbed them in the Kitchen.', local)
+        self.assertNotIn('cry of distress', local)
         self.assertTrue(any('saw' in record.text and 'kill' in record.text for record in self.memories(people[1])))
 
     def test_dowsing_outside_locates_chosen_guest_at_event_time_in_both_difficulties(self):

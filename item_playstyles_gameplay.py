@@ -363,8 +363,42 @@ class ItemPlaystylesGameplay:
         self.finish_tactical_action()
         self.update_inventory_button()
 
-    def night_attack_sound(self, attack_id, room, minute, kind):
-        covered = self.item_rules.consume_sound_cover(attack_id, self.body_id(self.player_name), self.round_number)
+    def night_attack_sound(self, attack_id, room, minute, kind, *, attacker_body=None, target_body=None):
+        if kind is None:
+            return frozenset()
+        attacker_body = attacker_body or self.body_id(self.player_name)
+        specs = getattr(self, '_night_attack_sound_specs', None)
+        if specs is None:
+            self._night_attack_sound_specs = specs = {}
+        specification = (room, minute, kind, attacker_body, target_body)
+        saved = specs.get(attack_id)
+        if saved is not None and saved[0] != specification:
+            raise ValueError('That attack sound receipt already identifies another attack')
+        if saved is None:
+            people = tuple(self.night_people(room))
+            covered = self.item_rules.consume_sound_cover(attack_id, attacker_body, self.round_number)
+            attacker = self.perceived_name(attacker_body)
+            target = self.perceived_name(target_body) if target_body is not None else None
+            saved = specification, people, covered, attacker, target
+            specs[attack_id] = saved
+        _, people, covered, attacker, target = saved
         if covered:
             self.emit_night_sound(attack_id + ':thunder', room, minute, SoundKind.THUNDER)
-        self.emit_night_sound(attack_id + ':sound', room, minute, kind, local_only=covered)
+        # People present have the attack's direct account, not a distant sound.
+        heard = set(self.emit_night_sound(attack_id + ':sound', room, minute, kind,
+            local_only=covered, exclude_bodies={body for body, _, _ in people}))
+        if kind == SoundKind.CRY and target_body is not None:
+            time = self.format_night_time(minute)
+            for body, mind, _ in people:
+                if body == target_body:
+                    continue
+                if mind == self.player_owner_id and body == attacker_body:
+                    text = f'At {time}, {target} screamed as you stabbed them in the {room}.'
+                elif body != attacker_body:
+                    text = f'At {time}, {target} screamed as {attacker} stabbed them in the {room}.'
+                else:
+                    continue
+                self.remember_night_record(mind, attack_id + ':scream', text, 'hearing', body_id=body)
+        # Co-present witnesses also heard the real attack, even under thunder.
+        heard.update(body for body, _, _ in people if body not in {attacker_body, target_body})
+        return frozenset(heard)

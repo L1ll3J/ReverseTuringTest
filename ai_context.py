@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 
 from night_time import format_night_time, validate_night_minute
 from house_routes import HOUSE_EDGES, node_label
+from house_acoustics import ROOM_LEVELS, VERTICAL_NEIGHBOURS, HORIZONTAL_NEIGHBOURS
 
 
 @dataclass(frozen=True)
@@ -249,6 +250,16 @@ def house_layout_element():
     for origin, destination in HOUSE_EDGES:
         ET.SubElement(root, 'passage', {'from': node_label(origin),
             'to': node_label(destination), 'two_way': 'true'})
+    for room, level in ROOM_LEVELS.items():
+        position = ET.SubElement(root, 'room', {'name': room, 'level': str(level)})
+        for lower, upper in VERTICAL_NEIGHBOURS:
+            if room == lower:
+                ET.SubElement(position, 'below', {'room': upper})
+            elif room == upper:
+                ET.SubElement(position, 'above', {'room': lower})
+        for first, second in HORIZONTAL_NEIGHBOURS:
+            if room in (first, second):
+                ET.SubElement(position, 'beside', {'room': second if room == first else first})
     return root
 
 

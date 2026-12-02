@@ -62,7 +62,7 @@ class WeaponAftermathIntegrationTests(unittest.TestCase):
             w.finish_night()
             frozen = w.weapon_aftermath.nights[1]
             w.ditch_weapon_button.click()
-            self.assertEqual(roll.call_count, 1)
+            roll.assert_not_called()
         self.assertEqual((frozen.pen_note, frozen.pen_signature), ("A forged last note.", "Dave"))
         self.assertIn("The Detective reveals that a note was found by the body, it reads: A forged last note. - Signed: Dave",
                       [event.text for event in w.public_events])

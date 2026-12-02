@@ -31,6 +31,17 @@ class ContextTests(unittest.TestCase):
                          [{"from": node_label(a), "to": node_label(b), "two_way": "true"}
                           for a, b in HOUSE_EDGES])
 
+    def test_shared_layout_describes_physical_relations_without_sound_rules(self):
+        root = ET.fromstring(render_character_context(self.context()))
+        rooms = {room.get("name"): room for room in root.findall("house_layout/room")}
+        self.assertEqual(set(rooms), {"Attic", "Kitchen", "Library", "Basement", "Cellar"})
+        self.assertEqual({node.get("room") for node in rooms["Attic"].findall("above")},
+                         {"Kitchen", "Library"})
+        self.assertEqual(rooms["Library"].find("above").get("room"), "Cellar")
+        self.assertEqual(rooms["Library"].find("below").get("room"), "Attic")
+        self.assertEqual(rooms["Library"].find("beside").get("room"), "Kitchen")
+        self.assertIsNone(root.find(".//sound_rules"))
+
     def test_typed_current_feelings_participate_in_equality_without_becoming_memory(self):
         feeling = CurrentFeeling(FeelingKind.INFATUATION, "Alex")
         original = self.context()

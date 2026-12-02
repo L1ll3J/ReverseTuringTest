@@ -26,9 +26,11 @@ UNLOCK_GOALS = {
     "letter_of_introduction": "Give bananas to two different people in one run.",
     "cold_feet": "Survive an actual vote in which you voluntarily abstained.",
     "coalition_contract": "Survive a vote where your Spare Paper copies counted.",
+    "thunder_bottle": "Have another character hear you kill someone.",
 }
 
 ITEM_UNLOCK_RULES = {
+    "thunder_bottle": UnlockRule("heard_player_kill", 1),
     "deepfake_photo": UnlockRule("survived_camera_victim_vote", 1),
     "borrowed_time": UnlockRule("tea_and_thunder_same_night", 1),
     "pocket_dimension": UnlockRule("victory_three_unused_item_types", 1),

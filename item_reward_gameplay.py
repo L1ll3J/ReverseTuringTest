@@ -66,7 +66,7 @@ class ItemRewardGameplay:
             leave_text="Decline the loan")
         page.help_button.hide()
         self._loan_page = page
-        help_text = ("Only enabled, unlocked Legendaries in this run's frozen pool are offered. "
+        help_text = ("Only enabled, unlocked Legendaries in your current item pool are offered. "
                      "Accepting one forfeits your next two nightly rewards. "
                      "Declining consumes Loan Shark but creates no debt.")
         host = self.overlay_host

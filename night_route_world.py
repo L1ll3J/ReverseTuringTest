@@ -125,8 +125,16 @@ class NightRouteWorld(NightRoutePerceptions):
         if self.game_over or self.phase != 'action' or self._night_until is None:
             return
         while not self.game_over:
-            if (self._night_world_minute < self._night_until or self._night_finalizing) and self.process_night_reactions():
+            if not self.drain_night_speeches():
                 return
+            replies_settled = (self._night_reply_delay_until is None
+                               or self._night_world_minute >= self._night_reply_delay_until)
+            should_react = (self._night_world_minute < self._night_until or self._night_finalizing
+                            or self._night_reply_boundary_reaction)
+            if should_react and replies_settled:
+                self._night_reply_boundary_reaction = False
+                if self.process_night_reactions():
+                    return
             events = self.pending_night_world_events()
             if not events:
                 break
@@ -164,4 +172,6 @@ class NightRouteWorld(NightRoutePerceptions):
             self._tactical_busy = False
             if continuation is not None:
                 continuation()
+            if self.pause_for_night_reply(active_settled=True):
+                return
             self.drain_night_movement_intent()

@@ -39,7 +39,7 @@ class EveningClockTests(unittest.TestCase):
         self.assertEqual(night.remaining, 5)
         attack = night.perform('attack', 'attack')
         self.assertEqual(attack.started_minute, 24 * 60)
-        self.assertEqual(night.time, '00:03')
+        self.assertEqual(night.time, '00:02')
         end = night.finish('end')
         self.assertEqual((end.ended_minute, night.time), (25 * 60, '01:00'))
         self.assertIs(night.finish('end'), end)
@@ -168,11 +168,11 @@ class EveningGameplayTests(unittest.TestCase):
         w.night_target.setCurrentIndex(w.night_target.findData(w.body_id('Hank')))
         w.night_action_buttons['attack'].click()
         attack, = w.night_attacks
-        self.assertEqual(attack['minute'], 1443)
-        self.assertEqual(attack['time'], '00:03')
+        self.assertEqual(attack['minute'], 1442)
+        self.assertEqual(attack['time'], '00:02')
         dave = w.characters['Dave']['experiences']
-        self.assertTrue(any('At 00:03, you saw Alex kill Hank' in record.text for record in dave))
-        self.assertTrue(any('At 00:04, you left the Kitchen' in record.text for record in dave))
+        self.assertTrue(any('At 00:02, you saw Alex kill Hank' in record.text for record in dave))
+        self.assertTrue(any('At 00:03, you left the Kitchen' in record.text for record in dave))
         self.assertFalse(any('24:' in record.text or '25:' in record.text for record in dave))
 
 
