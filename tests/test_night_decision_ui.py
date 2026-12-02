@@ -185,6 +185,7 @@ class NightDecisionUITests(unittest.TestCase):
                     point = widget.mapTo(viewport, QPoint())
                     self.assertTrue(viewport.rect().contains(widget.rect().translated(point)),
                                     (widget.objectName(), point, widget.size(), viewport.size()))
+                self.assertGreaterEqual(w.night_action_buttons['attack'].height(), 38)
                 self.assertTrue(w.can_use_items())
                 self.assertTrue(w.tactical_available())
 

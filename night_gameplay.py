@@ -208,7 +208,7 @@ class NightGameplay(NightReplyGameplay):
         layout.addLayout(buttons)
         for index, kind in enumerate(('room_speech', 'attack', 'bonus_attack', 'cleanup', 'plant', 'detonate', 'socialize', 'go_outside', 'end')):
             button = QPushButton()
-            button.setMinimumHeight(34)
+            button.setMinimumHeight(38)
             button.setCursor(Qt.PointingHandCursor)
             button.setStyleSheet(f'QPushButton {{ font-family:"{body_family}"; font-size:16px; color:#ddd; background:#101010; border:1px solid #333; padding:6px; }} '
                                 'QPushButton:hover { color:white; border-color:#777; background:#191919; } '
