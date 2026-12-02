@@ -4512,6 +4512,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.start_vote_requests()
 
     def advance_controlled_ballot(self):
+        self.synchronize_coalition_ballot()
         proxies = sorted(self.proxy_voters - self.votes.keys() - {self.player_name})
         own = [self.player_name] if self.player_name not in self.votes else []
         if self.vote_reveal_first:
@@ -4699,7 +4700,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.trace.record("ballot_received", {"voter": character, "target": self.votes[character],
                                              "round": self.round_number, "source": "character"},
                           scope=self.trace_callback_scope)
-        if self.vote_reveal_first:
+        if self.vote_reveal_first or not self.ballot_abstention_allowed():
             self.advance_controlled_ballot()
         self.tally_votes()
 

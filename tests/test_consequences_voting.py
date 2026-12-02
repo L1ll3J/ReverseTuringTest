@@ -1,5 +1,7 @@
 """Offline Qt checks for nonbinding ballots and compulsory participation."""
 from unittest.mock import patch
+from xml.etree import ElementTree
+from ai_context import render_character_context
 import unittest
 
 from PyQt5.QtWidgets import QPushButton
@@ -71,6 +73,11 @@ class ConsequencesVotingTests(unittest.TestCase):
         self.assertFalse(self.window.pass_button.isEnabled())
         self.assertEqual(self.window.conversation_length, length)
         self.assertTrue(all(context.abstention_allowed and not context.vote_reversed for context in contexts))
+        for context in contexts:
+            rules = ElementTree.fromstring(render_character_context(context)).find("vote_rules")
+            self.assertIsNotNone(rules)
+            self.assertEqual(rules.get("abstention_allowed"), "true")
+            self.assertEqual(rules.get("fewest_votes_execute"), "false")
         self.assertEqual(before, (dict(self.window.item_rules.proxy_voters), self.window.item_rules.blocked_voters,
                                   self.window.item_rules.skip_next_vote))
         self.assertTrue(self.window.item_rules.backwards_crown_armed)
@@ -79,6 +86,47 @@ class ConsequencesVotingTests(unittest.TestCase):
         self.assertEqual(sum("voted to skip" in text or "voted for" in text for text in texts),
                          len(snapshot.voter_bodies))
         self.assertIn("nonbinding", texts[-1])
+
+    def test_compulsory_coalition_subject_can_choose_owner_then_owner_votes(self):
+        self.arm("coalition_contract", "Dave")
+        self.arm("compulsory_attendance")
+        with patch.object(self.window, "start_ai_request") as requests:
+            self.window.run_voting_phase()
+            self.assertIsNone(self.window.ballot_actor)
+            self.complete_npc_requests(requests, {name: "Alex" for name in self.window.characters})
+            self.assertFalse(self.window.voting_resolved)
+            self.assertEqual(self.window.ballot_actor, "Alex")
+            self.window.player_vote("Dave")
+            self.assertTrue(self.window.voting_resolved)
+            self.assertEqual(self.window.votes["Alex"], "Dave")
+        self.assertEqual(requests.call_count, 1)
+
+    def test_compulsory_coalition_copies_legal_subject_ballot(self):
+        self.arm("coalition_contract", "Dave")
+        self.arm("compulsory_attendance")
+        with patch.object(self.window, "start_ai_request") as requests:
+            self.window.run_voting_phase()
+            self.complete_npc_requests(requests, {name: ("Jerry" if name == "Dave" else "Alex")
+                                                  for name in self.window.characters})
+        self.assertTrue(self.window.voting_resolved)
+        self.assertEqual(self.window.votes["Alex"], "Jerry")
+        self.assertFalse(self.window.awaiting_player_vote)
+
+    def test_compulsory_coalition_does_not_request_blocked_owner(self):
+        self.arm("coalition_contract", "Dave")
+        self.arm("compulsory_attendance")
+        self.arm("cold_feet", "Jerry")
+        entry = self.window.inventory.grant("soul")
+        with patch.object(self.window, "run_single_response"):
+            self.assertTrue(self.window.use_inventory_item(entry.instance_id, self.window.body_id("Jerry")))
+        self.window.pending_direct_reply = None
+        self.window.required_reply_anchor = None
+        with patch.object(self.window, "start_ai_request") as requests:
+            self.window.run_voting_phase()
+            self.complete_npc_requests(requests, {name: "Jerry" for name in self.window.characters})
+        self.assertTrue(self.window.voting_resolved)
+        self.assertEqual(self.window.votes["Jerry"], "NONE")
+        self.assertFalse(self.window.awaiting_player_vote)
 
     def test_poll_stale_batch_and_invalid_ballot_do_not_publish(self):
         with patch.object(self.window, "start_ai_request") as requests:

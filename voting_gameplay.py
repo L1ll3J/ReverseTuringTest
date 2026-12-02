@@ -22,6 +22,26 @@ class VotingGameplay:
                 and any(body.label == target and body.body_id in self.vote_nominee_ids
                         for body in self.vote_bodies))
 
+    def synchronize_coalition_ballot(self):
+        if self.ballot_abstention_allowed():
+            return
+        snapshot = getattr(self, "vote_snapshot", None)
+        subject_id = (snapshot.coalition_subject_id if snapshot is not None
+                      else self.item_rules.coalition_subject_id)
+        blocked = snapshot.blocked_voters if snapshot is not None else self.item_rules.blocked_voters
+        if subject_id is None or self.body_id(self.player_name) in blocked:
+            return
+        subject = next((body.label for body in self.vote_bodies if body.body_id == subject_id), None)
+        if subject not in self.votes:
+            return
+        target = self.votes[subject]
+        if self.legal_ballot(self.player_name, target):
+            self.votes[self.player_name] = target
+        elif self.votes.get(self.player_name) == "NONE" and self.vote_nominee_ids - {self.body_id(self.player_name)}:
+            del self.votes[self.player_name]
+            self.append_output_text(
+                "Your Coalition Contract cannot supply a legal compulsory ballot. Choose your own vote below.")
+
     def publish_vote_rules(self):
         if self.item_rules.backwards_crown_armed:
             self.add_public_event(
