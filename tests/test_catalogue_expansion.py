@@ -31,10 +31,11 @@ class CatalogueExpansionTests(unittest.TestCase):
         return snapshot, result
 
     def test_default_purple_pool_and_optional_unlock_contracts(self):
-        for item in ("blood_capsule", "spite_powder", "straw_poll", "compulsory_attendance"):
+        for item in ("blood_capsule", "spite_powder", "straw_poll", "compulsory_attendance",
+                     "booby_trap", "revolver", "loan_shark", "stay_of_execution", "love_potion"):
             self.assertIn(item, eligible_item_pool())
             self.assertEqual(ITEM_CATALOGUE[item].rarity, "purple")
-        for item in ("red_glove", "proposal_ring", "show_of_hands", "loan_shark", "false_moustache",
+        for item in ("red_glove", "proposal_ring", "false_moustache",
                      "long_stick", "golden_handshake", "deepfake_photo", "borrowed_time",
                      "pocket_dimension", "backwards_crown", "can_of_laughter"):
             self.assertNotIn(item, eligible_item_pool())

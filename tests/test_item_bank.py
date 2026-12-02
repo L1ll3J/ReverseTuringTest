@@ -121,6 +121,18 @@ class ItemBankTests(unittest.TestCase):
         self.store.set_item_enabled("reward", False)
         self.assertEqual(self.store.claim_banked_item("later", set()), claim)
 
+    def test_newly_default_item_ignores_legacy_disabled_flag_for_bank_and_claim(self):
+        self.store.record(ProgressEvent("winner", 1, "win"))
+        self.store.set_item_enabled("reward", False)
+        promoted = ProfileStore(self.path, (CATALOGUE[0], ContentDefinition("reward", "item", True), CATALOGUE[2]))
+        before = self.path.read_bytes()
+        self.assertIn("reward", promoted.item_pool())
+        self.assertEqual(self.path.read_bytes(), before)
+        promoted.bank_item("bank", "winner", "reward")
+        claim = promoted.claim_banked_item("later", {"reward"})
+        self.assertEqual(claim.item_id, "reward")
+        self.assertIn("reward", promoted.read().disabled_items)
+
     def test_bank_and_progress_writes_preserve_each_others_unknown_fields(self):
         self.store.record(ProgressEvent("winner", 1, "win"))
         document = self.document()

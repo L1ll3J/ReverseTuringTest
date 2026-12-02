@@ -9,17 +9,20 @@ from items import ITEM_CATALOGUE, RARITY_WEIGHTS, DraftState, Inventory, Invento
 
 class InventoryTests(unittest.TestCase):
     def test_default_pool_cannot_be_disabled_and_unlocks_require_permission(self):
-        defaults = ("banana", "muffle", "spare_paper", "throw_voice", "dark_whisper", "love_potion", "forged_note",
+        defaults = ("banana", "muffle", "spare_paper", "guardian_angel", "throw_voice", "dark_whisper", "love_potion", "forged_note",
                     "divine_revelation", "mail_in_ballot", "watch_this_drive", "room_reservation", "lucky_match", "deep_pockets",
-                    "pocket_gavel", "listening_glass", "stay_of_execution", "lucky_coin", "blood_capsule", "spite_powder", "cupids_dare", "soul",
-                    "compulsory_attendance", "straw_poll", "dowsing_rod", "tin_can_chime", "banana_peel", "thunder_bottle", "tea_service")
-        with_guardian = (*defaults[:3], "guardian_angel", *defaults[3:])
+                    "pocket_gavel", "listening_glass", "stay_of_execution", "booby_trap", "lucky_coin",
+                    "mass_discombobulator", "revolver", "blood_capsule", "spite_powder", "cupids_dare", "soul",
+                    "compulsory_attendance", "straw_poll", "show_of_hands", "dowsing_rod", "tin_can_chime",
+                    "banana_peel", "thunder_bottle", "tea_service", "loan_shark")
+        with_deepfake = (*defaults[:defaults.index("compulsory_attendance")], "deepfake_photo",
+                         *defaults[defaults.index("compulsory_attendance"):])
         self.assertEqual(eligible_item_pool(), defaults)
-        self.assertEqual(eligible_item_pool((), ("guardian_angel",)), defaults)
-        self.assertEqual(eligible_item_pool(("guardian_angel",), ()), defaults)
-        self.assertEqual(eligible_item_pool(("guardian_angel",)), with_guardian)
-        self.assertEqual(eligible_item_pool(("guardian_angel", "future_item"), ("guardian_angel",)),
-                         with_guardian)
+        self.assertEqual(eligible_item_pool((), ("deepfake_photo",)), defaults)
+        self.assertEqual(eligible_item_pool(("deepfake_photo",), ()), defaults)
+        self.assertEqual(eligible_item_pool(("deepfake_photo",)), with_deepfake)
+        self.assertEqual(eligible_item_pool(("deepfake_photo", "future_item"), ("deepfake_photo",)),
+                         with_deepfake)
 
     def test_inventory_hoards_distinct_instances_without_auto_activation(self):
         inventory = Inventory("player")
@@ -371,13 +374,13 @@ class ScriptedRng:
 class RarityDraftTests(unittest.TestCase):
     def test_catalogue_uses_the_approved_tier_assignments(self):
         expected = {
-            "green": {"banana", "muffle", "spare_paper", "forged_note", "room_reservation",
-                      "lucky_match", "deep_pockets", "pocket_gavel", "letter_of_introduction"},
-            "blue": {"throw_voice", "dark_whisper", "love_potion", "divine_revelation", "mail_in_ballot",
-                     "watch_this_drive", "listening_glass", "stay_of_execution", "lucky_coin",
+            "green": {"banana", "muffle", "forged_note", "room_reservation",
+                      "lucky_match", "deep_pockets", "pocket_gavel", "letter_of_introduction",
+                      "divine_revelation", "watch_this_drive", "listening_glass", "lucky_coin"},
+            "blue": {"throw_voice", "dark_whisper", "spare_paper", "mail_in_ballot",
                      "red_glove", "cupids_dare", "cold_feet", "coalition_contract"},
             "purple": {"booby_trap", "spin_the_dagger", "presidential_decree", "occult_ritual", "revolver",
-                       "blood_capsule", "spite_powder", "majority_charter"},
+                       "blood_capsule", "spite_powder", "majority_charter", "love_potion", "stay_of_execution"},
             "gold": {"guardian_angel", "mass_discombobulator", "soul"},
         }
         actual = {tier: {item_id for item_id, item in ITEM_CATALOGUE.items() if item.rarity == tier}
@@ -410,7 +413,7 @@ class RarityDraftTests(unittest.TestCase):
                 self.assertEqual(len(set(offer.options)), 3)
 
     def test_empty_tiers_normalize_remaining_weights(self):
-        pool = ("throw_voice", "dark_whisper", "love_potion", "guardian_angel")
+        pool = ("throw_voice", "dark_whisper", "mail_in_ballot", "guardian_angel")
         # Blue and gold retain relative weights 30:10 after green/purple vanish.
         for roll, expected in ((.749999, "blue"), (.75, "gold")):
             with self.subTest(roll=roll):
@@ -429,7 +432,7 @@ class RarityDraftTests(unittest.TestCase):
 
     def test_reroll_has_same_tier_and_locked_slot_does_not_spend_charge(self):
         inventory = Inventory("player")
-        draft = DraftState("player", ("banana", "muffle", "spare_paper", "forged_note", "guardian_angel"),
+        draft = DraftState("player", ("banana", "muffle", "room_reservation", "forged_note", "guardian_angel"),
                            ScriptedRng(.99, 0, 0))
         offer = draft.enter_room("Kitchen", inventory.snapshot())
         self.assertEqual(offer.options[0], "guardian_angel")
@@ -447,7 +450,7 @@ class RarityDraftTests(unittest.TestCase):
 
     def test_consumed_pick_cannot_return_during_same_multi_pick_offer(self):
         inventory = Inventory("player")
-        draft = DraftState("player", ("banana", "muffle", "spare_paper", "forged_note"), ScriptedRng(0, 0, 0))
+        draft = DraftState("player", ("banana", "muffle", "room_reservation", "forged_note"), ScriptedRng(0, 0, 0))
         draft.arm_extra_pick()
         offer = draft.enter_room("Kitchen", inventory.snapshot())
         picked = draft.choose(offer.offer_id, 0, inventory)

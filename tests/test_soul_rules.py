@@ -26,7 +26,7 @@ class SoulTests(unittest.TestCase):
         definition = ITEM_CATALOGUE["soul"]
         self.assertEqual((definition.rarity, definition.target_kind, definition.default),
                          ("gold", "living_npc", True))
-        self.assertEqual(len(eligible_item_pool()), 28)
+        self.assertEqual(len(eligible_item_pool()), 34)
 
     def test_use_consumes_once_and_emits_private_request_with_captured_recipient(self):
         inventory = Inventory("player")
