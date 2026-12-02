@@ -13,6 +13,7 @@ from night_perceptions import SoundEvent, SoundKind, SoundObserver, project_soun
 from night_time import EVENING_START, format_night_time, clock_time_in_night
 from night_route_world import NightRouteWorld
 from house_routes import room_observation_name
+from night_reaction_origins import NightReactionOrigins
 
 
 class NightBehavior(NightRouteWorld):
@@ -228,6 +229,12 @@ class NightBehavior(NightRouteWorld):
         return self.resolve_night_placements(body_ids, rooms, reservations, plans)
 
     def begin_night_activity(self):
+        if getattr(self, '_night_origins_run', None) != self.run_id:
+            self.night_reaction_origins = NightReactionOrigins()
+            self._night_origins_run = self.run_id
+        else:
+            self.night_reaction_origins.begin_night()
+        self._night_speech_origins = {}
         self.night_activity = NightActivity(self.round_number, travel_minutes=1, departure_minutes=1)
         self._night_player_in_transit = False
         self._night_impacts = {}
@@ -253,7 +260,8 @@ class NightBehavior(NightRouteWorld):
         return True
 
     def notice_night_event(self, body, event_id, minute, text, *, account=None, must_leave=False,
-                           mind=None, persist=True, source='eyewitness', dead_body=None, react=True):
+                           mind=None, persist=True, source='eyewitness', dead_body=None, react=True,
+                           origins=None, cause=None, reconsider=False):
         activity = getattr(self, 'night_activity', None)
         if activity is None or activity.night != self.round_number:
             return
@@ -265,6 +273,12 @@ class NightBehavior(NightRouteWorld):
         if dead_body is not None:
             self._night_personal_dead.setdefault(mind, set()).add(dead_body)
         if mind == self.player_owner_id or not react:
+            return
+        novelty = getattr(self, 'night_reaction_origins', None)
+        if novelty is None:
+            self.night_reaction_origins = novelty = NightReactionOrigins()
+        if not novelty.observe(mind, event_id, origins=origins, cause=cause, reconsider=reconsider,
+                               payload=(body, minute, text, account, must_leave, source, dead_body)):
             return
         current_body = self.identity_state.body_for_mind(mind)
         fact = NightFact(event_id, minute, account) if account else None
@@ -311,19 +325,9 @@ class NightBehavior(NightRouteWorld):
                 corpses[attack['corpse_body_id']] = attack['corpse_name']
         return corpses
 
-    def encounter_has_relevant_context(self, mind):
-        """Retain character agency when history may change a meeting's significance.
-
-        Quiet fresh-run arrivals need no request. Recalled history or a prior
-        reactive observation makes the character, rather than code, assess it.
-        """
-        if mind == self.player_owner_id:
-            return False
-        if self.night_activity.has_observations(mind):
-            return True
-        context = self.build_night_context(self.label_for_mind(mind))
-        return bool(context.public_events or context.dialogue or context.dispositions or context.current_feelings
-                    or any(record.round_number < self.round_number for record in context.experiences))
+    def encounter_reaction_origins(self, mind, encountered, audience):
+        novelty = getattr(self, 'night_reaction_origins', None)
+        return novelty.encounter(mind, encountered, audience) if novelty is not None else frozenset()
 
     def notice_room_encounters(self, event_id, entrant, room, minute):
         people = self.night_people(room)
@@ -339,8 +343,12 @@ class NightBehavior(NightRouteWorld):
             else:
                 text = f'At {self.format_night_time(minute)}, {entrant_name} entered the {room}.'
                 self._night_known_names.setdefault(mind, {})[entrant] = entrant_name
+            encountered = ([person_name for other, _, person_name in people if other != entrant]
+                           if body == entrant else [entrant_name])
+            origins = self.encounter_reaction_origins(mind, encountered,
+                tuple(person_mind for _, person_mind, _ in people))
             self.notice_night_event(body, event_id + ':meeting', minute, text, persist=False,
-                                    react=self.encounter_has_relevant_context(mind))
+                                    react=bool(origins), origins=origins, reconsider=True)
             if body != entrant:
                 self._night_known_names.setdefault(entrant_mind, {})[body] = name
 
@@ -378,7 +386,7 @@ class NightBehavior(NightRouteWorld):
         if not terminal:
             for witness, _, _ in self.night_people(room):
                 if witness != event.body_id:
-                    self.discover_night_corpses(witness, room, minute, event.event_id + ':aftermath')
+                    self.discover_night_corpses(witness, room, minute, event.event_id + ':aftermath', entering=False)
         if terminal or not self.characters.get(guest, {}).get('alive'):
             self.night_activity.cancel(self.identity_state.mind_for_body(event.body_id))
             return terminal
@@ -411,11 +419,14 @@ class NightBehavior(NightRouteWorld):
             if location not in (None, 'Outside'):
                 self._night_bad_rooms.setdefault(self.identity_state.mind_for_body(body), set()).add(location)
             self.notice_night_event(body, f'{event_id}:corpse:{corpse}', minute, text,
-                account=account, must_leave=location not in (None, 'Outside'), dead_body=corpse)
+                account=account, must_leave=location not in (None, 'Outside'), dead_body=corpse,
+                cause=f'corpse:{corpse}', reconsider=entering)
 
     def forget_night_recollections(self):
         """Remove learned knowledge, then perceive only the current physical scene."""
         self.mark_route_recall_boundary()
+        if getattr(self, 'night_reaction_origins', None) is not None:
+            self.night_reaction_origins.forget(mind for mind in self.mind_data if mind != self.player_owner_id)
         if getattr(self, 'night_evidence', None) is not None:
             self.night_evidence.forget(mind for mind in self.mind_data if mind != self.player_owner_id)
         for field in ('_night_personal_dead', '_night_known_names', '_night_bad_rooms'):
@@ -469,6 +480,12 @@ class NightBehavior(NightRouteWorld):
         if local is None:
             self._night_local_dialogue = local = {}
         heard_by_player = False
+        inherited = (getattr(self, '_night_speech_origins', {}).get(event_id)
+                     if mind != self.player_owner_id else None)
+        speech_origins = inherited if inherited is not None else ((mind, event_id),)
+        novelty = getattr(self, 'night_reaction_origins', None)
+        if novelty is not None:
+            novelty.observe(mind, event_id + ':own-speech', origins=speech_origins)
         for listener_body, listener_mind, _ in people:
             text = (f'At {time}, you said {place}: "{utterance}"' if listener_mind == mind
                     else f'At {time}, {name} said {place}: "{utterance}"')
@@ -480,7 +497,8 @@ class NightBehavior(NightRouteWorld):
                 self.remember_night_record(listener_mind, event_id, text, 'room_speech', body_id=listener_body)
             local.setdefault(listener_mind, []).append(line)
             if listener_mind != mind:
-                self.notice_night_event(listener_body, event_id + ':heard', minute, text, persist=False)
+                self.notice_night_event(listener_body, event_id + ':heard', minute, text, persist=False,
+                    origins=speech_origins)
         if heard_by_player:
             self.record_history(utterance, kind='speech', speaker=name, speaker_id=body, display=True)
         self.trace_action('night_speech_committed', event_id=event_id, speaker_body_id=body,
@@ -575,6 +593,8 @@ class NightBehavior(NightRouteWorld):
             for ticket in committed:
                 reaction = reactions[ticket.ticket_id]
                 if reaction.utterance is not None and not self.item_rules.is_muffled(ticket.body_id):
+                    self._night_speech_origins[ticket.ticket_id + ':speech'] = self.night_reaction_origins.for_events(
+                        ticket.mind_id, (trigger.event_id for trigger in ticket.triggers))
                     self.queue_night_speech(ticket.body_id, ticket.mind_id, reaction.utterance,
                         ticket.ticket_id + ':speech', minute, self.night_location(ticket.body_id),
                         contexts[ticket.ticket_id][2].get(reaction.addressee))
@@ -758,6 +778,12 @@ class NightBehavior(NightRouteWorld):
         else:
             verb = 'kill' if attack['killed'] else 'attack'
             account = f'At {time}, I saw {killer} {verb} {target} in the {room}.'
+        if getattr(self, 'night_reaction_origins', None) is not None:
+            if compelled is not None:
+                self.night_reaction_origins.mark_threat(mind, attack['player_name'], attack['attack_id'])
+            elif (attack['weapon_id'] != 'c4'
+                    and (attack['weapon_id'] != 'stopwatch' or observer_body == attack['target_body_id'])):
+                self.night_reaction_origins.mark_threat(mind, killer, attack['attack_id'])
         self.notice_night_event(body, attack['attack_id'], minute, text, account=account,
             must_leave=location != 'Outside' and bool(self.night_corpses(location)), mind=mind, persist=False,
             dead_body=attack['corpse_body_id'] if attack['killed'] else None)
