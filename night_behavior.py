@@ -147,7 +147,9 @@ class NightBehavior:
             return self.request_night_plans(runtime, batch, scope)
 
         def current():
-            return (self.phase == 'night_planning' and not self.game_over
+            return (self.run_id == batch.run_id and self.round_number == batch.day
+                    and self.phase == 'night_planning' and not self.game_over
+                    and self.identity_state == batch.identity and self.night_runtime_key() == batch.runtime_key
                     and self.night_planning_batch(bodies, available_rooms, reservations) == batch)
 
         def ready(plans):

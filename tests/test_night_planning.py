@@ -212,6 +212,31 @@ class NightPlanningTests(unittest.TestCase):
             install.assert_called_once()
             self.assertEqual(planner.call_count, 5)
 
+    def test_old_foreground_drain_after_possession_reset_cannot_resolve_old_labels(self):
+        self.conversation()
+        w = self.window
+        w.exchange_player_mind(w.body_id('Dave'))
+        w.phase = 'voting'
+        w.voting_resolved = True
+        entry = {'batch': self.projected(), 'running': True, 'consumer': None,
+                 'after_drain': None, 'done': False, 'plans': None, 'error': None}
+        w._night_plan_prefetch = entry
+        w.characters['Alex']['experiences'].append(MemoryRecord(1, 'experience', 'Changed.', 'self'))
+        w.run_action_phase()
+        old_drain = entry['after_drain']
+        self.assertIsNotNone(old_drain)
+        w.restart_game()
+        w.player_name_input.setText('Bob')
+        w.start_game()
+        with patch.object(w, 'install_night_schedule') as install:
+            w.select_weapon_and_start(self.weapon())
+            self.assertEqual(w.phase, 'night_planning')
+            self.assertNotIn('Alex', w.characters)
+            before = w.run_id, w.round_number, w.identity_state, w.ai_busy
+            old_drain()
+            self.assertEqual((w.run_id, w.round_number, w.identity_state, w.ai_busy), before)
+            install.assert_called_once()
+
     def test_reset_rejects_pending_worker_without_touching_new_run(self):
         self.voting()
         w = self.window

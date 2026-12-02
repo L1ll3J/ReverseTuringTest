@@ -102,6 +102,7 @@ class GuardianNightTests(unittest.TestCase):
     action = night.NightBehaviorTests.action
     open_night = night.NightBehaviorTests.open_night
     enter = night.NightBehaviorTests.enter
+    wait_minutes = night.NightBehaviorTests.wait_minutes
     memories = night.NightBehaviorTests.memories
 
     def assert_local_flash(self, target, witnesses):
@@ -121,7 +122,7 @@ class GuardianNightTests(unittest.TestCase):
 
     def test_room_intervention_is_remembered_only_by_actual_room_witnesses(self):
         self.open_night()
-        self.enter('Kitchen')
+        night.NightBehaviorTests.enter_settled(self, 'Kitchen')
         names = tuple(self.window.room_assignments['Kitchen'])
         self.assertTrue(names)
         self.assert_local_flash(names[0], names)
