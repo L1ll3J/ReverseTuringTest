@@ -48,7 +48,7 @@ class ContentMetadataTests(unittest.TestCase):
             "pocket_dimension": "victory_three_unused_item_types",
             "can_of_laughter": "banana_after_survived_vote",
             "golden_handshake": "legendary_loan_accepted",
-            "backwards_crown": "survived_zero_votes",
+            "backwards_crown": "survived_unanimous_vote",
             "false_moustache": "former_body_voice_used",
             "presidential_decree": "survived_spare_paper_vote",
             "occult_ritual": "reserved_room_kill",
@@ -76,6 +76,21 @@ class ContentMetadataTests(unittest.TestCase):
                 update = store.record(ProgressEvent("run", sequence, kind))
                 self.assertNotIn("guardian_angel", update.profile.unlocked)
                 self.assertNotIn("guardian_angel", update.newly_unlocked)
+
+    def test_crown_new_route_ignores_old_zero_vote_events_and_keeps_earned_unlocks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "profile.json"
+            store = ProfileStore(path, CONTENT_CATALOGUE)
+            old_event = store.record(ProgressEvent("run", 1, "survived_zero_votes"))
+            self.assertNotIn("backwards_crown", old_event.profile.unlocked)
+            earned = store.record(ProgressEvent("run", 2, "survived_unanimous_vote"))
+            self.assertIn("backwards_crown", earned.newly_unlocked)
+            document = json.loads(path.read_text(encoding="utf-8"))
+            document["counters"] = {"survived_zero_votes": 1}
+            path.write_text(json.dumps(document), encoding="utf-8")
+            original = path.read_bytes()
+            self.assertIn("backwards_crown", ProfileStore(path, CONTENT_CATALOGUE).read().unlocked)
+            self.assertEqual(path.read_bytes(), original)
 
     def test_fresh_pool_and_legacy_earned_unlocks_survive_changed_requirements(self):
         with tempfile.TemporaryDirectory() as directory:
