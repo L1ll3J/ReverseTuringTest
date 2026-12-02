@@ -40,6 +40,7 @@ from progression import ProfileStore, ProfileSnapshot, ProgressEvent, ProfileErr
 from content import CONTENT_CATALOGUE, UNLOCK_GOALS, available_content
 from item_ui import InlineItemDraftPage, InventoryPage, GameComboBox, CollectionTileButton, ITEM_SCROLLBAR_STYLE, dimmed_sprite
 from item_catalogue_ui import ItemCataloguePanel, CatalogueDetails, details_scroll
+from result_ui import RunResultPanel
 import sys
 from PyQt5.QtWidgets import QApplication, QMainWindow, QPushButton, QVBoxLayout, QWidget, QTextEdit, QLineEdit, QLabel, QHBoxLayout, QGridLayout, QSlider, QStackedLayout, QGraphicsDropShadowEffect, QToolButton, QFrame, QDialog, QDialogButtonBox, QComboBox, QSizePolicy, QScrollArea, QStyle, QStyleOptionButton, QLayout
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, QSize, QTimer, QPoint, QUrl, QEvent
@@ -626,11 +627,16 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.progress_notice.hide()
         return self.profile
 
-    def offer_room_item(self, room, continuation):
-        # Only an explicit item choice or Leave resumes the accepted room action.
+    def offer_night_item(self, continuation):
+        # Only an explicit item choice or Leave starts player decisions for this night.
         if self.phase != "action" or self.game_over or self.pending_room_action is not None:
             return
-        offer = self.item_drafts.enter_room(room, self.inventory.snapshot()) if self.item_drafts else None
+        debt_before = self.item_drafts.reward_debt if self.item_drafts else 0
+        offer = self.item_drafts.begin_night(self.round_number, self.inventory.snapshot()) if self.item_drafts else None
+        if self.item_drafts and self.item_drafts.reward_debt < debt_before:
+            self.record_history(
+                f"Loan Shark collected tonight's item offer. Nightly offers still owed: {self.item_drafts.reward_debt}.",
+                display=True)
         self.retire_weapon_editors()
         if offer is None:
             continuation()
@@ -682,7 +688,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             page.deleteLater()
 
     def cancel_item_offer(self):
-        """Invalidate an obsolete phase's offer without accepting its room action."""
+        """Invalidate an obsolete phase's offer without resuming that night."""
         self.pending_room_action = None
         self.cancel_loan_offer()
         self._draft_room_selection_visible = False
@@ -726,7 +732,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         except InventoryError:
             return
         self.trace_action("item_offer_rerolled", offer=offer, slot=slot)
-        self.record_history(f"You rerolled an item in the {offer.room_id}.")
+        self.record_history(f"You rerolled an item for night {offer.night_number}.")
         self.show_item_offer(offer)
 
     def finish_item_offer(self):
@@ -1197,6 +1203,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                   "observed_names": {self.body_id(name): self.perceived_actor(name)
                                      for name in (*self.room_assignments.get(room, ()), attacker, target)}}
         attack['time'] = self.night_arrivals.clock if self.night_arrivals else 'night'
+        attack['minute'] = getattr(self, '_night_world_minute', None)
         observer_handles = set(self.room_assignments.get(room, ())) | {attacker, target}
         if self.night_arrivals is not None and self.night_arrivals.committed_room == room:
             observer_handles.add(self.player_name)
@@ -1325,7 +1332,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             "ballot_bonus": self.item_rules.pending_ballot_bonus,
             "muffles": self.item_rules.muffles, "affinities": self.item_rules.affinities,
             "offer": self.item_drafts.pending_offer if self.item_drafts else None,
-            "seen_rooms": sorted(self.item_drafts.seen_rooms) if self.item_drafts else [],
+            "rewarded_nights": sorted(self.item_drafts.seen_nights) if self.item_drafts else [],
             "rerolls_remaining": self.item_drafts.rerolls_remaining if self.item_drafts else 0,
             "attacks": self.night_attacks, "witness_body_ids": sorted(self.witness_body_ids),
             "item_deaths": self.item_deaths,
@@ -2204,6 +2211,10 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.layout.addWidget(self.room_buttons_widget, 1)
         self.layout.addWidget(self.conversation_stage)
         self.layout.addWidget(self.message_log, 1)
+        self.result_panel = RunResultPanel(self.speaker_font, body_font)
+        self.result_panel.play_again.clicked.connect(self.restart_game)
+        self.result_panel.hide()
+        self.layout.addWidget(self.result_panel, 1, Qt.AlignHCenter)
         self.message_log.setMaximumWidth(1280)
         self.layout.setAlignment(self.message_log, Qt.AlignHCenter)
         self.layout.addWidget(self.secondary_output_area)
@@ -2661,6 +2672,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             observed_at=self.house_view.observations[room_id].observed_at,
             light_on=self.house_view.observations[room_id].light_on,
             occupied_unknown=self.house_view.observations[room_id].occupied_unknown,
+            crime_scene=label in self.old_crime_scenes,
         ) for room_id, label in ROOM_LABELS.items())
         self.house_view.set_observations(records)
 
@@ -2960,6 +2972,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.weapon_action_panel.show()
 
         card_w, card_h, icon_sz = 240, 260, 120
+        self.weapon_action_panel.setMinimumHeight(card_h)
 
         # --- Card ---
         card = QFrame(self.weapon_action_panel)
@@ -3035,14 +3048,17 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
         # Click behavior
         def on_card_click(_evt=None):
-            if self.tactical_night is not None and wpn["id"] != "pen":
+            if self.tactical_night is not None and wpn["id"] not in ("pen", "blackmagic"):
                 return
             if not interactive:
                 return
             if wpn["id"] == "pen":
                 self.open_pen_editor()
             elif wpn["id"] == "blackmagic":
-                self.open_blackmagic_dialog()
+                if self.tactical_night is not None:
+                    self.night_controlled.setFocus(Qt.MouseFocusReason)
+                else:
+                    self.open_blackmagic_dialog()
             elif wpn["id"] == "c4":
                 self.open_c4_dialog()
 
@@ -3242,7 +3258,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.trace_action("night_arrivals_started", arrivals=self.night_arrivals.events,
                           initial_count=self.night_arrivals.initial_count)
         self.room_buttons_widget.show()
-        self.advance_reactive_world(self.tactical_night.minute, self.finish_night_setup)
+        self.advance_reactive_world(self.tactical_night.minute,
+                                    lambda: self.offer_night_item(self.finish_night_setup))
 
     def finish_night_setup(self):
         if self.phase != "action" or self.game_over:
@@ -3436,7 +3453,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 self.knife_stage = "attack"
             if not self.prepare_room_entry(selected_room):
                 return
-            self.offer_room_item(selected_room, lambda: self.finish_room_choice(selected_room))
+            self.retire_weapon_editors()
+            self.finish_room_choice(selected_room)
         finally:
             self._room_choice_in_progress = False
 
@@ -3884,7 +3902,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def complete_night_aftermath(self):
         self.update_witness_memories(None)
-        self.run_conversation_phase()
+        self.run_conversation_phase(night_complete=True)
 
     def process_pocket_discoveries(self):
         if self.identity_state is None:
@@ -4837,13 +4855,15 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         )
 
 
-    def check_victory(self):
+    def check_victory(self, *, night_complete=False):
+        if self.game_over:
+            return True
         alive_npcs = [char for char in self.characters if self.characters[char]["alive"] and char != self.player_name]
-
-        # Determine if the player wins
-        if self.player_alive and len(alive_npcs) <= 1:
+        # A remaining witness can escape only after the entire night has resolved.
+        # A vote or discussion item leaving one survivor still earns a final night.
+        if self.player_alive and (not alive_npcs or night_complete and len(alive_npcs) == 1):
             score = 5 - sum(1 for char in self.characters if self.characters[char]["alive"])
-            self.end_game_screen(score)  # Pass the score to end_game_screen for final messaging
+            self.end_game_screen(score)
             return True
 
         return False
@@ -4879,6 +4899,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.conversation_buttons_widget.hide()
         self.interject_input.hide()
         self.say_button.hide()
+        self.weapon_scroll.hide()
+        self.menu_widget.hide()
 
         if final_score == 5 and self.player_alive:
             message = "You win! A perfect score, you were able to deceive your way to a flawless victory.\n"
@@ -4890,48 +4912,18 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         else:
             message = "You were voted out! You were hanged for your crimes. \nBetter luck next time.\n\n"
 
-        # Append the final score and display the "Play Again" button
-        message += f"Final Score: {final_score}/5\n"
-        self.record_history(message, display=True)
-        # Create a layout for the game over screen
-        #game_over_layout = QVBoxLayout()
-
-        # Add the final message to the layout (output_area)
-        #game_over_layout.addWidget(self.output_area)
-
-        # Create the "Play Again" button
-        screen = QGuiApplication.primaryScreen()  # Get the primary screen
-        screen_size = screen.size()  # Get screen size
-        screen_width = screen_size.width()
-        conversation_button_font_size = max(int(32 *(screen_width/2560)), 18)
-
-        play_again_button = QPushButton("Play Again")
-        play_again_button.setObjectName("playAgain")
-        play_again_button.setStyleSheet(f"""
-            QPushButton {{
-                font-size: {int(conversation_button_font_size*2)}px;
-                padding: 20px;
-                color: white;
-            }}
-            QPushButton:hover {{
-                color: #808080;
-            }}
-        """)
-        play_again_button.clicked.connect(self.restart_game)
-        
-
-        # Add a spacer to push the button to the bottom
-        #game_over_layout.addStretch()
-        
-        # Add the "Play Again" button at the bottom center
-        self.layout.addWidget(play_again_button, alignment=Qt.AlignBottom | Qt.AlignCenter)
-
-        # # Create a container widget for the game over screen layout
-        # game_over_widget = QWidget()
-        # game_over_widget.setLayout(game_over_layout)
-
-        # # Set the game over layout as the central widget
-        # self.setCentralWidget(game_over_widget)
+        self.record_history(message + f"Final Score: {final_score}/5\n", display=True)
+        self.message_log.hide()
+        self.conversation_stage.hide()
+        self.secondary_output_area.hide()
+        self.recipient_controls.hide()
+        self.recipient_hint.hide()
+        self.muffled_player_controls.hide()
+        self.dictation_controls.hide()
+        self.dictation_status.hide()
+        self.result_panel.set_result(final_score, won, message)
+        self.result_panel.show()
+        self.transcript_button.show()
         self.transcript_button.raise_()
         
 
@@ -4982,6 +4974,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.ai_runtime = AIRuntime(prompt_root=os.path.dirname(resource_path("System Prompt.txt")),
                                     trace=self.trace, config=configuration)
         self.set_action_output_mode(False)
+        self.result_panel.hide()
         self.message_log.clear()
         self.house_view.reset_observations(tuple(RoomObservation(room_id) for room_id in ROOM_LABELS))
         self.secondary_output_area.clear()
@@ -5022,7 +5015,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
     def end_game(self):
         self.append_output_text("Game Over. Thanks for playing!\n")
 
-    def run_conversation_phase(self):
+    def run_conversation_phase(self, *, night_complete=False):
         if self.game_over:
             return
         self.cancel_item_offer()
@@ -5072,7 +5065,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         for record in self.public_event_display_records:
             if record.round_number == self.round_number:
                 self.message_log.append_record(record)
-        if self.check_victory():
+        if self.check_victory(night_complete=night_complete):
             return
         self.advance_love_histories(discussion=True)
         self.current_conversation = []
@@ -5787,21 +5780,22 @@ class HowToPlayPage(QWidget):
             "You are the killer. Survive the group's suspicions until only one other suspect remains."
             '\n\n'
             'Before your run\nChoose a weapon. Locked weapons show exactly how to unlock them. New unlocks become '
-            'available on your next run. Your room-item pool always includes Banana of Friendship, Muffle and '
+            'available on your next run. Your item pool always includes Banana of Friendship, Muffle and '
             'Spare Paper. Open Items on the main menu to view the catalogue and switch unlocked optional items '
             'off before your next run.'
             '\n\n'
-            'At night\nYou have six steps before morning. Each move and wait costs one step and advances '
-            'the clock by five minutes. Entering a room does not attack anyone. Choose a person in your room '
+            'At night\nYou have six tactical steps during the evening, before the house settles around 01:00. '
+            'Moving costs one step and takes a few minutes. Waiting costs one step and can advance to a later '
+            'time or the next arrival. Entering a room does not attack anyone. Choose a person in your room '
             'and use an action in the sidebar. Weapon cards explain attack costs and drawbacks. '
             'Arrivals, photographs and discoveries happen while time passes. People remember the entries, '
             'departures and events they actually see. Normal reveals initial arrivals; Hard keeps them hidden. '
             'End night when ready, including if you choose not to kill. Crime scenes close on later nights.'
             '\n\n'
-            'Room finds and inventory\nThe first time you enter each room during a run, choose one of three items '
+            'Nightly items and inventory\nAt the beginning of each night, choose one of three items '
             'or leave them all behind. Choosing or leaving is permanent. If your pool contains an alternative, '
             'you start with one slot reroll per run. Rerolls stay in the same tier. Keep your items for as long as you like, including the final '
-            "discussion. Move to a room to search it; returning does not give a second offer."
+            "discussion. Moving between rooms does not grant more items."
             '\n\n'
             'During discussion\nListen, pass, or interject with your own alibi. When someone directly addresses '
             'you, reply before passing or calling a vote. Choose To: Group or a living suspect; you can also '

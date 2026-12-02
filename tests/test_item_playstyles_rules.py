@@ -97,10 +97,10 @@ class PlaystyleRulesTests(unittest.TestCase):
         self.assertEqual(drafts.reward_debt, 2)
         self.rules.use_item(entry.instance_id, self.context, drafts=drafts, activation_id="loan")
         self.assertEqual(drafts.reward_debt, 2)
-        for room in ("Kitchen", "Kitchen", "Cellar"):
-            self.assertIsNone(drafts.enter_room(room, self.inventory.snapshot()))
+        for night in (1, 1, 2):
+            self.assertIsNone(drafts.begin_night(night, self.inventory.snapshot()))
         self.assertEqual(drafts.reward_debt, 0)
-        self.assertIsNotNone(drafts.enter_room("Attic", self.inventory.snapshot()))
+        self.assertIsNotNone(drafts.begin_night(4, self.inventory.snapshot()))
 
     def test_long_stick_disarms_real_trap_only_and_stays_on_body(self):
         self.use("long_stick")

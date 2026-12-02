@@ -135,7 +135,7 @@ class ConsequenceRulesTests(unittest.TestCase):
         drafts.arm_extra_pick()
         offered = self.use("loan_shark", drafts=drafts, activation_id="loan")[0]
         self.assertEqual(drafts.pending_offer.source_kind, "loan")
-        self.assertEqual(drafts.seen_rooms, frozenset())
+        self.assertEqual(drafts.seen_nights, frozenset())
         self.assertTrue(drafts.extra_pick_armed)
         rolled = drafts.reroll(offered.offer_id, 0, self.inventory.snapshot())
         self.assertEqual(rolled.source_kind, "loan")

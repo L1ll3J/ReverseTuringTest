@@ -294,7 +294,8 @@ class NightPlaystyleTests(unittest.TestCase):
         window.choose_room('Basement')
         self.assertTrue(window.player_alive)
         self.assertEqual(window.tactical_night.location, 'Basement')
-        self.assertIsNotNone(window.item_drafts.pending_offer)
+        self.assertIsNone(window.item_drafts.pending_offer)
+        self.assertEqual(window.item_drafts.seen_nights, {window.round_number})
         self.assertFalse(window.item_deaths)
 
     def test_tea_records_only_invited_shared_interval(self):

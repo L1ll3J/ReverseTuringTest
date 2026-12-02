@@ -58,7 +58,7 @@ class TraceRunTests(unittest.TestCase):
 
         def write(scope):
             for index in range(20):
-                scope.record("sample", {"index": index, "text": "Unicode: café <hello>"})
+                scope.record("sample", {"index": index, "text": "Unicode: cafÃ© <hello>"})
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
             list(executor.map(write, scopes))
@@ -266,7 +266,7 @@ class GameTraceTests(unittest.TestCase):
         self.window.selected_weapon = next(weapon for weapon in self.window.weapons if weapon["id"] == weapon_id)
         plan = {self.window.body_id(name): room for room, names in assignments.items() for name in names}
         def schedule(night, assigned):
-            state = NightArrivals(night, assigned, rng=random.Random(3), initial_count=min(3, len(assigned)))
+            state = NightArrivals(night, assigned, rng=random.Random(3), initial_count=min(3, len(assigned)), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
             state.events = tuple(replace(event, minute=19*60+30+index*2 if index < 3 else 19*60+46+index-3) for index, event in enumerate(state.events))
             return state
         with patch.object(game, 'assign_guest_rooms', return_value=plan), patch.object(game, 'NightArrivals', side_effect=schedule):
@@ -303,6 +303,8 @@ class GameTraceTests(unittest.TestCase):
                                           "Library": [], "Basement": ["Hank"], "Cellar": ["Debra", "Owen"]})
         with patch.object(self.window, "run_conversation_loop"):
             self.window.choose_room("Kitchen")
+            self.window.night_controlled.setCurrentIndex(
+                self.window.night_controlled.findData(self.window.body_id("Jerry")))
             self.act("attack", "Dave")
         records = events(self.window.trace)
         resolved = next(record for record in records if record["kind"] == "action_applied" and record["payload"]["action"] == "controlled_kill_resolved")

@@ -23,7 +23,7 @@ class HouseIntegrationTests(unittest.TestCase):
             keep_completed_night_weapon(self.window, self.window.finish_night)))
     tearDown = RuntimeRegressionTests.tearDown
 
-    def start_night(self, normal=True, assignments=None, initial_count=1):
+    def start_night(self, normal=True, assignments=None, initial_count=1, *, keep_offer=False):
         self.window.show_room_allocations = normal
         self.window.player_name_input.setText("Alex")
         with patch.object(game.NPCItemState, "allocate", return_value=game.NPCItemState()):
@@ -37,8 +37,10 @@ class HouseIntegrationTests(unittest.TestCase):
         placements = {self.window.body_id(name): room for room, names in assignments.items() for name in names}
         with patch.object(game, "assign_guest_rooms", return_value=placements), patch.object(
                 game, "NightArrivals", side_effect=lambda night, planned: NightArrivals(
-                    night, planned, rng=ArrivalFixtureRng(), initial_count=min(initial_count, len(planned)))):
+                    night, planned, rng=ArrivalFixtureRng(), initial_count=min(initial_count, len(planned)), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
             self.window.select_weapon_and_start(self.window.selected_weapon)
+        if not keep_offer and self.window.item_drafts.pending_offer is not None:
+            self.window.skip_item_offer(self.window.item_drafts.pending_offer.offer_id)
         self.window.showNormal()
         self.window.activateWindow()
         self.app.processEvents()
@@ -101,7 +103,9 @@ class HouseIntegrationTests(unittest.TestCase):
         self.assertFalse(any("Choose a room in the house." in record.text
                              for record in self.window.history_records))
         self.assertEqual(QFontInfo(self.window.loiter_button.font()).family(), self.window.pixel_font_family)
-        self.assertLess(self.window.arrival_controls.height(), 200)
+        self.assertLess(self.window.arrival_controls.height(), 300)
+        self.assertGreaterEqual(self.window.night_wait_choice.height(), 40)
+        self.assertTrue(self.window.arrival_controls.rect().contains(self.window.night_wait_choice.geometry()))
         self.assertLess(self.window.house_view.info_panel.height(), 150)
         with patch.object(self.window, 'run_conversation_loop'):
             self.window.run_conversation_phase()
@@ -133,30 +137,24 @@ class HouseIntegrationTests(unittest.TestCase):
     def test_native_masked_click_and_keyboard_use_existing_room_dispatch(self):
         self.start_night()
         view = self.window.house_view
-        # This test exercises native room dispatch, so complete the accepted
-        # reward continuation instead of leaving its action unfinished.
-        def skip_offer(room, continuation):
-            continuation()
-        with patch.object(self.window, 'offer_room_item', side_effect=skip_offer) as offer:
-            for room_id, point in (('attic', (530,250)), ('library',(990,760)), ('cellar',(1012,1030))):
-                target = view.image_transform.map(QPointF(*point)).toPoint()
-                button = view.childAt(target)
-                self.assertIs(button, view.buttons[room_id])
-                QTest.mouseClick(button, Qt.LeftButton, pos=button.mapFrom(view, target))
-                self.assertEqual(offer.call_args.args[0], view.buttons[room_id].text())
-                self.assertEqual(self.window.tactical_night.location, view.buttons[room_id].text())
-            button = view.buttons['kitchen']
-            button.setFocus()
-            QTest.keyClick(button, Qt.Key_Return)
-            self.assertEqual(offer.call_args.args[0], 'Kitchen')
-            self.assertEqual(self.window.tactical_night.location, 'Kitchen')
-            offer.reset_mock()
-            self.window.old_crime_scenes = ['Library']
-            self.window.night_rooms = tuple(room for room in self.window.night_rooms if room != 'Library')
-            self.window.apply_weapon_gating()
-            view.buttons['library'].click()
-            self.window.choose_room('Library')
-            offer.assert_not_called()
+        for room_id, point in (('attic', (530,250)), ('library',(990,760)), ('cellar',(1012,1030))):
+            target = view.image_transform.map(QPointF(*point)).toPoint()
+            button = view.childAt(target)
+            self.assertIs(button, view.buttons[room_id])
+            QTest.mouseClick(button, Qt.LeftButton, pos=button.mapFrom(view, target))
+            self.assertEqual(self.window.tactical_night.location, view.buttons[room_id].text())
+            self.assertIsNone(self.window.draft_page)
+        button = view.buttons['kitchen']
+        button.setFocus()
+        QTest.keyClick(button, Qt.Key_Return)
+        self.assertEqual(self.window.tactical_night.location, 'Kitchen')
+        self.window.old_crime_scenes = ['Library']
+        self.window.night_rooms = tuple(room for room in self.window.night_rooms if room != 'Library')
+        self.window.apply_weapon_gating()
+        before = (self.window.tactical_night.location, self.window.tactical_night.remaining)
+        view.buttons['library'].click()
+        self.window.choose_room('Library')
+        self.assertEqual((self.window.tactical_night.location, self.window.tactical_night.remaining), before)
 
     def test_normal_projection_replaces_live_dump_and_retains_transcript(self):
         self.start_night()
@@ -191,7 +189,7 @@ class HouseIntegrationTests(unittest.TestCase):
         self.window.house_view.buttons['cellar'].setFocus()
         self.assertTrue(self.window.house_view.observations['cellar'].unknown_remainder)
         self.window.choose_room('Cellar')
-        self.window.draft_page.leave_button.click()
+        self.assertIsNone(self.window.draft_page)
         self.assertFalse(self.window.house_view.observations['cellar'].unknown_remainder)
         self.assertFalse(self.window.room_buttons['Cellar'].isEnabled())
         self.assertEqual(self.window.house_view.observations['cellar'].known_names, ())
@@ -204,7 +202,7 @@ class HouseIntegrationTests(unittest.TestCase):
             'Basement': ['Owen'], 'Cellar': [],
         }, initial_count=2)
         self.window.choose_room('Kitchen')
-        self.window.draft_page.leave_button.click()
+        self.assertIsNone(self.window.draft_page)
         self.assertEqual(self.window.house_view.observations['kitchen'].known_names, ('Jerry', 'Dave'))
         self.assertFalse(self.window.house_view.observations['kitchen'].unknown_remainder)
         self.assertTrue(self.window.house_view.observations['library'].unknown_remainder)
@@ -219,24 +217,20 @@ class HouseIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.message_log.maximumHeight(), 16777215)
 
     def test_reward_continuation_and_stale_callback_preserve_house_boundary(self):
-        from items import DraftState
-        self.start_night(normal=False)
-        self.window.item_drafts = DraftState(self.window.player_owner_id, ("banana", "muffle", "spare_paper"))
-        self.window.choose_room('Cellar')
+        self.start_night(normal=False, keep_offer=True)
         offer = self.window.item_drafts.pending_offer
         page = self.window.draft_page
-        self.assertIsNotNone(offer)
-        self.assertTrue(self.window.room_buttons_widget.isHidden())
-        self.assertTrue(self.window.weapon_action_panel.isHidden())
-        self.assertEqual(self.window.layout.indexOf(page) + 1,
-                         self.window.layout.indexOf(self.window.room_buttons_widget))
-        self.assertFalse(self.window.house_view.observations['cellar'].unknown_remainder)
-        self.assertEqual(self.window.night_arrivals.committed_room, 'Cellar')
-        self.assertFalse(self.window.night_arrivals.complete)
-        self.assertEqual(self.window.tactical_night.remaining, 5)
+        self.window.choose_room('Cellar')
+        self.assertIsNone(self.window.night_arrivals.committed_room)
+        self.assertEqual(self.window.tactical_night.remaining, 6)
         page.leave_button.click()
         self.assertIsNone(self.window.pending_room_action)
         self.assertTrue(self.window.room_buttons_widget.isVisible())
+        self.window.choose_room('Cellar')
+        self.assertEqual(self.window.night_arrivals.committed_room, 'Cellar')
+        self.assertFalse(self.window.night_arrivals.complete)
+        self.assertEqual(self.window.tactical_night.remaining, 5)
+        self.assertIsNone(self.window.draft_page)
         self.assertFalse(self.window.house_view.observations['cellar'].unknown_remainder)
         self.assertFalse(self.window.room_buttons['Cellar'].isEnabled())
         self.assertTrue(self.window.room_buttons['Library'].isEnabled())
@@ -266,17 +260,17 @@ class HouseIntegrationTests(unittest.TestCase):
         self.assertIs(self.window.message_log.parentWidget(), self.window.house_timeline)
         for name, character in self.window.characters.items():
             character['alive'] = name == 'Jerry'
-        self.assertTrue(self.window.check_victory())
+        self.assertFalse(self.window.check_victory())
+        self.assertTrue(self.window.check_victory(night_complete=True))
         QTest.qWait(10)
         self.assertEqual(self.window.phase, "game_over")
         self.assertTrue(self.window.game_over)
         self.assertEqual(self.window.message_log.maximumHeight(), 16777215)
-        self.assertGreater(self.window.message_log.height(), 128)
+        self.assertTrue(self.window.result_panel.isVisible())
         self.assertTrue(self.window.room_buttons_widget.isHidden())
         score = self.window.output_area.document().find("Final Score: 4/5")
         self.assertFalse(score.isNull())
-        self.assertTrue(self.window.output_area.viewport().rect().contains(
-            self.window.output_area.cursorRect(score)))
+        self.assertEqual(self.window.result_panel.stars.score, 4)
 
     def test_artwork_resource_is_exact_reviewed_asset(self):
         import main

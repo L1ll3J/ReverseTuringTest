@@ -54,15 +54,15 @@ class InventoryTests(unittest.TestCase):
     def test_room_offer_is_stored_and_each_room_rewards_only_once(self):
         inventory = Inventory("player")
         drafts = DraftState("player", eligible_item_pool(), random.Random(3))
-        first = drafts.enter_room("Kitchen", inventory.snapshot())
+        first = drafts.begin_night(1, inventory.snapshot())
         self.assertEqual(len(first.options), 3)
         self.assertEqual(len(set(first.options)), 3)
-        self.assertIs(drafts.enter_room("Kitchen", inventory.snapshot()), first)
+        self.assertIs(drafts.begin_night(1, inventory.snapshot()), first)
         chosen = drafts.choose(first.offer_id, 1, inventory)
         self.assertEqual(chosen.item_id, first.options[1])
         self.assertIsNone(drafts.pending_offer)
-        self.assertIsNone(drafts.enter_room("Kitchen", inventory.snapshot()))
-        second = drafts.enter_room("Library", inventory.snapshot())
+        self.assertIsNone(drafts.begin_night(1, inventory.snapshot()))
+        second = drafts.begin_night(3, inventory.snapshot())
         self.assertNotEqual(second.offer_id, first.offer_id)
         self.assertEqual(inventory.entries, (chosen,))
         with self.assertRaises(InventoryError):
@@ -72,13 +72,13 @@ class InventoryTests(unittest.TestCase):
     def test_cannot_leave_an_unresolved_offer_or_reopen_a_skipped_reward(self):
         inventory = Inventory("player")
         drafts = DraftState("player", eligible_item_pool(), random.Random(4))
-        first = drafts.enter_room("Kitchen", inventory.snapshot())
+        first = drafts.begin_night(1, inventory.snapshot())
         with self.assertRaises(InventoryError):
-            drafts.enter_room("Library", inventory.snapshot())
+            drafts.begin_night(3, inventory.snapshot())
         self.assertIs(drafts.pending_offer, first)
         drafts.skip(first.offer_id)
-        self.assertIsNone(drafts.enter_room("Kitchen", inventory.snapshot()))
-        self.assertEqual(drafts.seen_rooms, frozenset({"Kitchen"}))
+        self.assertIsNone(drafts.begin_night(1, inventory.snapshot()))
+        self.assertEqual(drafts.seen_nights, frozenset({1}))
         with self.assertRaises(InventoryError):
             drafts.skip(first.offer_id)
 
@@ -86,7 +86,7 @@ class InventoryTests(unittest.TestCase):
         pool = eligible_item_pool(("guardian_angel",))
         drafts = DraftState("player", pool, random.Random(5))
         inventory = Inventory("player")
-        first = drafts.enter_room("Kitchen", inventory.snapshot())
+        first = drafts.begin_night(1, inventory.snapshot())
         rerolled = drafts.reroll(first.offer_id, 1, inventory.snapshot())
         self.assertNotEqual(rerolled.offer_id, first.offer_id)
         self.assertEqual(rerolled.room_id, first.room_id)
@@ -100,7 +100,7 @@ class InventoryTests(unittest.TestCase):
             drafts.choose(first.offer_id, 1, inventory)
         chosen = drafts.choose(rerolled.offer_id, 1, inventory)
         self.assertEqual(chosen.item_id, rerolled.options[1])
-        next_offer = drafts.enter_room("Library", inventory.snapshot())
+        next_offer = drafts.begin_night(3, inventory.snapshot())
         with self.assertRaises(InventoryError):
             drafts.reroll(next_offer.offer_id, 0, inventory.snapshot())
         self.assertEqual(drafts.rerolls_remaining, 0)
@@ -108,7 +108,7 @@ class InventoryTests(unittest.TestCase):
     def test_exhausted_pool_does_not_spend_reroll_or_change_offer(self):
         inventory = Inventory("player")
         drafts = DraftState("player", ("banana", "muffle", "spare_paper"), random.Random(6))
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+        offer = drafts.begin_night(1, inventory.snapshot())
         with self.assertRaises(InventoryError):
             drafts.reroll(offer.offer_id, 0, inventory.snapshot())
         self.assertEqual(drafts.rerolls_remaining, 1)
@@ -119,7 +119,7 @@ class InventoryTests(unittest.TestCase):
         source = ["banana", "muffle"]
         drafts = DraftState("player", source, random.Random(7))
         source.append("guardian_angel")
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+        offer = drafts.begin_night(1, inventory.snapshot())
         self.assertEqual(set(offer.options), {"banana", "muffle"})
         self.assertEqual(drafts.eligible_item_ids, ("banana", "muffle"))
         with self.assertRaises(AttributeError):
@@ -128,7 +128,7 @@ class InventoryTests(unittest.TestCase):
     def test_invalid_slot_stale_offer_and_wrong_owner_do_not_grant_or_consume(self):
         drafts = DraftState("player", eligible_item_pool(("guardian_angel",)), random.Random(8))
         inventory, other = Inventory("player"), Inventory("other")
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+        offer = drafts.begin_night(1, inventory.snapshot())
         for slot in (-1, 3, None, True, "1"):
             with self.subTest(slot=slot), self.assertRaises(InventoryError):
                 drafts.choose(offer.offer_id, slot, inventory)
@@ -152,7 +152,7 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(drafts.extra_pick_armed)
         with self.assertRaises(InventoryError):
             drafts.arm_extra_pick()
-        first = drafts.enter_room("Kitchen", inventory.snapshot())
+        first = drafts.begin_night(1, inventory.snapshot())
         self.assertEqual(first.picks_remaining, 3)
         self.assertFalse(drafts.extra_pick_armed)
         taken = drafts.choose(first.offer_id, 1, inventory)
@@ -176,14 +176,14 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(len({taken.item_id, other.item_id, third.item_id}), 3)
         self.assertEqual(inventory.entries, (taken, other, third))
         self.assertIsNone(drafts.pending_offer)
-        self.assertIsNone(drafts.enter_room("Kitchen", inventory.snapshot()))
-        self.assertEqual(drafts.enter_room("Library", inventory.snapshot()).picks_remaining, 1)
+        self.assertIsNone(drafts.begin_night(1, inventory.snapshot()))
+        self.assertEqual(drafts.begin_night(3, inventory.snapshot()).picks_remaining, 1)
 
     def test_three_pick_offer_clamps_remaining_choices_when_holdings_change(self):
         inventory = Inventory("player")
         drafts = DraftState("player", eligible_item_pool(), random.Random(23))
         drafts.arm_extra_pick()
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+        offer = drafts.begin_night(1, inventory.snapshot())
         inventory.grant(offer.options[2])
         drafts.choose(offer.offer_id, 0, inventory)
         remaining = drafts.pending_offer
@@ -196,7 +196,7 @@ class InventoryTests(unittest.TestCase):
         drafts = DraftState("player", ("banana", "muffle", "spare_paper"), random.Random(10))
         inventory = Inventory("player")
         drafts.arm_extra_pick()
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+        offer = drafts.begin_night(1, inventory.snapshot())
         first = drafts.choose(offer.offer_id, 0, inventory)
         remaining = drafts.pending_offer
         # Already selected items cannot reappear as reroll alternatives.
@@ -206,7 +206,7 @@ class InventoryTests(unittest.TestCase):
         drafts.skip(remaining.offer_id)
         self.assertEqual(inventory.entries, (first,))
         self.assertIsNone(drafts.pending_offer)
-        self.assertIsNone(drafts.enter_room("Kitchen", inventory.snapshot()))
+        self.assertIsNone(drafts.begin_night(1, inventory.snapshot()))
 
     def test_extra_pick_arms_for_a_new_offer_and_requires_two_pool_items(self):
         inventory = Inventory("player")
@@ -215,18 +215,18 @@ class InventoryTests(unittest.TestCase):
             small.arm_extra_pick()
         self.assertFalse(small.extra_pick_armed)
         drafts = DraftState("player", eligible_item_pool(), random.Random(11))
-        current = drafts.enter_room("Kitchen", inventory.snapshot())
+        current = drafts.begin_night(1, inventory.snapshot())
         drafts.arm_extra_pick()
         self.assertEqual(current.picks_remaining, 1)
         drafts.skip(current.offer_id)
-        self.assertIsNone(drafts.enter_room("Kitchen", inventory.snapshot()))
+        self.assertIsNone(drafts.begin_night(1, inventory.snapshot()))
         self.assertTrue(drafts.extra_pick_armed)
-        self.assertEqual(drafts.enter_room("Library", inventory.snapshot()).picks_remaining, 3)
+        self.assertEqual(drafts.begin_night(3, inventory.snapshot()).picks_remaining, 3)
 
     def test_added_reroll_charges_can_be_spent_without_reopening_a_room(self):
         inventory = Inventory("player")
         drafts = DraftState("player", eligible_item_pool(("guardian_angel",)), random.Random(12))
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+        offer = drafts.begin_night(1, inventory.snapshot())
         for count in (0, -1, True, 1.5, "1"):
             with self.assertRaises(InventoryError):
                 drafts.add_rerolls(count)
@@ -239,7 +239,7 @@ class InventoryTests(unittest.TestCase):
             drafts.reroll(offer.offer_id, 0, inventory.snapshot())
         drafts.skip(offer.offer_id)
         drafts.add_rerolls()
-        self.assertIsNone(drafts.enter_room("Kitchen", inventory.snapshot()))
+        self.assertIsNone(drafts.begin_night(1, inventory.snapshot()))
         self.assertEqual(drafts.rerolls_remaining, 1)
 
     def test_snapshot_is_immutable_validated_and_copies_current_holdings(self):
@@ -264,14 +264,14 @@ class InventoryTests(unittest.TestCase):
         banana = inventory.grant("banana")
         inventory.grant("muffle")
         drafts = DraftState("player", ("banana", "muffle", "spare_paper"))
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+        offer = drafts.begin_night(1, inventory.snapshot())
         self.assertEqual(offer.options, ("spare_paper",))
         drafts.choose(offer.offer_id, 0, inventory)
-        self.assertIsNone(drafts.enter_room("Cellar", inventory.snapshot()))
+        self.assertIsNone(drafts.begin_night(2, inventory.snapshot()))
         self.assertIsNone(drafts.pending_offer)
-        self.assertIn("Cellar", drafts.seen_rooms)
+        self.assertIn(2, drafts.seen_nights)
         inventory.consume(banana.instance_id)
-        returned = drafts.enter_room("Library", inventory.snapshot())
+        returned = drafts.begin_night(3, inventory.snapshot())
         self.assertEqual(returned.options, ("banana",))
         self.assertEqual(drafts.eligible_item_ids, ("banana", "muffle", "spare_paper"))
 
@@ -280,9 +280,9 @@ class InventoryTests(unittest.TestCase):
         inventory = Inventory("player")
         for invalid in (None, inventory, Inventory("other").snapshot()):
             with self.subTest(invalid=invalid), self.assertRaises(InventoryError):
-                drafts.enter_room("Kitchen", invalid)
-            self.assertFalse(drafts.seen_rooms)
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+                drafts.begin_night(1, invalid)
+            self.assertFalse(drafts.seen_nights)
+        offer = drafts.begin_night(1, inventory.snapshot())
         for invalid in (None, inventory, Inventory("other").snapshot()):
             with self.subTest(invalid=invalid), self.assertRaises(InventoryError):
                 drafts.reroll(offer.offer_id, 0, invalid)
@@ -292,7 +292,7 @@ class InventoryTests(unittest.TestCase):
     def test_reroll_excludes_held_alternatives_and_preserves_charge_if_exhausted(self):
         inventory = Inventory("player")
         drafts = DraftState("player", ("banana", "muffle", "spare_paper", "forged_note"), random.Random(3))
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+        offer = drafts.begin_night(1, inventory.snapshot())
         alternative = next(item_id for item_id in drafts.eligible_item_ids if item_id not in offer.options)
         held = inventory.grant(alternative)
         self.assertFalse(drafts.reroll_alternatives(offer.offer_id, inventory.snapshot()))
@@ -310,7 +310,7 @@ class InventoryTests(unittest.TestCase):
         inventory = Inventory("player")
         drafts = DraftState("player", eligible_item_pool(), random.Random(4))
         drafts.arm_extra_pick()
-        first = drafts.enter_room("Kitchen", inventory.snapshot())
+        first = drafts.begin_night(1, inventory.snapshot())
         acquired_elsewhere = inventory.grant(first.options[1])
         with self.assertRaises(InventoryError):
             drafts.choose(first.offer_id, 1, inventory)
@@ -331,18 +331,18 @@ class InventoryTests(unittest.TestCase):
     def test_pending_offer_refresh_removes_newly_owned_types_without_refunding_room(self):
         inventory = Inventory("player")
         drafts = DraftState("player", ("banana", "muffle", "spare_paper"))
-        first = drafts.enter_room("Kitchen", inventory.snapshot())
+        first = drafts.begin_night(1, inventory.snapshot())
         inventory.grant(first.options[0])
-        refreshed = drafts.enter_room("Kitchen", inventory.snapshot())
+        refreshed = drafts.begin_night(1, inventory.snapshot())
         self.assertNotEqual(refreshed.offer_id, first.offer_id)
         self.assertEqual(refreshed.options, first.options[1:])
         with self.assertRaises(InventoryError):
             drafts.choose(first.offer_id, 1, inventory)
         for item_id in refreshed.options:
             inventory.grant(item_id)
-        self.assertIsNone(drafts.enter_room("Kitchen", inventory.snapshot()))
+        self.assertIsNone(drafts.begin_night(1, inventory.snapshot()))
         self.assertIsNone(drafts.pending_offer)
-        self.assertIsNone(drafts.enter_room("Kitchen", inventory.snapshot()))
+        self.assertIsNone(drafts.begin_night(1, inventory.snapshot()))
 
     def test_exhausted_room_does_not_spend_an_armed_extra_pick(self):
         inventory = Inventory("player")
@@ -350,11 +350,11 @@ class InventoryTests(unittest.TestCase):
         second = inventory.grant("muffle")
         drafts = DraftState("player", ("banana", "muffle"))
         drafts.arm_extra_pick()
-        self.assertIsNone(drafts.enter_room("Kitchen", inventory.snapshot()))
+        self.assertIsNone(drafts.begin_night(1, inventory.snapshot()))
         self.assertTrue(drafts.extra_pick_armed)
         inventory.consume(first.instance_id)
         inventory.consume(second.instance_id)
-        self.assertEqual(drafts.enter_room("Library", inventory.snapshot()).picks_remaining, 2)
+        self.assertEqual(drafts.begin_night(3, inventory.snapshot()).picks_remaining, 2)
 
 
 class ScriptedRng:
@@ -407,7 +407,7 @@ class RarityDraftTests(unittest.TestCase):
             with self.subTest(roll=roll):
                 rng = ScriptedRng(roll, 0, 0)
                 draft = DraftState("player", pool, rng)
-                offer = draft.enter_room("Kitchen", Inventory("player").snapshot())
+                offer = draft.begin_night(1, Inventory("player").snapshot())
                 self.assertEqual(ITEM_CATALOGUE[offer.options[0]].rarity, tier)
                 self.assertEqual(rng.choices[0], candidates)
                 self.assertEqual(len(set(offer.options)), 3)
@@ -418,7 +418,7 @@ class RarityDraftTests(unittest.TestCase):
         for roll, expected in ((.749999, "blue"), (.75, "gold")):
             with self.subTest(roll=roll):
                 draft = DraftState("player", pool, ScriptedRng(roll, 0, 0))
-                offer = draft.enter_room("Kitchen", Inventory("player").snapshot())
+                offer = draft.begin_night(1, Inventory("player").snapshot())
                 self.assertEqual(ITEM_CATALOGUE[offer.options[0]].rarity, expected)
 
     def test_depleted_tiers_are_removed_between_slots_and_held_types_excluded(self):
@@ -426,7 +426,7 @@ class RarityDraftTests(unittest.TestCase):
         inventory.grant("muffle")
         rng = ScriptedRng(0, 0, 0)
         draft = DraftState("player", ("muffle", "banana", "throw_voice", "guardian_angel"), rng)
-        offer = draft.enter_room("Kitchen", inventory.snapshot())
+        offer = draft.begin_night(1, inventory.snapshot())
         self.assertEqual(offer.options, ("banana", "throw_voice", "guardian_angel"))
         self.assertEqual(rng.choices, [("banana",), ("throw_voice",), ("guardian_angel",)])
 
@@ -434,7 +434,7 @@ class RarityDraftTests(unittest.TestCase):
         inventory = Inventory("player")
         draft = DraftState("player", ("banana", "muffle", "room_reservation", "forged_note", "guardian_angel"),
                            ScriptedRng(.99, 0, 0))
-        offer = draft.enter_room("Kitchen", inventory.snapshot())
+        offer = draft.begin_night(1, inventory.snapshot())
         self.assertEqual(offer.options[0], "guardian_angel")
         self.assertFalse(draft.reroll_alternatives(offer.offer_id, inventory.snapshot(), slot_index=0))
         self.assertTrue(draft.reroll_alternatives(offer.offer_id, inventory.snapshot(), slot_index=1))
@@ -452,7 +452,7 @@ class RarityDraftTests(unittest.TestCase):
         inventory = Inventory("player")
         draft = DraftState("player", ("banana", "muffle", "room_reservation", "forged_note"), ScriptedRng(0, 0, 0))
         draft.arm_extra_pick()
-        offer = draft.enter_room("Kitchen", inventory.snapshot())
+        offer = draft.begin_night(1, inventory.snapshot())
         picked = draft.choose(offer.offer_id, 0, inventory)
         inventory.consume(picked.instance_id)
         remaining = draft.pending_offer

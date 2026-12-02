@@ -633,7 +633,7 @@ class PlayerItemRules:
         loan_choices = ()
         if entry.item_id in {"loan_shark", "golden_handshake"}:
             if drafts is None or drafts.owner_id != self.owner_id:
-                raise ItemRuleError("A loan requires your current run's room offers")
+                raise ItemRuleError("A loan requires your current run's item offers")
             if entry.item_id == "loan_shark" and drafts.pending_offer is not None:
                 raise ItemRuleError("Choose or skip the current item offer first")
             owned = self.inventory.snapshot().item_ids
@@ -708,11 +708,11 @@ class PlayerItemRules:
             memory = experiences[-1]
         if entry.item_id in {"lucky_match", "deep_pockets"}:
             if drafts is None or drafts.owner_id != self.owner_id:
-                raise ItemRuleError("This item requires your current run's room offers")
+                raise ItemRuleError("This item requires your current run's item offers")
             if entry.item_id == "lucky_match" and len(drafts.eligible_item_ids) <= 3:
                 raise ItemRuleError("The run's pool has no alternative for a reroll")
             if entry.item_id == "deep_pockets" and (drafts.extra_pick_armed or len(drafts.eligible_item_ids) < 2):
-                raise ItemRuleError("An extra room choice cannot be armed now")
+                raise ItemRuleError("An extra nightly choice cannot be armed now")
         if definition.reusable and activation_id is None:
             raise ItemRuleError("A reusable activation requires a stable identifier")
 

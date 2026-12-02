@@ -239,9 +239,9 @@ class PresentationIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.npc_equipment_label.isHidden())
         empty = "Cellar"
         self.assertNotIn(empty, self.window.night_arrivals.destinations.values())
+        self.window.draft_page.leave_button.click()
         self.window.choose_room(empty)
         self.assertFalse(self.window.npc_equipment_label.isVisible())
-        self.window.draft_page.leave_button.click()
         self.assertTrue(self.window.npc_equipment_label.isHidden())
         self.assertIn("empty", self.window.output_area.toPlainText())
         self.window.victims_last_night = ["Earlier victim"]
@@ -279,7 +279,9 @@ class PresentationIntegrationTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(self.window.message_log.maximumHeight(), 16777215)
         self.assertEqual(editor.viewport().palette().color(QPalette.Base), QColor("black"))
-        self.assertTrue(editor.isVisible())
+        self.assertFalse(editor.isVisible())
+        self.assertTrue(self.window.result_panel.isVisible())
+        self.assertEqual(self.window.result_panel.stars.score, 4)
 
     def test_controlled_attacker_is_retained_in_private_player_history(self):
         from night_arrivals import NightArrivals
@@ -289,11 +291,13 @@ class PresentationIntegrationTests(unittest.TestCase):
                 (("Dave", "Kitchen"), ("Hank", "Kitchen"), ("Jerry", "Library"))}
         with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(
                 game, "NightArrivals", side_effect=lambda night, assigned: NightArrivals(
-                    night, assigned, rng=ArrivalFixtureRng(), initial_count=2)):
+                    night, assigned, rng=ArrivalFixtureRng(), initial_count=2, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
             self.window.run_action_phase()
         self.window.choose_room("Kitchen")
         if self.window.draft_page is not None:
             self.window.draft_page.leave_button.click()
+        self.window.night_controlled.setCurrentIndex(
+            self.window.night_controlled.findData(self.window.body_id("Dave")))
         self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id("Hank")))
         self.window.night_action_buttons["attack"].click()
         self.assertFalse(self.window.characters["Hank"]["alive"])

@@ -187,7 +187,7 @@ class LovePotionIntegrationTests(unittest.TestCase):
         plan = {self.window.body_id(name): room for room, names in assignments.items() for name in names}
         with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(
                 game, "NightArrivals", side_effect=lambda night, assigned: NightArrivals(
-                    night, assigned, rng=ArrivalFixtureRng(), initial_count=2)):
+                    night, assigned, rng=ArrivalFixtureRng(), initial_count=2, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
             self.window.run_action_phase()
         self.window.item_drafts = None
         self.window.room_buttons["Attic"].click()
@@ -273,7 +273,7 @@ class LovePotionIntegrationTests(unittest.TestCase):
         self.assertEqual(len(current.experiences), 1)
         self.assertEqual(len(current.current_feelings), 1)
         with patch.object(game, "NightArrivals", side_effect=lambda night, assigned: NightArrivals(
-                night, assigned, rng=ArrivalFixtureRng(), initial_count=1)):
+                night, assigned, rng=ArrivalFixtureRng(), initial_count=1, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
             self.window.run_action_phase()
         self.window.run_conversation_phase()
         self.apply()

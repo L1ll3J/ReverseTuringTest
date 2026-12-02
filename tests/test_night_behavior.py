@@ -34,6 +34,8 @@ class NightBehaviorTests(unittest.TestCase):
 
     def open_night(self, placements=None):
         placements = placements or PLACEMENTS
+        if self.window.item_drafts is None:
+            self.window.item_drafts = DraftState(self.window.player_owner_id, ("banana", "muffle", "spare_paper"))
         assignments = {self.window.body_id(name): room for name, room in placements.items()}
         self.window.show_room_allocations = False
         with patch.object(self.window, 'resolve_night_placements', return_value=assignments):
@@ -42,7 +44,8 @@ class NightBehaviorTests(unittest.TestCase):
             else:
                 self.window.selected_weapon = self.weapon()
                 self.window.run_action_phase()
-        self.window.item_drafts = DraftState(self.window.player_owner_id, ('banana', 'muffle', 'spare_paper'))
+        if self.window.item_drafts is not None and self.window.item_drafts.pending_offer is not None:
+            self.window.skip_item_offer(self.window.item_drafts.pending_offer.offer_id)
         return self.window.night_arrivals
 
     def enter(self, room):

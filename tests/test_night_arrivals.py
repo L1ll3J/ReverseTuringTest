@@ -9,8 +9,8 @@ from npc_items import NPCItemState
 class NightArrivalsTests(unittest.TestCase):
     def test_initial_guests_timestamps_and_stable_body_ids(self):
         placements = {f'body:{index}': room for index, room in enumerate(('Attic','Attic','Kitchen','Library','Cellar'))}
-        first = NightArrivals(3, placements, rng=random.Random(12))
-        repeat = NightArrivals(3, placements, rng=random.Random(12))
+        first = NightArrivals(3, placements, rng=random.Random(12), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
+        repeat = NightArrivals(3, placements, rng=random.Random(12), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
         self.assertEqual(first.events, repeat.events)
         self.assertIn(len(first.initial), (1, 2, 3))
         self.assertEqual(set(event.body_id for event in first.events), set(placements))
@@ -20,7 +20,7 @@ class NightArrivalsTests(unittest.TestCase):
 
     def test_waiting_receipt_is_replayed_without_consuming_the_next_guest(self):
         state = NightArrivals(1, {'one':'Attic','two':'Library','three':'Kitchen'},
-                              rng=random.Random(2), initial_count=1)
+                              rng=random.Random(2), initial_count=1, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
         event = state.advance('wait:1')
         self.assertEqual(state.cursor, 2)
         self.assertIs(state.advance('wait:1'), event)
@@ -31,7 +31,7 @@ class NightArrivalsTests(unittest.TestCase):
         self.assertIsNone(state.advance('wait:3'))
 
     def test_commit_stops_waiting_and_finish_is_once_only(self):
-        state = NightArrivals(1, {'one':'Attic','two':'Kitchen'}, rng=random.Random(3), initial_count=1)
+        state = NightArrivals(1, {'one':'Attic','two':'Kitchen'}, rng=random.Random(3), initial_count=1, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
         with self.assertRaises(ValueError):
             state.finish()
         self.assertTrue(state.commit('Library'))
@@ -42,7 +42,7 @@ class NightArrivalsTests(unittest.TestCase):
         self.assertEqual(state.finish(), ())
 
     def test_initial_completion_is_not_an_observation_until_waiting_checks_it(self):
-        state = NightArrivals(1, {'one': 'Attic'}, initial_count=1)
+        state = NightArrivals(1, {'one': 'Attic'}, initial_count=1, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
         self.assertTrue(state.complete)
         self.assertFalse(state.exhausted_observed)
         self.assertIsNone(state.advance('check-outside'))
@@ -50,7 +50,7 @@ class NightArrivalsTests(unittest.TestCase):
 
     def test_camera_boundary_includes_committed_player_after_all_arrivals(self):
         state = NightArrivals(2, {'camera-body': 'Kitchen', 'guest-body': 'Kitchen'},
-                              rng=random.Random(4), initial_count=1)
+                              rng=random.Random(4), initial_count=1, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
         state.commit('Kitchen')
         state.finish()
         labels = {'camera-body': 'Hank', 'guest-body': 'Dave', 'player-body': 'Alex'}

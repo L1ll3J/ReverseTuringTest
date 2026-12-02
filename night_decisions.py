@@ -1,6 +1,7 @@
 """Immutable decisions and personally observed night situations, without actor IDs."""
 
 from dataclasses import dataclass
+from night_time import format_night_time, validate_night_minute
 from xml.etree import ElementTree as ET
 
 
@@ -54,8 +55,7 @@ class NightSituation:
     must_leave: bool = False
 
     def __post_init__(self):
-        if type(self.minute) is not int or not 0 <= self.minute < 24 * 60:
-            raise ValueError("A night situation requires an actual minute within the day")
+        validate_night_minute(self.minute)
         if self.room is not None:
             validate_rooms((self.room,), outside=True)
         object.__setattr__(self, "destinations", validate_rooms(
@@ -74,7 +74,7 @@ class NightSituation:
 
     @property
     def time(self):
-        return f"{self.minute // 60:02d}:{self.minute % 60:02d}"
+        return format_night_time(self.minute)
 
 
 def render_night_plan(available_rooms, reserved_room=None):
@@ -95,6 +95,9 @@ def render_night_situation(situation: NightSituation):
         raise ValueError("A night reaction requires a typed situation")
     root = ET.Element("night_situation", {"time": situation.time,
                                         "must_leave": str(situation.must_leave).lower()})
+    hours = ET.SubElement(root, "night_hours")
+    ET.SubElement(hours, "current_time").text = situation.time
+    ET.SubElement(hours, "usual_bedtime").text = "01:00"
     ET.SubElement(root, "your_location").text = situation.room or "Outside"
     people = ET.SubElement(root, "people_here")
     for name in situation.people_here:

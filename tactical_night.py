@@ -8,6 +8,7 @@ Finishing spends the remaining beats so pending world events can still resolve.
 """
 
 from dataclasses import dataclass
+from night_time import format_night_time, validate_night_minute
 
 
 @dataclass(frozen=True)
@@ -27,13 +28,18 @@ class TacticalNight:
                     "knife": 1, "blackmagic": 2}
 
     def __init__(self, night: int, start_minute=19 * 60 + 45, beats=6,
-                 minutes_per_beat=5):
+                 minutes_per_beat=5, deadline_minute=None):
         for name, value, minimum in (("night", night, 1), ("start_minute", start_minute, 0),
                                      ("beats", beats, 1), ("minutes_per_beat", minutes_per_beat, 1)):
             if type(value) is not int or value < minimum:
                 raise ValueError(f"{name} must be an integer of at least {minimum}")
         if start_minute >= 24 * 60:
             raise ValueError("The starting minute must fall within one day")
+        if deadline_minute is not None:
+            validate_night_minute(deadline_minute)
+            if deadline_minute <= start_minute:
+                raise ValueError("The night deadline must follow its start")
+        self.deadline_minute = deadline_minute
         self.night = night
         self.minutes_per_beat = minutes_per_beat
         self._minute = start_minute
@@ -56,7 +62,7 @@ class TacticalNight:
 
     @property
     def time(self):
-        return f"{self.minute // 60 % 24:02d}:{self.minute % 60:02d}"
+        return format_night_time(self.minute)
 
     @property
     def remaining(self):
@@ -95,7 +101,8 @@ class TacticalNight:
         return self._detonated
 
     def _plan(self, action, room, weapon_id):
-        if self.closed or (self.remaining == 0 and action != "bonus_attack"):
+        if (self.closed or (self.deadline_minute is not None and self.minute >= self.deadline_minute)
+                or (self.remaining == 0 and action != "bonus_attack")):
             raise ValueError("No player actions remain this night")
         if not isinstance(action, str) or not isinstance(weapon_id, str):
             raise ValueError("Actions and weapons require string identifiers")
@@ -151,12 +158,24 @@ class TacticalNight:
             raise ValueError("Not enough time remains for that action")
         return destination, cost
 
-    def can_perform(self, action, *, room=None, weapon_id="bare"):
+    def can_perform(self, action, *, room=None, weapon_id="bare", until=None):
         try:
-            self._plan(action, room, weapon_id)
+            _, cost = self._plan(action, room, weapon_id)
+            self._action_end(action, cost, until)
         except ValueError:
             return False
         return True
+
+    def _action_end(self, action, cost, until):
+        end = self.minute + cost * self.minutes_per_beat
+        if until is not None:
+            validate_night_minute(until)
+            if action != "wait" or until <= self.minute:
+                raise ValueError("Only waiting can select a later time")
+            end = until
+        if self.deadline_minute is not None and end > self.deadline_minute:
+            raise ValueError("The action would pass the end of this night")
+        return end
 
     @staticmethod
     def _validate_receipt(receipt_id):
@@ -173,14 +192,14 @@ class TacticalNight:
             raise ValueError("That receipt already identifies a different action")
         return result
 
-    def perform(self, receipt_id, action, *, room=None, weapon_id="bare"):
-        request = action, room, weapon_id
+    def perform(self, receipt_id, action, *, room=None, weapon_id="bare", until=None):
+        request = action, room, weapon_id, until
         previous = self._replay(receipt_id, request)
         if previous is not None:
             return previous
         destination, cost = self._plan(action, room, weapon_id)
         result = NightAction(receipt_id, action, destination, self.minute,
-                             self.minute + cost * self.minutes_per_beat, cost)
+                             self._action_end(action, cost, until), cost)
         if action == "move":
             self._location = destination
         elif action == "attack":
@@ -235,8 +254,10 @@ class TacticalNight:
             return previous
         if self.closed:
             raise ValueError("This night has already ended")
+        end = (self.deadline_minute if self.deadline_minute is not None
+               else self.minute + self.remaining * self.minutes_per_beat)
         result = NightAction(receipt_id, "end", self.location, self.minute,
-                             self.minute + self.remaining * self.minutes_per_beat,
+                             end,
                              self.remaining)
         self._minute = result.ended_minute
         self._remaining = 0

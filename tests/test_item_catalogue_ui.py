@@ -324,7 +324,7 @@ class ItemCatalogueTests(unittest.TestCase):
             self.assertTrue(image.save(str(icons / "soul_transfusion.png")))
             choose, reroll, skip, use = Mock(), Mock(), Mock(), Mock()
             with patch.object(sys, "_MEIPASS", directory, create=True):
-                offer = DraftOffer("offer", "Kitchen", ("banana", "muffle", "spare_paper"))
+                offer = DraftOffer("offer", "", ("banana", "muffle", "spare_paper"), night_number=1)
                 draft = ItemDraftDialog(offer, ITEM_CATALOGUE, 1, True,
                                         choose, reroll, skip, self.font, self.parent)
                 inventory = InventoryPage((InventoryEntry("instance", "banana"),), ITEM_CATALOGUE,

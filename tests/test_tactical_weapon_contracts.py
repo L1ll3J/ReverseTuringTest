@@ -30,7 +30,7 @@ class TacticalWeaponContracts(unittest.TestCase):
             ("Debra", "Library"), ("Owen", "Cellar"))}
 
         def schedule(day, assignments):
-            state = NightArrivals(day, assignments, rng=fixtures.ArrivalFixtureRng(), initial_count=initial)
+            state = NightArrivals(day, assignments, rng=fixtures.ArrivalFixtureRng(), initial_count=initial, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
             if late_dave:
                 state.events = tuple(replace(event, minute=20 * 60 + 2 + index)
                                      if index else event for index, event in enumerate(state.events))
@@ -39,7 +39,8 @@ class TacticalWeaponContracts(unittest.TestCase):
         with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(game, "NightArrivals", side_effect=schedule), patch.object(
                 w.profile_store, "read", return_value=replace(w.profile, unlocked=frozenset(weapon["id"] for weapon in w.weapons))):
             w.select_weapon_and_start(self.weapon(weapon))
-        w.item_drafts = DraftState(w.player_owner_id, ("banana", "muffle", "spare_paper"))
+        if w.item_drafts is not None and w.item_drafts.pending_offer is not None:
+            w.skip_item_offer(w.item_drafts.pending_offer.offer_id)
         w.show()
         self.app.processEvents()
 
@@ -178,8 +179,10 @@ class TacticalWeaponContracts(unittest.TestCase):
         self.open_night("blackmagic")
         self.enter("Attic")
         self.assertFalse(self.window.night_action_buttons["attack"].isEnabled())
-        self.assertEqual(self.window.night_target.count(), 1)
+        self.assertEqual(self.window.night_target.count(), 2)
         self.enter("Kitchen")
+        self.window.night_controlled.setCurrentIndex(
+            self.window.night_controlled.findData(self.window.body_id("Dave")))
         self.action("attack", "Hank")
         self.assertEqual(self.window.tactical_night.remaining, 2)
         self.assertFalse(self.window.characters["Hank"]["alive"])

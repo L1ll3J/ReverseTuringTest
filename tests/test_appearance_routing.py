@@ -25,7 +25,7 @@ class AppearanceRoutingTests(unittest.TestCase):
         placements = {self.window.body_id(name): room for room, names in assignments.items() for name in names}
         with patch.object(game, "assign_guest_rooms", return_value=placements), patch.object(
                 game, "NightArrivals", side_effect=lambda night, planned: NightArrivals(
-                    night, planned, rng=ArrivalFixtureRng(), initial_count=min(initial_count, len(planned)))):
+                    night, planned, rng=ArrivalFixtureRng(), initial_count=min(initial_count, len(planned)), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
             self.window.run_action_phase()
     tearDown = fixtures.LovePotionIntegrationTests.tearDown
 

@@ -38,7 +38,7 @@ class InlineRewardsTests(unittest.TestCase):
         self.title.setPixelSize(14)
         self.title.setBold(True)
         self.take, self.reroll, self.leave = Mock(), Mock(), Mock()
-        self.offer = DraftOffer("opaque:offer/17", "Kitchen", ("banana", "muffle", "spare_paper"))
+        self.offer = DraftOffer("opaque:offer/17", "", ("banana", "muffle", "spare_paper"), night_number=1)
 
     def tearDown(self):
         self.owner.close()
@@ -78,7 +78,7 @@ class InlineRewardsTests(unittest.TestCase):
     def test_caller_replaces_snapshot_and_stale_callbacks_remain_authoritatively_guarded(self):
         drafts = DraftState("player", eligible_item_pool(("guardian_angel",)), random.Random(5))
         inventory = Inventory("player")
-        offer = drafts.enter_room("Kitchen", inventory.snapshot())
+        offer = drafts.begin_night(1, inventory.snapshot())
         rejected = []
 
         def take(offer_id, slot):
