@@ -6,7 +6,7 @@ import sys
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen, QPixmap, QRadialGradient
-from PyQt5.QtWidgets import QFrame, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from rarity import rarity_name
 from content import UNLOCK_GOALS
@@ -40,17 +40,17 @@ class _UnlockSprite(QWidget):
         super().__init__(parent)
         self.setObjectName("unlockSprite")
         self.setAccessibleName(presentation.name + " sprite")
-        self.setFixedSize(200, 136)
+        self.setFixedSize(200, 124)
         self.accent = QColor(RARITY_COLORS.get(presentation.rarity, "#e8e8e8"))
         root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
         self.pixmap = QPixmap(str(root / presentation.image))
         if not self.pixmap.isNull():
-            self.pixmap = self.pixmap.scaled(120, 120, Qt.KeepAspectRatio, Qt.FastTransformation)
+            self.pixmap = self.pixmap.scaled(112, 112, Qt.KeepAspectRatio, Qt.FastTransformation)
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, False)
-        glow = QRadialGradient(self.width() / 2, self.height() / 2, 68)
+        glow = QRadialGradient(self.width() / 2, self.height() / 2, 62)
         centre = QColor(self.accent)
         centre.setAlpha(65)
         glow.setColorAt(0, centre)
@@ -107,9 +107,9 @@ class UnlockPage(QWidget):
         contents.setObjectName("unlockContents")
         details = QVBoxLayout(contents)
         details.setContentsMargins(8, 8, 8, 8)
-        details.setSpacing(8)
+        details.setSpacing(6)
 
-        def label(text, name, font):
+        def label(text, name, font, parent_layout=details):
             result = QLabel(text)
             result.setObjectName(name)
             result.setTextFormat(Qt.PlainText)
@@ -122,7 +122,7 @@ class UnlockPage(QWidget):
             result.setFont(font)
             result.setStyleSheet(f'font-family: "{family}"; font-size: {size};')
             result.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
-            details.addWidget(result)
+            parent_layout.addWidget(result)
             return result
 
         category = (rarity_name(presentation.rarity) + " " + presentation.category
@@ -137,10 +137,41 @@ class UnlockPage(QWidget):
         self.effect_label = label(presentation.description, "unlockEffect", body)
         self.challenge_label = None
         if presentation.unlock_goal:
-            self.challenge_label = label("Challenge completed\n" + presentation.unlock_goal,
-                                         "unlockChallenge", body)
+            challenge = QFrame()
+            challenge.setObjectName("unlockChallengePanel")
+            challenge_layout = QVBoxLayout(challenge)
+            challenge_layout.setContentsMargins(12, 6, 12, 6)
+            challenge_layout.setSpacing(4)
+            heading_font = QFont(body)
+            heading_font.setPixelSize(14)
+            heading_font.setBold(True)
+            label("Challenge completed", "unlockChallengeHeading", heading_font, challenge_layout)
+            self.challenge_label = label(presentation.unlock_goal, "unlockChallenge", body, challenge_layout)
+            details.addWidget(challenge)
+            self.setStyleSheet(self.styleSheet() +
+                'QFrame#unlockChallengePanel { background:#222222; border:0; '
+                f'border-left:3px solid {accent}; }}')
         availability = "Added to the item pool." if presentation.category == "Item" else "Available next run."
-        label(availability, "unlockAvailability", body)
+        confirmation = QFrame()
+        confirmation.setObjectName("unlockAvailabilityPanel")
+        confirmation_layout = QHBoxLayout(confirmation)
+        confirmation_layout.setContentsMargins(8, 6, 8, 6)
+        confirmation_layout.setSpacing(8)
+        confirmation_layout.addStretch(1)
+        check = QLabel("\u2713")
+        check.setObjectName("unlockAvailabilityCheck")
+        check.setFont(body)
+        check.setTextFormat(Qt.PlainText)
+        check.setFixedWidth(20)
+        confirmation_layout.addWidget(check)
+        status = label(availability, "unlockAvailability", body, confirmation_layout)
+        status.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        status.setWordWrap(False)
+        confirmation_layout.addStretch(1)
+        details.addWidget(confirmation)
+        self.setStyleSheet(self.styleSheet() +
+            'QFrame#unlockAvailabilityPanel { background:#101010; border:0; border-top:1px solid #444444; }'
+            'QWidget#unlockPage QLabel#unlockAvailabilityCheck { color:#91bc91; }')
         details.addStretch(1)
         self.scroll.setWidget(contents)
         layout.addWidget(self.scroll, 1)
