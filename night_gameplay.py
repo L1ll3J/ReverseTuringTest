@@ -2,7 +2,7 @@
 from uuid import uuid4
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QPushButton, QLabel
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QPushButton, QLabel, QSizePolicy
 
 from ai_context import MemoryRecord
 from game_rules import NightMemoryView
@@ -59,6 +59,20 @@ class NightGameplay:
         self.night_target = GameComboBox()
         self.night_target.setAccessibleName('Person in your room')
         layout.addWidget(self.night_target)
+        body_family = self.interject_input.font().family().replace('"', '')
+        for caption in (self.night_controlled_label, self.night_target_label):
+            caption.setWordWrap(True)
+            caption.setStyleSheet(f'font-family:"{body_family}"; font-size:16px; color:#aaa; background:transparent;')
+        for choice in (self.night_controlled, self.night_target):
+            choice.setMinimumHeight(40)
+            choice.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            choice.setStyleSheet(
+                f'QComboBox {{ font-family:"{body_family}"; font-size:17px; color:#eee; '
+                'background:#141414; border:1px solid #555; padding:7px 32px 7px 10px; } '
+                'QComboBox:focus, QComboBox:hover { border-color:#bbb; } '
+                'QComboBox::drop-down { width:28px; border:none; } '
+                f'QAbstractItemView {{ font-family:"{body_family}"; font-size:17px; color:#eee; '
+                'background:#141414; selection-background-color:#333; padding:6px; }')
         self.night_action_buttons = {}
         for kind in ('attack', 'bonus_attack', 'cleanup', 'plant', 'detonate', 'socialize', 'end'):
             button = QPushButton()
@@ -135,7 +149,7 @@ class NightGameplay:
                   'plant': 'Plant C4 - 2', 'detonate': 'Detonate C4 - 1',
                   'socialize': 'Spend time - 2', 'end': 'End night'}
         if weapon == 'blackmagic':
-            labels['attack'] = 'Compel an attack - 2'
+            labels['attack'] = 'Compel - 2'
         for kind, button in self.night_action_buttons.items():
             button.setText(labels[kind])
             legal = (kind == 'end' or clock.can_perform(kind, weapon_id=weapon))

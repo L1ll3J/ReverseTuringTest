@@ -2966,6 +2966,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.weapon_action_panel.show()
 
         card_w, card_h, icon_sz = 240, 260, 120
+        self.weapon_action_panel.setMinimumHeight(card_h)
 
         # --- Card ---
         card = QFrame(self.weapon_action_panel)

@@ -25,6 +25,8 @@ class NightAttackAccountsTests(unittest.TestCase):
         self.open_night(PLACEMENTS)
         self.window.selected_weapon = self.weapon('blackmagic')
         self.enter('Library')
+        self.window.night_controlled.setCurrentIndex(
+            self.window.night_controlled.findData(self.window.body_id('Dave')))
         self.assertEqual(self.window.tactical_night.time, '19:50')
         self.assertEqual(set(self.window.room_assignments['Library']), {'Dave', 'Owen'})
 
