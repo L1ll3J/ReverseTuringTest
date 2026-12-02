@@ -35,7 +35,10 @@ class VoteRuleContextTests(unittest.TestCase):
         self.assertEqual(ballot.persona, discussion.persona)
         self.assertEqual(ballot.current_feelings, discussion.current_feelings)
         w.item_rules.resolve_vote('actual-first-vote', {body.body_id: 'NONE' for body in w.body_states()})
+        w.voting_resolved = True
+        self.assertEqual(self.rules(w.build_character_context('Dave'))['fewest_votes_execute'], 'false')
         w.phase = 'conversation'
+        w.voting_resolved = False
         w.round_number = 2
         later = w.build_character_context('Dave')
         self.assertEqual(self.rules(later)['fewest_votes_execute'], 'false')

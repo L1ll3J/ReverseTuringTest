@@ -38,7 +38,9 @@ class NightBehavior(NightRouteWorld):
         state = PublicState(self.round_number, tuple(alive_names), tuple(dead_names), self.night_rooms)
         body = next(body for body in self.body_states() if body.label == character)
         context = make_plan_context(body, self.mind_data[mind], self.identity_state, state,
-                                    self._night_public_events, self._night_public_dialogue)
+                                    self._night_public_events, self._night_public_dialogue,
+                                    vote_reversed=self.item_rules.backwards_crown_armed,
+                                    abstention_allowed=not self.item_rules.compulsory_attendance_armed)
         return replace(context,
             dialogue=(*context.dialogue, *getattr(self, '_night_local_dialogue', {}).get(mind, ())),
             experiences=tuple(record for record in context.experiences

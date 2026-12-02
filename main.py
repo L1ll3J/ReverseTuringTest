@@ -1592,7 +1592,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         spite = data.get("spite_history", PrivateExperienceStore()).project()
         experiences = tuple(data["experiences"][data.get("recall_experience_start", 0):])
         dispositions = tuple(data["dispositions"][data.get("recall_disposition_start", 0):])
-        snapshot = getattr(self, "vote_snapshot", None) if self.phase == "voting" else None
+        snapshot = (getattr(self, "vote_snapshot", None)
+                    if self.phase == "voting" and not self.voting_resolved else None)
         nominees = (tuple(self.display_actor(self.label_for_body(body_id)) for body_id in snapshot.nominee_ids)
                     if snapshot is not None and snapshot.nominee_ids is not None else None)
         return CharacterContext(character, tuple(data["profile"]), self.public_state(),
