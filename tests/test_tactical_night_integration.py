@@ -103,6 +103,10 @@ class TacticalIntegrationTests(unittest.TestCase):
         self.open_night(initial_count=2, plan={'Hank':'Attic','Dave':'Kitchen','Jerry':'Attic',
                                               'Debra':'Library','Owen':'Cellar'})
         self.enter('Attic')
+        self.window.night_wait_choice.addItem('Wait for the actual arriving witness', '1')
+        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.count() - 1)
+        self.press('wait')
+        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('5'))
         self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id('Hank')))
         self.press('attack')
         self.press('wait')

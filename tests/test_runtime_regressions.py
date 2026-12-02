@@ -756,7 +756,7 @@ class RuntimeRegressionTests(unittest.TestCase):
             self.tactical_press("end")
             self.assertIsNotNone(self.window.weapon_aftermath_panel)
             self.window.keep_weapon_button.click()
-        random_roll.assert_called_once()
+        random_roll.assert_not_called()
         self.assertFalse(self.window.characters["Dave"]["alive"])
         notes = [next(event.text for event in self.window.build_character_context(name).public_events
                       if "note was found" in event.text) for name in self.window.characters]
@@ -767,8 +767,8 @@ class RuntimeRegressionTests(unittest.TestCase):
     def test_pen_reveals_one_shared_signature_to_every_character(self):
         self.assert_shared_pen_signature(0.99, "Dave")
 
-    def test_pen_backfire_reveals_one_shared_attacker_signature_to_every_character(self):
-        self.assert_shared_pen_signature(0.01, "Alex")
+    def test_pen_never_backfires_even_when_legacy_roll_would_have_implicated_attacker(self):
+        self.assert_shared_pen_signature(0.01, "Dave")
 
     def test_pen_without_victim_does_not_reveal_a_note(self):
         self.window.selected_weapon = {"id": "pen"}
