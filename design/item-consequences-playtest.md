@@ -32,6 +32,8 @@ Borrowed Time's victim remembers a pleasant shared encounter and mild warmth. Wi
 
 Spin the Dagger visibly spins towards one living person, who silently picks it up and stabs themselves. The player is a possible target. These are public events, separate from spoken dialogue. Guardian interventions now produce a visible blinding flash. If Guardian prevents the dagger's death, the dagger disappears and there is no stab wound. During the night, the flash is remembered only by actual local witnesses. Stay of Execution does not produce this supernatural effect.
 
+Public actions now enter NPC context at their actual position between spoken lines. They use plain `<action>...</action>` records without round, source or ordering attributes. An NPC's own actual speech uses the assistant role; other speakers and actions use the user role. Actions are not duplicated in the opening memory snapshot or presented as examples of the NPC's own speech. The selector receives the same chronological public history. Private memories and current conditions remain in the opening context. Past names and authorship stay captured through body swaps; memory wipes remove old recalled history without changing your transcript.
+
 ## Try these combinations
 
 1. Arm Spare Paper, Compulsory Attendance or Backwards Crown, then use Straw Poll. The rehearsal must not spend the real vote effects or satisfy actual-vote challenges.
