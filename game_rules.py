@@ -33,7 +33,8 @@ MUFFLE_EXPIRED = (
     "You can speak clearly again. You remember being unable to speak during the previous discussion."
 )
 WEIGHTED_BALLOT_PUBLIC = "{voter}'s vote for {target} counted as {weight} votes."
-GUARDIAN_PUBLIC = "Against all expectation, {target} survives."
+SURVIVAL_PUBLIC = "Against all expectation, {target} survives."
+GUARDIAN_PUBLIC = "A blinding light flashes for a second. " + SURVIVAL_PUBLIC
 THROW_VOICE_PRIVATE = 'You heard your own voice say: "{message}" You did not say those words.'
 DIVINE_REVELATION_PRIVATE = 'You hear a voice inside your mind that seems to come from a higher power: "{message}"'
 DARK_WHISPER_PUBLIC = (
@@ -932,11 +933,24 @@ class PlayerItemRules:
                 "item:" + (activation_id or uuid4().hex), loser, context.day,
                 self.owner_id if loser.body_id == actor.body_id else None, cause=cause,
                 caused_by_owner_id=self.owner_id, phase=context.phase)
+            public_text = None
+            if entry.item_id == "revolver":
+                public_text = f"{actor.perceived_name} fires a revolver at {target.perceived_name}."
+            elif entry.item_id == "spin_the_dagger":
+                public_text = (
+                    f"{actor.perceived_name} takes a dagger from their pocket, lays it flat on the ground and spins it.\n\n"
+                    f"The blade slows until its point settles on {loser.perceived_name}.\n\n"
+                    f"Without a word, {loser.perceived_name} reaches for the dagger. They turn the blade towards themselves "
+                    "and drive it into their body.")
             effect = self._event("immediate_death_resolved", context.day, **values,
                                  subject_body_id=loser.body_id, death_decision=decision,
-                                 public_text=(f"{actor.perceived_name} fires a revolver at {target.perceived_name}."
-                                              if entry.item_id == "revolver" else None))
+                                 public_text=public_text)
             consequences = decision.events
+            if entry.item_id == "spin_the_dagger" and decision.protection_item_id == "guardian_angel":
+                observation_values = {**values, "target_body_id": loser.body_id,
+                                      "target_name": loser.perceived_name}
+                consequences += (self._event("item_observation", context.day, **observation_values,
+                                             public_text="The dagger is gone. There is no stab wound."),)
         else:
             raise AssertionError("A registered item has no effect implementation")
         events = (effect, *consequences, self._event("item_used", context.day, **values))
@@ -1255,6 +1269,8 @@ class PlayerItemRules:
             protection = "guardian_angel"
             events = (self._event("guardian_intervened", day, item_id="guardian_angel",
                                   target_body_id=target.body_id, target_name=target.perceived_name,
+                                  recipient_mind_id=target.mind_identity,
+                                  phase=phase, room_id=room_id,
                                   public_text=GUARDIAN_PUBLIC.format(target=target.perceived_name)),)
         elif (self._borrowed_time_actor is not None and cause == DeathCause.ATTACK
               and caused_by_owner_id == self.owner_id and phase == "action"

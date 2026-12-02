@@ -154,20 +154,24 @@ class MassMemoryTests(unittest.TestCase):
             selector.assert_not_called()
         self.assertFalse(any(record.text == "STALE_PAYLOAD" for record in window.history_records))
 
-    def test_five_real_distinct_uses_unlock_once_and_acquisitions_do_not_count(self):
+    def test_five_real_distinct_uses_count_once_and_mass_remains_default(self):
         self.conversation()
         window = self.window
         for item_id in ("banana", "muffle", "spare_paper", "love_potion", "room_reservation"):
             window.inventory.grant(item_id)
         self.assertNotIn("mass_discombobulator", window.profile_store.read().unlocked)
+        self.assertIn("mass_discombobulator", window.profile_store.item_pool())
+        self.assertEqual(window.profile_store.read().counters.get("five_item_types_used", 0), 0)
         for item_id, target, kwargs in (
                 ("banana", "Jerry", {}), ("banana", "Dave", {}),
                 ("spare_paper", None, {}), ("love_potion", "Jerry", {}),
                 ("divine_revelation", "Dave", {"message": "A message."})):
             self.activate(item_id, target, **kwargs)
         self.assertNotIn("mass_discombobulator", window.profile_store.read().unlocked)
+        self.assertEqual(window.profile_store.read().counters.get("five_item_types_used", 0), 0)
         self.activate("room_reservation", "Jerry", room_id="Kitchen")
-        self.assertIn("mass_discombobulator", window.profile_store.read().unlocked)
+        self.assertNotIn("mass_discombobulator", window.profile_store.read().unlocked)
+        self.assertIn("mass_discombobulator", window.profile_store.item_pool())
         self.assertEqual(window.profile_store.read().counters["five_item_types_used"], 1)
         self.activate("muffle", "Dave")
         self.activate("mass_discombobulator")

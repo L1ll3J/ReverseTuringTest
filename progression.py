@@ -336,8 +336,8 @@ class ProfileStore:
     def _bank_item_available(self, profile, item_id):
         content = self._by_id.get(item_id)
         return (content is not None and content.category == "item"
-                and (content.default or item_id in profile.unlocked)
-                and item_id not in profile.disabled_items)
+                and (content.default or (item_id in profile.unlocked
+                                         and item_id not in profile.disabled_items)))
 
     def available_weapons(self):
         profile = self.read()

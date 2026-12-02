@@ -85,8 +85,12 @@ class CatalogueProgress:
         rewards = []
         if any(day <= snapshot.day for day in self._camera_victim_days):
             rewards.extend(self._award("survived_camera_victim_vote"))
-        if result.counts.get(snapshot.owner_body_id, 0) == 0:
-            rewards.extend(self._award("survived_zero_votes"))
+        effective = snapshot.effective_ballots(ballots)
+        other_voters = {body.body_id for body in snapshot.voter_bodies
+                        if body.body_id != snapshot.owner_body_id and snapshot.weights[body.body_id] > 0}
+        if len(other_voters) >= 2 and all(effective.get(voter) == snapshot.owner_body_id
+                                          for voter in other_voters):
+            rewards.extend(self._award("survived_unanimous_vote"))
         owner = next(body for body in snapshot.voter_bodies if body.body_id == snapshot.owner_body_id)
         if owner.mind_identity in self._punched_minds.get(snapshot.day, ()):
             rewards.extend(self._award("survived_punched_vote"))

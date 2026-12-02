@@ -12,6 +12,10 @@ class MemoryRecord:
     kind: str
     text: str
     source: str = ""
+    public_order: int | None = None
+
+    def __post_init__(self):
+        _validate_public_order(self.public_order)
 
 
 class FeelingKind(str, Enum):
@@ -39,11 +43,18 @@ class DialogueLine:
     text: str
     addressee: str | None = None
     speaker_mind_id: str | None = None
+    public_order: int | None = None
 
     def __post_init__(self):
+        _validate_public_order(self.public_order)
         if self.speaker_mind_id is not None and (
                 not isinstance(self.speaker_mind_id, str) or not self.speaker_mind_id.strip()):
             raise ValueError("A dialogue author requires a nonempty mind identifier")
+
+
+def _validate_public_order(order):
+    if order is not None and (type(order) is not int or order < 1):
+        raise ValueError("Public history order must be a positive integer")
 
 
 APPEARANCE_LABELS = """<appearance_labels>
@@ -185,7 +196,43 @@ def _append_dialogue(parent: ET.Element, dialogue: tuple[DialogueLine, ...]) -> 
     section.extend(_utterance(line) for line in dialogue)
 
 
+def _ordered_public_history(public_events, dialogue):
+    """Merge committed records; unsequenced events are opening observations.
+
+    Entirely unsequenced legacy snapshots retain their existing representation.
+    A partial speech sequence cannot establish chronology and fails closed.
+    """
+    if any(not isinstance(record, MemoryRecord) or record.kind != "public_event"
+           for record in public_events):
+        raise ValueError("Public history requires public event records")
+    if any(not isinstance(line, DialogueLine) for line in dialogue):
+        raise ValueError("Public history requires dialogue records")
+    records = tuple(record for record in (*public_events, *dialogue) if record.public_order is not None)
+    if not records:
+        return None
+    if any(line.public_order is None for line in dialogue):
+        raise ValueError("Ordered public history requires an order for every utterance")
+    orders = [record.public_order for record in records]
+    if len(set(orders)) != len(orders):
+        raise ValueError("Public history order must be unique")
+    return tuple(sorted(records, key=lambda record: record.public_order))
+
+
+def _public_history_element(record):
+    if isinstance(record, DialogueLine):
+        return _utterance(record)
+    action = ET.Element("action")
+    action.text = record.text
+    return action
+
+
+def _append_public_history(parent, history):
+    section = ET.SubElement(parent, "public_history")
+    section.extend(_public_history_element(record) for record in history)
+
+
 def render_character_context(context: CharacterContext, *, include_dialogue: bool = True) -> str:
+    history = _ordered_public_history(context.public_events, context.dialogue)
     root = ET.Element(
         "character_context",
         {"character": context.reference, "round": str(context.state.round_number)},
@@ -216,19 +263,27 @@ def render_character_context(context: CharacterContext, *, include_dialogue: boo
     _append_records(
         root, "dispositions", context.dispositions, "disposition", context.reference
     )
-    _append_records(root, "public_events", context.public_events, "public_event")
+    opening_events = (context.public_events if history is None else
+                      tuple(record for record in context.public_events if record.public_order is None))
+    _append_records(root, "public_events", opening_events, "public_event")
     if include_dialogue:
-        _append_dialogue(root, context.dialogue)
+        if history is None:
+            _append_dialogue(root, context.dialogue)
+        else:
+            _append_public_history(root, history)
     return ET.tostring(root, encoding="unicode")
 
 
 def render_character_messages(context: CharacterContext) -> list[dict[str, str]]:
-    """Replay committed speech from this mind's perspective, without exposing author IDs."""
+    """Replay perceived actions and speech in commit order, without exposing author IDs."""
     messages = [{"role": "user", "content": render_character_context(context, include_dialogue=False)}]
-    for line in context.dialogue:
-        own_speech = context.mind_id is not None and line.speaker_mind_id == context.mind_id
+    history = _ordered_public_history(context.public_events, context.dialogue)
+    entries = context.dialogue if history is None else history
+    for record in entries:
+        own_speech = (isinstance(record, DialogueLine) and context.mind_id is not None
+                      and record.speaker_mind_id == context.mind_id)
         messages.append({"role": "assistant" if own_speech else "user",
-                         "content": ET.tostring(_utterance(line), encoding="unicode")})
+                         "content": ET.tostring(_public_history_element(record), encoding="unicode")})
     return messages
 
 
@@ -240,8 +295,15 @@ def render_selector_context(
 ) -> str:
     root = ET.Element("reply_selection_context", {"round": str(state.round_number)})
     _append_public_state(root, state)
-    _append_records(root, "public_events", tuple(public_events), "public_event")
-    _append_dialogue(root, tuple(dialogue))
+    public_events, dialogue = tuple(public_events), tuple(dialogue)
+    history = _ordered_public_history(public_events, dialogue)
+    if history is None:
+        _append_records(root, "public_events", public_events, "public_event")
+        _append_dialogue(root, dialogue)
+    else:
+        _append_records(root, "public_events", tuple(record for record in public_events
+                        if record.public_order is None), "public_event")
+        _append_public_history(root, history)
     section = ET.SubElement(root, "proposals")
     for speaker, proposal in tuple(proposals.items()):
         attributes = {"speaker": speaker}

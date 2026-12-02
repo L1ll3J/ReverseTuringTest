@@ -64,7 +64,7 @@ class PerceptionContractTests(unittest.TestCase):
             format_night_time=lambda minute: '20:00', notice_night_event=Mock(),
             record_history=Mock(), add_public_event=Mock())
         event = SimpleNamespace(phase='action', actor_room='Kitchen', minute=1200,
-            event_id='gift', public_text='Alex gave Dave a banana.')
+            event_id='gift', public_text='Alex gave Dave a banana.', target_body_id=None)
         ItemPlaystylesGameplay.project_item_public_event(host, event)
         host.add_public_event.assert_not_called()
         self.assertEqual(host.notice_night_event.call_args.args[:3], ('dave', 'gift:visible', 1200))
@@ -529,7 +529,7 @@ class LegacyItemProjectionTests(unittest.TestCase):
             window.finish_room_choice('Kitchen')
         self.assertTrue(window.characters['Alex']['alive'])
         local = [record.text for record in window.characters['Alex']['experiences'] if 'Against all expectation' in record.text]
-        self.assertEqual(local, ['In the Attic, Against all expectation, Alex survives.'])
+        self.assertEqual(local, ['In the Attic, A blinding light flashes for a second. Against all expectation, Alex survives.'])
         self.assertFalse(any('Against all expectation' in record.text for record in window.characters['Hank']['experiences']))
         self.assertFalse(any('Against all expectation' in record.text for record in window.public_events))
 

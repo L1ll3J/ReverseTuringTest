@@ -1,7 +1,8 @@
 """Offline contracts for consequence timing, tally rules and reward isolation."""
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 import random
 import unittest
+from unittest.mock import patch
 from catalogue_progress import CatalogueProgress
 from game_rules import BodyState, DeathCause, ItemRuleError, ItemUseContext, PlayerItemRules
 from items import DraftState, Inventory, InventoryError
@@ -42,6 +43,68 @@ class ConsequenceRulesTests(unittest.TestCase):
         result = self.rules.resolve_vote("v", {"p": "NONE", "a": "NONE", "b": "NONE"})
         self.assertEqual(result.outcome, "tie")
         self.assertEqual(result.tied_targets, ("a", "b", "p"))
+
+    def test_dagger_public_action_is_exact_immutable_and_replays_without_rerolling(self):
+        entry = self.inventory.grant("spin_the_dagger")
+        with patch.object(self.rules._rng, "choice", return_value=self.bodies[1]) as choose:
+            events = self.rules.use_item(entry.instance_id, self.context, activation_id="spin")
+            replay = self.rules.use_item(entry.instance_id, self.context, activation_id="spin")
+        event = events[0]
+        self.assertEqual(event.public_text,
+            "Pat takes a dagger from their pocket, lays it flat on the ground and spins it.\n\n"
+            "The blade slows until its point settles on Alice.\n\n"
+            "Without a word, Alice reaches for the dagger. They turn the blade towards themselves and drive it into their body.")
+        self.assertEqual(event.subject_body_id, "a")
+        self.assertTrue(event.death_decision.killed)
+        self.assertEqual(event.death_decision.cause, DeathCause.GAMBLE)
+        self.assertEqual(replay[0].event_id, event.event_id)
+        self.assertEqual(replay[0].public_text, event.public_text)
+        self.assertEqual(replay[0].subject_body_id, event.subject_body_id)
+        self.assertFalse(replay[0].death_decision.is_new)
+        self.assertEqual(replace(replay[0].death_decision, is_new=True), event.death_decision)
+        choose.assert_called_once()
+        with self.assertRaises(FrozenInstanceError):
+            event.public_text = "Changed"
+
+    def test_dagger_can_select_player_and_guardian_preserves_stabbing_without_claiming_death(self):
+        for protected in (False, True):
+            with self.subTest(protected=protected):
+                inventory = Inventory("owner")
+                rules = PlayerItemRules("owner", inventory, random.Random(1), guardian_scope="body")
+                if protected:
+                    rules.use_item(inventory.grant("guardian_angel").instance_id, self.context)
+                with patch.object(rules._rng, "choice", return_value=self.bodies[0]):
+                    events = rules.use_item(inventory.grant("spin_the_dagger").instance_id, self.context)
+                event = events[0]
+                self.assertEqual(event.subject_body_id, "p")
+                self.assertIn("its point settles on Pat.", event.public_text)
+                self.assertIn("Without a word, Pat reaches for the dagger.", event.public_text)
+                self.assertNotIn("dies", event.public_text)
+                self.assertEqual(event.death_decision.prevented, protected)
+                self.assertEqual(event.death_decision.killed, not protected)
+                self.assertEqual(event.death_decision.cause, DeathCause.GAMBLE)
+                self.assertEqual(any(value.event_type == "guardian_intervened" for value in events), protected)
+                observations = [value for value in events if value.event_type == "item_observation"]
+                self.assertEqual(len(observations), int(protected))
+                if protected:
+                    self.assertEqual([value.event_type for value in events],
+                                     ["immediate_death_resolved", "guardian_intervened", "item_observation", "item_used"])
+                    self.assertEqual(observations[0].public_text, "The dagger is gone. There is no stab wound.")
+                    self.assertEqual((observations[0].target_body_id, observations[0].target_name), ("p", "Pat"))
+                    self.assertIsNone(observations[0].death_decision)
+
+    def test_dagger_guardian_followup_captures_selected_guest_and_replays_once(self):
+        self.rules._body_protections.add("a")
+        entry = self.inventory.grant("spin_the_dagger")
+        with patch.object(self.rules._rng, "choice", return_value=self.bodies[1]) as choose:
+            events = self.rules.use_item(entry.instance_id, self.context, activation_id="saved-spin")
+            replay = self.rules.use_item(entry.instance_id, self.context, activation_id="saved-spin")
+        observation, = (value for value in events if value.event_type == "item_observation")
+        self.assertEqual((observation.target_body_id, observation.target_name), ("a", "Alice"))
+        self.assertEqual(observation.public_text, "The dagger is gone. There is no stab wound.")
+        self.assertEqual(tuple(value for value in replay if value.event_type == "item_observation"), (observation,))
+        self.assertFalse(self.rules.guardian_body_ids)
+        choose.assert_called_once()
 
     def test_compulsory_rejects_abstention_and_respects_blocked_weights(self):
         self.use("compulsory_attendance")
@@ -146,8 +209,78 @@ class ConsequenceRulesTests(unittest.TestCase):
         self.assertIn("former_body_voice_used", rewards)
         snapshot = self.rules.open_vote("v", self.bodies, "p", day=1)
         result = self.rules.resolve_vote("v", {"p": "NONE", "a": "NONE", "b": "NONE"})
-        self.assertIn("survived_zero_votes", progress.record_survived_vote(snapshot, result, {}, owner_alive=True))
+        self.assertNotIn("survived_unanimous_vote", progress.record_survived_vote(snapshot, result, {}, owner_alive=True))
         self.assertIn("banana_after_survived_vote", progress.record_items(self.use("banana", "p")))
+
+    def test_crown_unlock_after_unanimous_vote_survived_through_guardian_and_replay(self):
+        self.use("guardian_angel")
+        snapshot = self.rules.open_vote("v", self.bodies, "p", day=1)
+        ballots = {"p": "a", "a": "p", "b": "p"}
+        result = self.rules.resolve_vote("v", ballots)
+        death = self.rules.attempt_death("execution", self.bodies[0], 1, "owner",
+                                        cause=DeathCause.EXECUTION, source_id="v")
+        self.assertTrue(death.prevented)
+        progress = CatalogueProgress()
+        self.assertIn("survived_unanimous_vote", progress.record_survived_vote(
+            snapshot, result, ballots, owner_alive=not death.killed))
+        self.assertEqual(progress.record_survived_vote(snapshot, result, ballots, owner_alive=True), ())
+
+    def test_crown_unlock_does_not_require_protection_or_execution_of_owner(self):
+        self.use("spare_paper")
+        snapshot = self.rules.open_vote("v", self.bodies, "p", day=1)
+        ballots = {"p": "a", "a": "p", "b": "p"}
+        result = self.rules.resolve_vote("v", ballots)
+        self.assertEqual(result.executed_body_id, "a")
+        self.assertIn("survived_unanimous_vote", CatalogueProgress().record_survived_vote(
+            snapshot, result, ballots, owner_alive=True))
+
+    def test_crown_unlock_uses_effective_proxy_votes(self):
+        self.use("mail_in_ballot", "a")
+        snapshot = self.rules.open_vote("v", self.bodies, "p", day=1, proxy_ballots={"a": "p"})
+        ballots = {"p": "NONE", "b": "p"}
+        result = self.rules.resolve_vote("v", ballots)
+        self.assertIn("survived_unanimous_vote", CatalogueProgress().record_survived_vote(
+            snapshot, result, ballots, owner_alive=True))
+
+    def test_crown_unlock_excludes_blocked_voters_but_requires_two_distinct_others(self):
+        for eligible_others in (1, 2):
+            with self.subTest(eligible_others=eligible_others):
+                bodies = self.bodies + (BodyState("c", "Cathy", True, True, mind_id="cm"),)
+                rules = PlayerItemRules("owner", Inventory("owner"), guardian_scope="body")
+                rules._blocked_voters = {"c"} if eligible_others == 2 else {"b", "c"}
+                snapshot = rules.open_vote("v", bodies, "p", day=1)
+                ballots = {"p": "a", "a": "p"}
+                if eligible_others == 2:
+                    ballots["b"] = "p"
+                result = rules.resolve_vote("v", ballots)
+                rewards = CatalogueProgress().record_survived_vote(snapshot, result, ballots, owner_alive=True)
+                self.assertEqual("survived_unanimous_vote" in rewards, eligible_others == 2)
+
+    def test_crown_unlock_rejects_partial_votes_abstention_zero_votes_and_dead_owner(self):
+        for ballots, owner_alive in (({"p": "a", "a": "p", "b": "NONE"}, True),
+                                      ({"p": "a", "a": "b", "b": "p"}, True),
+                                      ({"p": "NONE", "a": "NONE", "b": "NONE"}, True),
+                                      ({"p": "a", "a": "p", "b": "p"}, False)):
+            with self.subTest(ballots=ballots, owner_alive=owner_alive):
+                rules = PlayerItemRules("owner", Inventory("owner"), guardian_scope="body")
+                snapshot = rules.open_vote("v", self.bodies, "p", day=1)
+                result = rules.resolve_vote("v", ballots)
+                self.assertNotIn("survived_unanimous_vote", CatalogueProgress().record_survived_vote(
+                    snapshot, result, ballots, owner_alive=owner_alive))
+
+    def test_crown_unlock_never_counts_weighted_copies_as_distinct_voters_or_skipped_vote(self):
+        self.use("spare_paper")
+        snapshot = self.rules.open_vote("v", self.bodies[:2], "p", day=1)
+        ballots = {"p": "a", "a": "p"}
+        result = self.rules.resolve_vote("v", ballots)
+        self.assertEqual(snapshot.weights["p"], 3)
+        self.assertNotIn("survived_unanimous_vote", CatalogueProgress().record_survived_vote(
+            snapshot, result, ballots, owner_alive=True))
+        self.use("presidential_decree")
+        skipped = self.rules.open_vote("skip", self.bodies, "p", day=2)
+        result = self.rules.resolve_vote("skip", {})
+        self.assertNotIn("survived_unanimous_vote", CatalogueProgress().record_survived_vote(
+            skipped, result, {"a": "p", "b": "p"}, owner_alive=True))
 
 
 if __name__ == "__main__":

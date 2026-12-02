@@ -57,12 +57,12 @@ ITEM_CATALOGUE = MappingProxyType({
         "spare_paper", "Spare Paper",
         "Add two extra copies of your next ballot. Extra copies stack.",
         "self", True,
-        flavour="One person, one vote. A little more paper helps.",
+        flavour="One person, one vote. A little more paper helps.", rarity="blue",
     ),
     "guardian_angel": ItemDefinition(
         "guardian_angel", "Guardian Angel",
         "Protect your current body from its next death. Protection stays with that body if you swap.",
-        "self", False,
+        "self", True,
         flavour="Death can wait. Once.", rarity="gold",
     ),
     "throw_voice": ItemDefinition(
@@ -78,7 +78,7 @@ ITEM_CATALOGUE = MappingProxyType({
     "love_potion": ItemDefinition(
         "love_potion", "Love Potion",
         "Make a living suspect adore you for this discussion. Their devotion becomes bitterness next discussion.",
-        "living_npc", True, flavour="Sweet on the tongue. Bitter by morning.", rarity="blue",
+        "living_npc", True, flavour="Sweet on the tongue. Bitter by morning.", rarity="purple",
     ),
     "forged_note": ItemDefinition(
         "forged_note", "Forged Note", "Prepare a signed note for the body of your next victim.",
@@ -87,7 +87,7 @@ ITEM_CATALOGUE = MappingProxyType({
     ),
     "divine_revelation": ItemDefinition(
         "divine_revelation", "Divine Revelation", "Send a private message that seems to come from a higher power.",
-        "living_npc", True, requires_message=True, flavour="Funny how the heavens agree with you.", rarity="blue",
+        "living_npc", True, requires_message=True, flavour="Funny how the heavens agree with you.",
     ),
     "mail_in_ballot": ItemDefinition(
         "mail_in_ballot", "Mail-in Ballot", "Choose a suspect whose ballot you will cast this round.",
@@ -96,7 +96,7 @@ ITEM_CATALOGUE = MappingProxyType({
     ),
     "watch_this_drive": ItemDefinition(
         "watch_this_drive", "Hold My Beer", "Mark a suspect. Kill them next night to earn one extra basic room attack.",
-        "living_npc", True, flavour="One good murder deserves another.", rarity="blue",
+        "living_npc", True, flavour="One good murder deserves another.",
     ),
     "room_reservation": ItemDefinition(
         "room_reservation", "Room Reservation",
@@ -119,22 +119,22 @@ ITEM_CATALOGUE = MappingProxyType({
     "listening_glass": ItemDefinition(
         "listening_glass", "Listening Glass", "Privately inspect one suspect's recorded experience from the latest night.",
         "living_npc", True,
-        flavour="Some nights bear listening to twice.", rarity="blue",
+        flavour="Some nights bear listening to twice.",
     ),
     "stay_of_execution": ItemDefinition(
         "stay_of_execution", "Stay of Execution", "Protect one body from execution in the next actual vote only.",
         "living_body", True,
-        flavour="A postponement can feel remarkably like a pardon.", rarity="blue",
+        flavour="A postponement can feel remarkably like a pardon.", rarity="purple",
     ),
     "booby_trap": ItemDefinition(
         "booby_trap", "Booby Trap", "Prepare a room trap for next night. The next person to enter triggers it once.",
-        "room", False,
+        "room", True,
         flavour="Do come in. Mind the step.", rarity="purple",
     ),
     "lucky_coin": ItemDefinition(
         "lucky_coin", "(Un)Lucky Coin", "Flip between your death and a chosen living body's death. Reusable.",
         "living_body", True, reusable=True,
-        flavour="A little weight in the hand. A great deal hanging in the balance.", rarity="blue",
+        flavour="A little weight in the hand. A great deal hanging in the balance.",
     ),
     "spin_the_dagger": ItemDefinition(
         "spin_the_dagger", "Spin the Dagger", "Strike a random living person, possibly yourself.", "self", False,
@@ -152,11 +152,11 @@ ITEM_CATALOGUE = MappingProxyType({
     "mass_discombobulator": ItemDefinition(
         "mass_discombobulator", "Mass Discombobulator",
         "Erase every suspect's memories of this run. Personalities, physical state and active item effects remain.",
-        "self", False,
+        "self", True,
         flavour="A fresh start for everyone who knew too much.", rarity="gold",
     ),
     "revolver": ItemDefinition(
-        "revolver", "Revolver", "Shoot one living body immediately in public.", "living_body", False,
+        "revolver", "Revolver", "Shoot one living body immediately in public.", "living_body", True,
         flavour="A rather loud way to end a discussion.", rarity="purple",
     ),
     "blood_capsule": ItemDefinition(
@@ -199,7 +199,7 @@ ITEM_CATALOGUE = MappingProxyType({
 
 
 _new_items = (
-    ItemDefinition("deepfake_photo", "Deepfake Photo", "Prepare a photograph of a supplied scene for the next morning. Its description depicts only what the picture shows.", "self", False, requires_message=True, rarity="purple", flavour="A picture is worth a thousand carefully chosen lies."),
+    ItemDefinition("deepfake_photo", "Deepfake", "Prepare a photograph of a supplied scene for the next morning. Its description depicts only what the picture shows.", "self", False, requires_message=True, rarity="purple", flavour="A picture is worth a thousand carefully chosen lies."),
     ItemDefinition("borrowed_time", "Borrowed Time", "Your next lethal night attack leaves its victim alive through morning. They die at the end of the following night.", "self", False, rarity="gold", phases=("conversation", "action"), flavour="Such a pleasant evening. Such a short extension."),
     ItemDefinition("pocket_dimension", "Pocket Dimension", "Bank one unused item. Win this run to receive it in your next eligible enabled run; losing forfeits it.", "inventory_item", False, rarity="gold", flavour="Keep something for a brighter tomorrow."),
     ItemDefinition("backwards_crown", "Backwards Crown", "At the next actual vote, the living nominee with the fewest weighted votes, including zero, is executed. A tie executes nobody.", "self", False, rarity="gold", flavour="An unpopular way to be popular."),
@@ -208,16 +208,16 @@ _new_items = (
     ItemDefinition("can_of_laughter", "Can of Laughter", "Make one suspect burst out laughing. Their feelings about it are their own.", "living_npc", False, phases=("conversation", "action"), requires_copresence=True, flavour="An infectious sense of timing."),
     ItemDefinition("golden_handshake", "Golden Handshake", "Receive one random enabled, unlocked Legendary item you do not hold. No debt.", "self", False, rarity="purple", phases=("conversation", "action"), flavour="A generous offer with surprisingly little paperwork."),
     ItemDefinition("cold_shower", "Cold Shower", "End a suspect's current imposed affection or resentment. Their memories remain.", "living_npc", True, flavour="A moment of clarity. A very damp moment.", phases=("conversation", "action"), requires_copresence=True),
-    ItemDefinition("proposal_ring", "Proposal Ring", "Make a suspect propose to another living person. Acceptance is not included.", "living_npc_pair", False, rarity="blue", flavour="Till death do them part. Probably sooner than expected.", phases=("conversation", "action"), requires_copresence=True),
+    ItemDefinition("proposal_ring", "Proposal Ring", "Make a suspect propose to another living person. Acceptance is not included.", "living_npc_pair", True, rarity="blue", flavour="Till death do them part. Probably sooner than expected.", phases=("conversation", "action"), requires_copresence=True),
     ItemDefinition("shortlist_stamp", "Shortlist Stamp", "Choose two living people. Only surviving nominees, or abstention, are legal at the next actual vote.", "living_pair", True, rarity="purple", flavour="Democracy, with a little less choice."),
-    ItemDefinition("show_of_hands", "Show of Hands", "At the next actual vote, see everyone else's locked ballots before casting yours.", "self", False, rarity="blue", flavour="After you. All of you."),
+    ItemDefinition("show_of_hands", "Show of Hands", "At the next actual vote, see everyone else's locked ballots before casting yours.", "self", True, rarity="blue", flavour="After you. All of you."),
     ItemDefinition("dowsing_rod", "Dowsing Rod", "While outside at night, locate one chosen guest at the current moment.", "living_npc", True, phases=("action",), target_scope="night_roster", flavour="Excellent at finding company. Less good at introductions."),
     ItemDefinition("tin_can_chime", "Tin-can Chime", "Place a chime in your current room at night. It persists until a subsequent entrant makes it clatter.", "self", True, phases=("action",), flavour="A discreet security system, apart from the noise."),
     ItemDefinition("banana_peel", "Banana Peel", "Place a peel in your current room at night. It persists until a subsequent surviving entrant slips and retreats.", "self", True, rarity="blue", phases=("action",), flavour="The sequel nobody asked for."),
     ItemDefinition("thunder_bottle", "Bottled Thunder", "Mask the remote sounds of one ordinary attack this night, or next night if used during discussion.", "self", True, rarity="blue", phases=("conversation", "action"), flavour="An entirely natural explanation for that dreadful noise."),
     ItemDefinition("tea_service", "Tea Service", "Spend a night step having tea with someone in your room. Both of you remember the shared time.", "living_npc", True, phases=("action",), requires_copresence=True, flavour="Finally, something you can honestly say you were doing."),
     ItemDefinition("long_stick", "Long Stick", "Ready your current body to disarm the next real trap at a doorway before entering. Harmless doorways do not spend it.", "self", False, rarity="blue", phases=("conversation", "action"), flavour="Keep your enemies close. Suspicious floorboards rather further away."),
-    ItemDefinition("loan_shark", "Loan Shark", "Choose from up to three eligible Legendary items. Accepting forfeits your next two new-room item offers; skipping creates no debt.", "self", False, rarity="purple", phases=("conversation", "action"), flavour="Nothing to pay today. That's how they get you."),
+    ItemDefinition("loan_shark", "Loan Shark", "Choose from up to three eligible Legendary items. Accepting forfeits your next two new-room item offers; skipping creates no debt.", "self", True, rarity="purple", phases=("conversation", "action"), flavour="Nothing to pay today. That's how they get you."),
     ItemDefinition("hot_potato", "Hot Potato", "When required to reply, hand the question to another living suspect instead.", "living_npc", False, rarity="blue", flavour="A very interesting question. For somebody else."),
     ItemDefinition("round_robin_bell", "Round-robin Bell", "Give each eligible suspect an open-floor turn before anyone takes a second.", "self", True, rarity="blue", flavour="Some of you have been enjoying the sound of your own voice."),
     ItemDefinition("false_moustache", "False Moustache", "Copy another living person's appearance for this discussion. Past events keep their original identities.", "living_body", False, rarity="purple", flavour="A thoroughly convincing new suspect."),

@@ -33,6 +33,7 @@ class CatalogueDetails(QFrame):
         InventoryPage._font(self.icon, self._body_font)
         self.column.addWidget(self.icon, 0, Qt.AlignHCenter)
         self.name = self._label("", self._title_font)
+        self._name_style = self.name.styleSheet()
         self.status = self._label("")
         self.description = self._label("")
         self.flavour = self._label("")
@@ -51,8 +52,10 @@ class CatalogueDetails(QFrame):
         InventoryPage._font(label, font or self._body_font)
         return label
 
-    def show_entry(self, *, name, description, flavour="", status="", goal="", pixmap=None):
+    def show_entry(self, *, name, description, flavour="", status="", goal="", pixmap=None,
+                   name_color="#dedede"):
         self.name.setText(name)
+        self.name.setStyleSheet(self._name_style + f"color:{name_color};")
         self.status.setText(status)
         self.description.setText(description)
         self.flavour.setText(flavour)
@@ -242,10 +245,11 @@ class ItemCataloguePanel(QWidget):
         self._inspected = item_id
         definition = self._definitions[item_id]
         unlocked = definition.default or item_id in self._profile.unlocked
-        status = "Default" if definition.default else ("Enabled" if item_id not in self._profile.disabled_items else "Disabled") if unlocked else "Locked"
+        status = "" if definition.default else ("Enabled" if item_id not in self._profile.disabled_items else "Disabled") if unlocked else "Locked"
         self.details.show_entry(
             name=definition.name, description=definition.description, flavour=definition.flavour,
-            status=f"{rarity_name(definition.rarity)} / {status}",
+            status=" / ".join(part for part in (rarity_name(definition.rarity), status) if part),
+            name_color=RARITY_COLORS[definition.rarity],
             goal="Unlock: " + self._unlock_goals.get(item_id, "") if not unlocked else "",
             pixmap=self._detail_sprites[item_id],
         )
@@ -299,10 +303,11 @@ class ItemCataloguePanel(QWidget):
             card.style().polish(card)
             if optional:
                 self.checkboxes[item_id] = card
-            status = "Default" if definition.default else ("Enabled" if item_id not in profile.disabled_items else "Disabled") if unlocked else "Locked"
+            status = "" if definition.default else ("Enabled" if item_id not in profile.disabled_items else "Disabled") if unlocked else "Locked"
             card.findChild(QLabel, f"itemStatus_{item_id}").setText(status)
             name = card.findChild(QLabel, f"itemName_{item_id}")
-            colour = RARITY_COLORS[definition.rarity] if unlocked and item_id not in profile.disabled_items else "#666666"
+            enabled = definition.default or item_id not in profile.disabled_items
+            colour = RARITY_COLORS[definition.rarity] if unlocked and enabled else "#666666"
             name.setStyleSheet(name.styleSheet() + f"color:{colour};")
             icon = card.findChild(QLabel, f"itemIcon_{item_id}")
             source = self._sprites[item_id]
@@ -311,7 +316,8 @@ class ItemCataloguePanel(QWidget):
                     self._dimmed_sprites[item_id] = dimmed_sprite(source)
                 icon.setPixmap(source if unlocked else self._dimmed_sprites[item_id])
             goal = " Unlock: " + self._unlock_goals.get(item_id, "") if not unlocked else ""
-            card.setAccessibleDescription(f"{rarity_name(definition.rarity)} tier. {status}. {definition.description} {definition.flavour}{goal}")
+            availability = "Always included" if definition.default else status
+            card.setAccessibleDescription(f"{rarity_name(definition.rarity)} tier. {availability}. {definition.description} {definition.flavour}{goal}")
         self._arrange_groups()
         if self._inspected is not None:
             self._inspect(self._inspected)

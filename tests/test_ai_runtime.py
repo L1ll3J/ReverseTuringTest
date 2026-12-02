@@ -138,6 +138,32 @@ class AIRuntimeTests(unittest.TestCase):
             self.assertEqual(request["timeout"], 45)
             self.assertEqual(request["model"], "gpt-6.1-terra")
 
+    def test_actual_transport_keeps_ordered_actions_external_to_policy_and_own_speech(self):
+        context = replace(self.context, mind_id="mind-jerry",
+            public_events=(MemoryRecord(1, "public_event", "A dagger spins.", "Observed event", 2),),
+            dialogue=(DialogueLine(1, "Jerry", "Before.", None, "mind-jerry", 1),
+                      DialogueLine(2, "Dave", "After.", None, "mind-dave", 3)))
+        self.response({"addressee": None, "speech": "Only spoken words."})
+        self.runtime.speech(context)
+        speech = self.client.responses.parse.call_args.kwargs["input"]
+        self.response({"target": "Alex"})
+        self.runtime.vote(context)
+        vote = self.client.responses.parse.call_args.kwargs["input"]
+        self.assertEqual(speech[1:], vote[1:])
+        self.assertEqual([message["role"] for message in speech],
+                         ["system", "user", "assistant", "user", "user"])
+        self.assertEqual(speech[3], {"role": "user", "content": "<action>A dagger spins.</action>"})
+        self.assertNotIn("A dagger spins.", speech[0]["content"])
+        self.assertNotIn("A dagger spins.", speech[1]["content"])
+        self.assertNotIn("public_order", str(speech))
+        self.response({"speaker": "Dave"})
+        self.runtime.select_reply(context.state, context.public_events, context.dialogue,
+                                  {"Dave": SpeechProposal(None, "A proposal.")})
+        selector = ET.fromstring(self.client.responses.parse.call_args.kwargs["input"][1]["content"])
+        self.assertEqual([node.tag for node in selector.find("public_history")],
+                         ["utterance", "action", "utterance"])
+        self.assertNotIn("private-observation-secret", ET.tostring(selector, encoding="unicode"))
+
     def test_speech_schema_excludes_self_and_dead_people_and_preserves_field_order(self):
         self.response({"addressee": None, "speech": "A reply."})
         self.runtime.speech(self.context)

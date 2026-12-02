@@ -406,11 +406,11 @@ class ItemIntegrationTests(unittest.TestCase):
     def test_new_run_includes_ready_rewards_without_changing_earned_unlocks_or_preferences(self):
         store = self.window.profile_store
         for sequence, event_type in enumerate(("three_kills_one_run", "survived_spare_paper_vote",
-                                                "marked_kill_completed"), 1):
+                                                "reserved_room_kill"), 1):
             store.record(ProgressEvent("prior-run", sequence, event_type))
-        store.set_item_enabled("booby_trap", False)
+        store.set_item_enabled("occult_ritual", False)
         earned = store.read()
-        self.assertIn("revolver", earned.unlocked)
+        self.assertNotIn("revolver", earned.unlocked)
         self.assertNotIn("revolver", earned.disabled_items)
         next_window = game.GameWindow()
         try:
@@ -419,12 +419,12 @@ class ItemIntegrationTests(unittest.TestCase):
             next_window.select_weapon_and_start(next(weapon for weapon in next_window.weapons
                                                      if weapon["id"] == "bare"))
             self.assertIn("revolver", next_window.run_item_pool)
-            self.assertNotIn("booby_trap", next_window.run_item_pool)
+            self.assertNotIn("occult_ritual", next_window.run_item_pool)
             self.assertIn("presidential_decree", next_window.run_item_pool)
             self.assertEqual(next_window.item_drafts.eligible_item_ids, next_window.run_item_pool)
             def prefer_earned_reward(candidates):
                 return next((item for item in ("presidential_decree", "revolver") if item in candidates), candidates[0])
-            with patch.object(next_window.item_drafts._rng, "random", return_value=.99), patch.object(
+            with patch.object(next_window.item_drafts._rng, "random", return_value=.75), patch.object(
                     next_window.item_drafts._rng, "choice", side_effect=prefer_earned_reward):
                 next_window.choose_room("Attic")
             offer = next_window.item_drafts.pending_offer
@@ -891,7 +891,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertFalse(self.window.item_rules.protection_armed)
         self.assertEqual(self.window.innocents_executed, 0)
         self.assertEqual(self.window.profile.counters["survived_vote"], 1)
-        self.assertIn("Against all expectation, Alex survives.", [event.text for event in self.window.public_events])
+        self.assertIn("A blinding light flashes for a second. Against all expectation, Alex survives.",
+                      [event.text for event in self.window.public_events])
         self.vote(ballots)
         self.assertFalse(self.window.player_alive)
         self.assertTrue(self.window.game_over)
@@ -1565,7 +1566,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.phase, "conversation")
         self.assertTrue(any("you saw Alex kill Hank" in record.text for record in self.window.characters["Owen"]["experiences"]))
         self.assertFalse(self.window.characters["Owen"]["dispositions"])
-        self.assertIn("booby_trap", self.window.profile.unlocked)
+        self.assertIn("booby_trap", self.window.profile_store.item_pool())
+        self.assertEqual(self.window.profile.counters["marked_kill_completed"], 1)
 
     def test_watch_bonus_revisited_room_has_no_second_reward(self):
         self.watch_night()
@@ -1601,7 +1603,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.attack("Debra", bonus=True)
         self.assertEqual([attack["weapon_id"] for attack in self.window.night_attacks], ["c4", "c4", "bare"])
         self.assertEqual(self.window.run_player_kills, 3)
-        self.assertIn("revolver", self.window.profile.unlocked)
+        self.assertIn("revolver", self.window.profile_store.item_pool())
         self.assertIn("c4", self.window.profile.unlocked)
 
     def test_item_event_replay_does_not_duplicate_private_memory_or_usage(self):
@@ -1642,7 +1644,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.end_game_screen(5)
         self.assertNotIn("coin_survived_run_alive", self.window.profile.counters)
 
-    def test_survived_coin_unlocks_guardian_only_after_actual_run_victory_once(self):
+    def test_survived_coin_records_actual_run_victory_once_without_unlocking_default_guardian(self):
         self.conversation()
         coin = self.window.inventory.grant("lucky_coin")
         target = next(body for body in self.window.body_states() if body.label == "Dave")
@@ -1655,7 +1657,8 @@ class ItemIntegrationTests(unittest.TestCase):
         for name, data in self.window.characters.items():
             data["alive"] = False
         self.window.end_game_screen(5)
-        self.assertIn("guardian_angel", self.window.profile.unlocked)
+        self.assertNotIn("guardian_angel", self.window.profile.unlocked)
+        self.assertIn("guardian_angel", self.window.profile_store.item_pool())
         self.assertEqual(self.window.profile.counters["coin_survived_run_alive"], 1)
         self.window.end_game_screen(5)
         self.assertEqual(self.window.profile.counters["coin_survived_run_alive"], 1)
@@ -1938,7 +1941,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.player_alive)
         texts = [event.text for event in self.window.public_events]
         shot = "Alex fires a revolver at Alex."
-        survival = "Against all expectation, Alex survives."
+        survival = "A blinding light flashes for a second. Against all expectation, Alex survives."
         self.assertLess(texts.index(shot), texts.index(survival))
         self.assertTrue(self.window.use_inventory_item(entry.instance_id, target, activation_id="protected-shot"))
         texts = [event.text for event in self.window.public_events]
@@ -2240,7 +2243,7 @@ class ItemIntegrationTests(unittest.TestCase):
     def test_all_registered_items_have_approved_runtime_narration(self):
         self.assertFalse(game.OPTIONAL_ITEM_NARRATION_PENDING)
 
-    def test_enabled_gambles_update_canonical_context_without_new_npc_prose(self):
+    def test_enabled_gambles_keep_death_state_and_only_dagger_has_public_action(self):
         self.conversation()
         for item_id, name in (("lucky_coin", "Dave"), ("spin_the_dagger", "Jerry")):
             loser = next(body for body in self.window.body_states() if body.label == name)
@@ -2250,7 +2253,14 @@ class ItemIntegrationTests(unittest.TestCase):
                 self.assertTrue(self.window.use_inventory_item(
                     entry.instance_id, self.window.body_id(name) if item_id == "lucky_coin" else None))
             self.assertIn(name, self.window.public_state().dead)
-            self.assertEqual(self.window.public_events, before)
+            if item_id == "spin_the_dagger":
+                self.assertEqual(self.window.public_events[:-1], before)
+                self.assertIn("The blade slows until its point settles on Jerry.",
+                              self.window.public_events[-1].text)
+                self.assertIn("Without a word, Jerry reaches for the dagger.",
+                              self.window.public_events[-1].text)
+            else:
+                self.assertEqual(self.window.public_events, before)
             self.assertTrue(any(name in record.text and "killed" in record.text
                                 for record in self.window.history_records))
         self.assertEqual(self.window.run_player_kills, 2)
