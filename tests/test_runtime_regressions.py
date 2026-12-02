@@ -478,11 +478,13 @@ class RuntimeRegressionTests(unittest.TestCase):
             self.window.pass_button.click()
             group.assert_not_called()
             self.window.interject_input.setText("I was in the lounge.")
+            expected_order = self.window.public_history_order + 1
             self.window.send_interjection()
             group.assert_called_once()
             single.assert_not_called()
             self.assertEqual(self.window.public_dialogue[-1], game.DialogueLine(
-                self.window.round_number, "Einstein", "I was in the lounge.", speaker_mind_id=self.window.player_owner_id
+                self.window.round_number, "Einstein", "I was in the lounge.",
+                speaker_mind_id=self.window.player_owner_id, public_order=expected_order
             ))
             self.assertFalse(self.window.player_reply_required())
         self.assertEqual(self.window.preferences.last_player_name(), literal)
@@ -511,6 +513,7 @@ class RuntimeRegressionTests(unittest.TestCase):
 
     def test_player_submission_starts_group_selection_with_only_user_supplied_words(self):
         self.window.phase = "conversation"
+        expected_order = self.window.public_history_order + 1
         self.window.interject_input.setText("Those are my words.")
         with patch.object(self.window, "run_multiple_responses") as group, patch.object(
             self.window, "run_single_response"
@@ -519,7 +522,8 @@ class RuntimeRegressionTests(unittest.TestCase):
             group.assert_called_once()
             single.assert_not_called()
         self.assertEqual(tuple(self.window.public_dialogue),
-                         (game.DialogueLine(0, "Alex", "Those are my words.", speaker_mind_id=self.window.player_owner_id),))
+                         (game.DialogueLine(0, "Alex", "Those are my words.",
+                                           speaker_mind_id=self.window.player_owner_id, public_order=expected_order),))
 
     def test_opening_detective_invitation_requires_reply_and_uses_group_for_npcs(self):
         self.window.phase = "conversation"
@@ -939,6 +943,7 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.window.phase = "conversation"
         self.window.round_number = 1
         self.window.remember("Jerry", "experience", "I saw the first murder.")
+        expected_order = self.window.public_history_order + 1
         self.window.append_speech("Alex", "A claim from yesterday.")
         self.window.add_public_event("Yesterday's public finding.")
         self.window.round_number = 2
@@ -948,7 +953,8 @@ class RuntimeRegressionTests(unittest.TestCase):
             self.window.run_conversation_phase()
         context = self.window.build_character_context("Jerry")
         self.assertEqual(context.experiences[0].text, "I saw the first murder.")
-        self.assertEqual(context.dialogue[0], game.DialogueLine(1, "Alex", "A claim from yesterday.", speaker_mind_id=self.window.player_owner_id))
+        self.assertEqual(context.dialogue[0], game.DialogueLine(1, "Alex", "A claim from yesterday.",
+                         speaker_mind_id=self.window.player_owner_id, public_order=expected_order))
         self.assertEqual(context.public_events[0].text, "Yesterday's public finding.")
         self.assertEqual(context.dialogue[-1].round_number, 2)
         self.assertFalse(any("A claim from yesterday." in line for line in self.window.current_conversation))

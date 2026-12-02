@@ -1269,6 +1269,8 @@ class PlayerItemRules:
             protection = "guardian_angel"
             events = (self._event("guardian_intervened", day, item_id="guardian_angel",
                                   target_body_id=target.body_id, target_name=target.perceived_name,
+                                  recipient_mind_id=target.mind_identity,
+                                  phase=phase, room_id=room_id,
                                   public_text=GUARDIAN_PUBLIC.format(target=target.perceived_name)),)
         elif (self._borrowed_time_actor is not None and cause == DeathCause.ATTACK
               and caused_by_owner_id == self.owner_id and phase == "action"

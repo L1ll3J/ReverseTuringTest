@@ -144,21 +144,29 @@ class ItemPlaystylesGameplay:
         if event.phase != 'action' and self.phase != 'action':
             self.add_public_event(event.public_text, source='Observed event')
             return
-        room = event.actor_room or (self.night_location(event.target_body_id) if event.target_body_id else None)
         activity = getattr(self, 'night_activity', None)
         active_night = activity is not None and activity.night == self.round_number
-        audience = tuple(self.night_people(room)) if room is not None or active_night else ()
+        room = event.actor_room or event.room_id
+        if room is None and active_night and event.target_body_id is not None:
+            room = self.night_location(event.target_body_id)
+        audience_current = active_night or (activity is None and room is not None)
+        audience = tuple(self.night_people(room)) if audience_current else ()
+        target = event.target_body_id
+        participant_mind = (event.recipient_mind_id or self.identity_state.mind_for_body(target)
+                            if target is not None else None)
         if room is None:
             # Only known shared outdoor presence establishes a wider audience.
-            target = event.target_body_id
             if not any(body == target for body, _, _ in audience):
-                mind = self.identity_state.mind_for_body(target) if target is not None else None
-                if mind == self.player_owner_id:
+                if participant_mind == self.player_owner_id:
                     self.record_history(event.public_text, display=True)
-                elif mind in self.mind_data:
-                    self.remember_private(self.mind_data[mind], self.label_for_mind(mind),
+                elif participant_mind in self.mind_data:
+                    self.remember_private(self.mind_data[participant_mind], self.label_for_mind(participant_mind),
                                           'experience', event.public_text, source='eyewitness')
                 return
+        elif target is not None and not any(body == target for body, _, _ in audience):
+            # Entry effects resolve at the threshold before the entrant is installed in the room.
+            if participant_mind == self.player_owner_id or participant_mind in self.mind_data:
+                audience += ((target, participant_mind, event.target_name),)
         minute = self.item_event_minute(event)
         location = f'in the {room}' if room is not None else 'outside'
         prefix = (f'At {self.format_night_time(minute)}, {location}, ' if minute is not None

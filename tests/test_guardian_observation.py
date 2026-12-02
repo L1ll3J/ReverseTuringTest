@@ -1,5 +1,6 @@
 """Observable protection with actual discussion and local night audiences."""
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from ai_context import render_character_messages
@@ -74,6 +75,24 @@ class GuardianConversationTests(unittest.TestCase):
             flashes = [record for record in data['experiences'] if 'blinding light' in record.text]
             self.assertEqual(len(flashes), int(name == 'Dave'))
 
+    def test_known_event_room_does_not_make_stale_roommates_current_witnesses(self):
+        window = self.window
+        window.phase = 'action'
+        window.round_number = 2
+        window.night_activity = SimpleNamespace(night=1)
+        window.room_assignments = {room: [] for room in window.rooms}
+        window.room_assignments['Kitchen'] = ['Dave', 'Hank']
+        target = next(body for body in window.body_states() if body.label == 'Dave')
+        window.item_rules._body_protections.add(target.body_id)
+        decision = window.item_rules.attempt_death('known-room-new-night', target, 2,
+            caused_by_owner_id=window.player_owner_id, phase='action', room_id='Kitchen')
+        window.apply_resolved_death(decision)
+        self.assertTrue(any('In the Kitchen, A blinding light' in record.text
+                            for record in window.characters['Dave']['experiences']))
+        self.assertFalse(any('blinding light' in record.text
+                             for record in window.characters['Hank']['experiences']))
+        self.assertFalse(window.public_events)
+
 
 class GuardianNightTests(unittest.TestCase):
     setUpClass = night.NightBehaviorTests.__dict__['setUpClass']
@@ -92,6 +111,8 @@ class GuardianNightTests(unittest.TestCase):
         before = tuple(window.public_events)
         decision = window.resolve_death(target, 'local-guardian', caused_by_player=True)
         self.assertTrue(decision.prevented)
+        self.assertEqual(decision.events[0].room_id, window.night_location(body))
+        self.assertEqual(decision.events[0].phase, 'action')
         window.apply_item_events(decision.events)
         self.assertEqual(tuple(window.public_events), before)
         for name in window.characters:
@@ -119,6 +140,47 @@ class GuardianNightTests(unittest.TestCase):
                      if body != window.body_id(window.player_name)]
         self.assertGreaterEqual(len(witnesses), 2)
         self.assert_local_flash(witnesses[0], witnesses)
+
+    def test_next_night_curse_does_not_reuse_previous_room_witnesses(self):
+        window = self.window
+        self.open_night()
+        self.action('end')
+        curse = window.inventory.grant('occult_ritual')
+        self.assertTrue(window.use_inventory_item(curse.instance_id, window.body_id('Dave')))
+        window.item_rules._body_protections.add(window.body_id('Dave'))
+        self.open_night()
+        self.action('end')
+        self.assertEqual(window.round_number, 2)
+        self.assertIn('Dave', window.room_assignments['Kitchen'])
+        self.assertIn('Hank', window.room_assignments['Kitchen'])
+        with patch.object(window, 'prepare_night_choices') as prepare:
+            window.run_action_phase()
+        prepare.assert_called_once()
+        self.assertEqual(window.round_number, 3)
+        self.assertEqual(window.night_activity.night, 2)
+        self.assertTrue(window.characters['Dave']['alive'])
+        flashes = [record for record in self.memories('Dave') if 'blinding light' in record.text]
+        self.assertEqual(len(flashes), 1)
+        self.assertEqual(flashes[0].round_number, 3)
+        self.assertEqual(flashes[0].text, GUARDIAN_PUBLIC.format(target='Dave'))
+        for name in ('Hank', 'Jerry', 'Owen', 'Debra'):
+            self.assertFalse(any('blinding light' in record.text for record in self.memories(name)))
+        self.assertFalse(any('blinding light' in record.text for record in window.public_events))
+
+    def test_trap_survivor_remembers_flash_before_becoming_a_room_occupant(self):
+        window = self.window
+        self.open_night()
+        self.action('end')
+        trap = window.inventory.grant('booby_trap')
+        self.assertTrue(window.use_inventory_item(trap.instance_id, room_id='Library'))
+        window.item_rules._body_protections.add(window.body_id('Dave'))
+        self.open_night({'Dave': 'Library', 'Jerry': 'Cellar', 'Hank': 'Kitchen',
+                         'Debra': 'Kitchen', 'Owen': 'Attic'})
+        self.action('end')
+        self.assertTrue(window.characters['Dave']['alive'])
+        flashes = [record for record in self.memories('Dave') if 'blinding light' in record.text]
+        self.assertEqual(len(flashes), 1)
+        self.assertIn('in the Library', flashes[0].text)
 
 
 if __name__ == '__main__':
