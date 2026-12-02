@@ -1,4 +1,4 @@
-"""Player inventory and once-per-room item offers, independent of the UI."""
+"""Player inventory and nightly item offers, independent of the UI."""
 
 from dataclasses import dataclass, replace
 import random
@@ -214,7 +214,7 @@ _new_items = (
     ItemDefinition("dowsing_rod", "Dowsing Rod", "While outside at night, locate one chosen guest at the current moment.", "living_npc", True, phases=("action",), target_scope="night_roster", flavour="Excellent at finding company. Less good at introductions."),
     ItemDefinition("tin_can_chime", "Tin-can Chime", "Place a chime in your current room at night. It persists until a subsequent entrant makes it clatter.", "self", True, phases=("action",), flavour="A discreet security system, apart from the noise."),
     ItemDefinition("banana_peel", "Banana Peel", "Place a peel in your current room at night. It persists until a subsequent surviving entrant slips and retreats.", "self", True, rarity="blue", phases=("action",), flavour="The sequel nobody asked for."),
-    ItemDefinition("thunder_bottle", "Bottled Thunder", "Mask the remote sounds of one ordinary attack this night, or next night if used during discussion.", "self", True, rarity="blue", phases=("conversation", "action"), flavour="An entirely natural explanation for that dreadful noise."),
+    ItemDefinition("thunder_bottle", "Bottled Thunder", "Mask the remote sounds of one ordinary attack this night, or next night if used during discussion.", "self", False, rarity="blue", phases=("conversation", "action"), flavour="An entirely natural explanation for that dreadful noise."),
     ItemDefinition("tea_service", "Tea Service", "Spend a night step having tea with someone in your room. Both of you remember the shared time.", "living_npc", True, phases=("action",), requires_copresence=True, flavour="Finally, something you can honestly say you were doing."),
     ItemDefinition("long_stick", "Long Stick", "Ready your current body to disarm the next real trap at a doorway before entering. Harmless doorways do not spend it.", "self", False, rarity="blue", phases=("conversation", "action"), flavour="Keep your enemies close. Suspicious floorboards rather further away."),
     ItemDefinition("loan_shark", "Loan Shark", "Choose from up to three eligible Legendary items. Accepting forfeits your next two nightly item offers; skipping creates no debt.", "self", True, rarity="purple", phases=("conversation", "action"), flavour="Nothing to pay today. That's how they get you."),
@@ -361,6 +361,19 @@ class DraftState:
     @property
     def eligible_item_ids(self) -> tuple[str, ...]:
         return self._eligible_item_ids
+
+    def add_eligible_items(self, item_ids: Iterable[str]) -> tuple[str, ...]:
+        """Extend future draws without changing the current offer or its receipt."""
+        try:
+            additions = tuple(dict.fromkeys(item_ids))
+        except TypeError:
+            raise InventoryError("Added items require a valid item collection") from None
+        if any(item_id not in ITEM_CATALOGUE or ITEM_CATALOGUE[item_id].retired
+               for item_id in additions):
+            raise InventoryError("Only known active items can join the offer pool")
+        added = tuple(item_id for item_id in additions if item_id not in self._eligible_item_ids)
+        self._eligible_item_ids = (*self._eligible_item_ids, *added)
+        return added
 
     @property
     def pending_offer(self) -> DraftOffer | None:

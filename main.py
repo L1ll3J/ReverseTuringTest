@@ -560,7 +560,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 self.enqueue_unlock_celebrations(unlocked)
                 self.show_profile_error(str(error))
                 return False
+            previously_unlocked = self.profile.unlocked
             self.profile = update.profile
+            self.extend_run_item_pool(self.profile.unlocked - previously_unlocked)
             self.trace.record("progress_saved", {"event": self.pending_progress[0],
                                                  "newly_unlocked": update.newly_unlocked,
                                                  "applied": update.applied})
@@ -573,6 +575,19 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.progress_notice.setText("Progress saved.")
             self.progress_notice.show()
         return True
+
+    def extend_run_item_pool(self, unlocked):
+        """Committed item unlocks join this run without rerolling an existing choice."""
+        if self.item_drafts is None:
+            return ()
+        available = available_content(self.profile, "item")
+        additions = tuple(item_id for item_id in available if item_id in unlocked
+                          and item_id not in OPTIONAL_ITEM_NARRATION_PENDING)
+        added = self.item_drafts.add_eligible_items(additions)
+        self.run_item_pool = tuple(dict.fromkeys((*self.run_item_pool, *additions)))
+        if added:
+            self.trace.record("run_item_pool_extended", {"item_ids": added, "pool": self.run_item_pool})
+        return added
 
     def enqueue_unlock_celebrations(self, unlocked):
         # ProfileStore is authoritative: never infer unlocks from loaded profiles.
@@ -593,7 +608,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def show_unlock_error(self, message):
         # Presentation failures must not suggest retrying already persisted events.
-        notice = message + " Your unlock is saved and available next run."
+        notice = message + " Your unlock is saved and available."
         if not self.progress_retry_button.isHidden():
             notice = self.progress_notice.text() + " " + notice
         self.progress_notice.setText(notice)

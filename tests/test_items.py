@@ -14,7 +14,7 @@ class InventoryTests(unittest.TestCase):
                     "pocket_gavel", "listening_glass", "stay_of_execution", "booby_trap", "lucky_coin",
                     "mass_discombobulator", "revolver", "blood_capsule", "spite_powder", "cupids_dare", "soul",
                     "compulsory_attendance", "straw_poll", "proposal_ring", "show_of_hands", "dowsing_rod", "tin_can_chime",
-                    "banana_peel", "thunder_bottle", "tea_service", "loan_shark")
+                    "banana_peel", "tea_service", "loan_shark")
         with_deepfake = (*defaults[:defaults.index("compulsory_attendance")], "deepfake_photo",
                          *defaults[defaults.index("compulsory_attendance"):])
         self.assertEqual(eligible_item_pool(), defaults)
