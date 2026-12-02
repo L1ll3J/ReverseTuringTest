@@ -128,6 +128,21 @@ class NightEvidenceGameplayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             w.emit_night_sound('frozen-sound', 'Cellar', 1185, SoundKind.STRUGGLE)
 
+    def test_attack_sound_retry_keeps_its_original_local_witnesses(self):
+        w = self.night()
+        attacker, victim = w.body_id('Alex'), w.body_id('Hank')
+        first = w.night_attack_sound('attack-retry', 'Kitchen', 1185, SoundKind.CRY,
+            attacker_body=attacker, target_body=victim)
+        before = tuple(self.memories('Owen'))
+        w.room_assignments['Cellar'].remove('Owen')
+        w.room_assignments['Kitchen'].append('Owen')
+        self.assertEqual(w.night_attack_sound('attack-retry', 'Kitchen', 1185, SoundKind.CRY,
+            attacker_body=attacker, target_body=victim), first)
+        self.assertEqual(tuple(self.memories('Owen')), before)
+        with self.assertRaises(ValueError):
+            w.night_attack_sound('attack-retry', 'Library', 1185, SoundKind.CRY,
+                attacker_body=attacker, target_body=victim)
+
     def test_blood_stays_with_old_body_after_soul_exchange(self):
         w = self.night()
         self.move('Kitchen')

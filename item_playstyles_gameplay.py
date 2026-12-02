@@ -367,15 +367,27 @@ class ItemPlaystylesGameplay:
         if kind is None:
             return frozenset()
         attacker_body = attacker_body or self.body_id(self.player_name)
-        people = self.night_people(room)
-        covered = self.item_rules.consume_sound_cover(attack_id, attacker_body, self.round_number)
+        specs = getattr(self, '_night_attack_sound_specs', None)
+        if specs is None:
+            self._night_attack_sound_specs = specs = {}
+        specification = (room, minute, kind, attacker_body, target_body)
+        saved = specs.get(attack_id)
+        if saved is not None and saved[0] != specification:
+            raise ValueError('That attack sound receipt already identifies another attack')
+        if saved is None:
+            people = tuple(self.night_people(room))
+            covered = self.item_rules.consume_sound_cover(attack_id, attacker_body, self.round_number)
+            attacker = self.perceived_name(attacker_body)
+            target = self.perceived_name(target_body) if target_body is not None else None
+            saved = specification, people, covered, attacker, target
+            specs[attack_id] = saved
+        _, people, covered, attacker, target = saved
         if covered:
             self.emit_night_sound(attack_id + ':thunder', room, minute, SoundKind.THUNDER)
         # People present have the attack's direct account, not a distant sound.
         heard = set(self.emit_night_sound(attack_id + ':sound', room, minute, kind,
             local_only=covered, exclude_bodies={body for body, _, _ in people}))
         if kind == SoundKind.CRY and target_body is not None:
-            attacker, target = self.perceived_name(attacker_body), self.perceived_name(target_body)
             time = self.format_night_time(minute)
             for body, mind, _ in people:
                 if body == target_body:
