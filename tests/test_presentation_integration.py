@@ -279,7 +279,9 @@ class PresentationIntegrationTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(self.window.message_log.maximumHeight(), 16777215)
         self.assertEqual(editor.viewport().palette().color(QPalette.Base), QColor("black"))
-        self.assertTrue(editor.isVisible())
+        self.assertFalse(editor.isVisible())
+        self.assertTrue(self.window.result_panel.isVisible())
+        self.assertEqual(self.window.result_panel.stars.score, 4)
 
     def test_controlled_attacker_is_retained_in_private_player_history(self):
         from night_arrivals import NightArrivals
@@ -294,6 +296,8 @@ class PresentationIntegrationTests(unittest.TestCase):
         self.window.choose_room("Kitchen")
         if self.window.draft_page is not None:
             self.window.draft_page.leave_button.click()
+        self.window.night_controlled.setCurrentIndex(
+            self.window.night_controlled.findData(self.window.body_id("Dave")))
         self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id("Hank")))
         self.window.night_action_buttons["attack"].click()
         self.assertFalse(self.window.characters["Hank"]["alive"])

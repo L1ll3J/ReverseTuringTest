@@ -164,8 +164,8 @@ class NightGameplay:
         self.night_controlled.blockSignals(False)
         self.night_target.setVisible(bool(occupants))
         self.night_target_label.setVisible(bool(occupants) and weapon == 'blackmagic')
-        self.night_controlled.setVisible(weapon == 'blackmagic')
-        self.night_controlled_label.setVisible(weapon == 'blackmagic')
+        self.night_controlled.setVisible(weapon == 'blackmagic' and bool(occupants))
+        self.night_controlled_label.setVisible(weapon == 'blackmagic' and bool(occupants))
         labels = {'attack': 'Attack - 1' if weapon == 'knife' else 'Attack - ' + str(3 if weapon in ('stopwatch','voodoo') else 2),
                   'bonus_attack': 'Extra attack (Drive)', 'cleanup': 'Clean blood - 2',
                   'plant': 'Plant C4 - 2', 'detonate': 'Detonate C4 - 1',
@@ -412,8 +412,11 @@ class NightGameplay:
                 self.finish_item_death_outcomes((decision,))
         elif kind == 'socialize':
             for name in occupants:
-                self.remember(name, 'experience', f'At {time}, you spent time with {self.perceived_actor(self.player_name)} in the {room}.')
+                experience = f'At {time}, you spent time with {self.perceived_actor(self.player_name)} in the {room}.'
+                self.remember(name, 'experience', experience)
                 self.remember(name, 'disposition', f"You enjoyed {self.perceived_actor(self.player_name)}'s company in the {room} and feel warmly towards them.")
+                self.notice_night_event(self.body_id(name), action.receipt_id + ':company',
+                    action.started_minute, experience, persist=False)
             self.record_history(f'At {time}, you spent time with {", ".join(occupants)} in the {room}.', display=True)
         else:
             self.record_history(f'You waited from {time} to {clock.time}.', display=True)

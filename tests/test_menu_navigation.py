@@ -89,6 +89,10 @@ class MenuNavigationTests(unittest.TestCase):
             self.assertEqual(window.phase, "weapon_select")
             runs.add(window.run_id)
             window.select_weapon_and_start(window.weapons[0])
+            offer = window.item_drafts.pending_offer
+            self.assertIsNotNone(offer)
+            self.assertFalse(window.room_buttons_widget.isVisible())
+            window.skip_item_offer(offer.offer_id)
             self.assertEqual(window.phase, "action")
             self.assertTrue(window.room_buttons_widget.isVisible())
             window.add_continue_button()
@@ -228,6 +232,10 @@ class MenuNavigationTests(unittest.TestCase):
         QTest.mouseClick(bare, Qt.LeftButton)
         self.app.processEvents()
         self.assertEqual(window.phase, "action")
+        offer = window.item_drafts.pending_offer
+        self.assertIsNotNone(offer)
+        self.assertFalse(window.room_buttons_widget.isVisible())
+        window.skip_item_offer(offer.offer_id)
         self.assertTrue(window.room_buttons_widget.isVisible())
         self.assertEqual(window.selected_weapon["id"], "bare")
         for size in ((1280, 800), (800, 600)):

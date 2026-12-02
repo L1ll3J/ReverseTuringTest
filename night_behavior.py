@@ -405,7 +405,8 @@ class NightBehavior:
                 for other, _, appearance in people:
                     if other != observer and (observer == transit.body_id or other == transit.body_id):
                         self.notice_night_event(observer, transit.event_id + ':outside:' + other, minute,
-                            f'At {time}, you saw {appearance} outside the house.', react=False)
+                            f'At {time}, you saw {appearance} outside the house.',
+                            react=self.encounter_has_relevant_context(mind))
             self.deliver_room_reports(None, minute)
             return
         from night_arrivals import Arrival, ARRIVAL_ROUTES

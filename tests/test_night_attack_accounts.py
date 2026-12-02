@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from ai_context import render_character_messages
 from night_decisions import NightReaction
+from night_perceptions import SoundKind
 import test_night_behavior as fixtures
 
 
@@ -84,6 +85,28 @@ class NightAttackAccountsTests(unittest.TestCase):
         context, situation = dave_requests[-1]
         self.assertIn('Alex entered the Kitchen', situation.trigger)
         self.assertTrue(any('compelled by Alex' in record.text for record in context.experiences))
+
+    def test_outdoor_meetings_reassess_retained_threats_for_both_people(self):
+        self.begin_controlled_attack()
+        def flee(context, situation, *, trace_scope=None):
+            if context.character in ('Dave', 'Jerry') and situation.room is not None:
+                return NightReaction('leave', 'Outside', False)
+            return NightReaction('stay', None, False)
+        with patch.object(self.window.ai_runtime, 'react_night', side_effect=flee) as reactions:
+            self.action('attack', 'Owen')
+            self.window.emit_night_sound('later-explosion', 'Kitchen', 1200, SoundKind.EXPLOSION)
+            self.window.advance_reactive_world(1205)
+        self.assertTrue(all(self.window.body_id(name) in self.window._night_outside for name in ('Dave', 'Jerry')))
+        outdoor = [call.args for call in reactions.call_args_list if call.args[1].room is None]
+        for name, other in (('Dave', 'Jerry'), ('Jerry', 'Dave')):
+            relevant = [args for args in outdoor if args[0].character == name and f'you saw {other} outside' in args[1].trigger]
+            self.assertTrue(relevant, name)
+            context = relevant[-1][0]
+            if name == 'Dave':
+                self.assertTrue(any('compelled by Alex' in record.text for record in context.experiences))
+            else:
+                self.assertTrue(any(record.source == 'hearing' and 'explosion' in record.text
+                                    for record in context.experiences))
 
     def test_guardian_prevention_does_not_claim_that_compelled_target_died(self):
         self.begin_controlled_attack()

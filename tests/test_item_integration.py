@@ -1709,6 +1709,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.choose_room("Kitchen")
         self.settle_offer()
         self.action("wait")
+        self.window.night_controlled.setCurrentIndex(
+            self.window.night_controlled.findData(self.window.body_id("Dave")))
         self.attack("Hank", finish=False)
         self.assertEqual(self.window.item_rules.bonus_actions, 1)
         self.window.choose_room("Library")

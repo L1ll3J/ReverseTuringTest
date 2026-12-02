@@ -58,7 +58,7 @@ class TraceRunTests(unittest.TestCase):
 
         def write(scope):
             for index in range(20):
-                scope.record("sample", {"index": index, "text": "Unicode: café <hello>"})
+                scope.record("sample", {"index": index, "text": "Unicode: cafÃ© <hello>"})
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
             list(executor.map(write, scopes))
@@ -303,6 +303,8 @@ class GameTraceTests(unittest.TestCase):
                                           "Library": [], "Basement": ["Hank"], "Cellar": ["Debra", "Owen"]})
         with patch.object(self.window, "run_conversation_loop"):
             self.window.choose_room("Kitchen")
+            self.window.night_controlled.setCurrentIndex(
+                self.window.night_controlled.findData(self.window.body_id("Jerry")))
             self.act("attack", "Dave")
         records = events(self.window.trace)
         resolved = next(record for record in records if record["kind"] == "action_applied" and record["payload"]["action"] == "controlled_kill_resolved")

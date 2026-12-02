@@ -1188,7 +1188,7 @@ class RuntimeRegressionTests(unittest.TestCase):
         photo, = self.window.npc_items.capture_night(1, {"Kitchen": ["Hank"]}, ("Hank",))
         self.window.characters["Hank"]["alive"] = False
         self.window.characters["Dave"]["alive"] = False
-        self.window.run_conversation_phase()
+        self.window.run_conversation_phase(night_complete=True)
         self.assertTrue(self.window.game_over)
         self.assertEqual(sum(event.source == "Photograph" for event in self.window.public_events), 1)
         self.assertIn(photo.public_description(), self.window.output_area.toPlainText())

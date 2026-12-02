@@ -360,7 +360,8 @@ class NightArrivalIntegrationTests(unittest.TestCase):
 
     def test_hidden_dead_actor_is_not_disclosed_by_outside_tactical_target_control(self):
         self.hidden_dead_target_night()
-        self.assertEqual(self.window.night_target.count(), 0)
+        self.assertEqual(self.window.night_target.count(), 1)
+        self.assertIsNone(self.window.night_target.currentData())
         self.assertFalse(self.window.night_target.isVisible())
         self.assertTrue(self.window.night_action_buttons['attack'].isHidden())
         self.assertNotIn('trap: Dave died.', '\n'.join(self.history()))
@@ -368,8 +369,9 @@ class NightArrivalIntegrationTests(unittest.TestCase):
     def test_hidden_dead_actor_is_not_a_remote_target_when_entering_another_room(self):
         self.hidden_dead_target_night()
         self.enter('Kitchen')
-        self.assertEqual(self.window.night_target.count(), 1)
-        self.assertEqual(self.window.night_target.currentData(), self.window.body_id('Hank'))
+        self.assertEqual(self.window.night_target.count(), 2)
+        self.assertIsNone(self.window.night_target.currentData())
+        self.assertGreaterEqual(self.window.night_target.findData(self.window.body_id('Hank')), 0)
         self.assertEqual(self.window.night_target.findData(self.window.body_id('Dave')), -1)
         self.assertEqual(self.window.night_attacks, [])
         self.assertTrue(self.window.night_action_buttons['attack'].isHidden())
@@ -379,6 +381,8 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.open_night(normal=False)
         self.equip('blackmagic')
         self.enter('Kitchen')
+        self.window.night_controlled.setCurrentIndex(
+            self.window.night_controlled.findData(self.window.body_id('Dave')))
         self.act('attack', 'Hank')
         attack, = self.window.night_attacks
         self.assertEqual((attack['attacker_label'], attack['target_label']), ('Dave','Hank'))
