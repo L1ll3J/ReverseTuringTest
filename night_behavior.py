@@ -518,12 +518,17 @@ class NightBehavior:
         compelled = self.compelled_attack_records(attack, observer_body)
         if compelled is not None:
             account = compelled[1]
-        elif attack['weapon_id'] == 'stopwatch':
+        elif attack['weapon_id'] == 'stopwatch' and observer_body != attack['target_body_id']:
             account = f'At {time}, I remember a struggle involving {killer} and {target} in the {room}, but its details are blurred.'
         elif attack['weapon_id'] == 'c4':
-            account = f'At {time}, an explosion struck the {room}.'
+            outcome = 'died in' if attack['killed'] else 'survived'
+            account = f'At {time}, an explosion struck the {room}. {target} {outcome} the blast.'
         elif attack['weapon_id'] == 'voodoo':
             account = f'At {time}, I saw {killer} stab {target} in the {room}.'
+            if attack.get('voodoo_outcome') == 'mirrored':
+                account += f' {target} survived. Afterwards, {killer} also looked exactly like {target}.'
+            elif attack['killed']:
+                account += f" Afterwards, {attack['corpse_name']}'s body was lying dead there, and {target} was alive."
         else:
             verb = 'kill' if attack['killed'] else 'attack'
             account = f'At {time}, I saw {killer} {verb} {target} in the {room}.'
