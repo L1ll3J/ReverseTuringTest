@@ -3894,9 +3894,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def complete_night_aftermath(self):
         self.update_witness_memories(None)
-        if self.check_victory(night_complete=True):
-            return
-        self.run_conversation_phase()
+        self.run_conversation_phase(night_complete=True)
 
     def process_pocket_discoveries(self):
         if self.identity_state is None:
@@ -5009,7 +5007,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
     def end_game(self):
         self.append_output_text("Game Over. Thanks for playing!\n")
 
-    def run_conversation_phase(self):
+    def run_conversation_phase(self, *, night_complete=False):
         if self.game_over:
             return
         self.cancel_item_offer()
@@ -5059,7 +5057,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         for record in self.public_event_display_records:
             if record.round_number == self.round_number:
                 self.message_log.append_record(record)
-        if self.check_victory():
+        if self.check_victory(night_complete=night_complete):
             return
         self.advance_love_histories(discussion=True)
         self.current_conversation = []

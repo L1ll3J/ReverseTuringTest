@@ -67,8 +67,10 @@ class FinalOutcomeTests(unittest.TestCase):
         self.press('attack')
         self.assertFalse(self.window.game_over)
         self.assertTrue(self.window.characters['Dave']['alive'])
+        self.window.run_conversation_loop.reset_mock()
         self.finish()
         self.assertTrue(self.window.game_over)
+        self.window.run_conversation_loop.assert_not_called()
         self.assertEqual(self.window.result_panel.stars.score, 4)
         self.assertIn('Dave', self.window.result_panel.narrative.text())
         self.assertIn('run', self.window.result_panel.narrative.text())
@@ -82,8 +84,10 @@ class FinalOutcomeTests(unittest.TestCase):
         self.assertFalse(self.window.game_over)
         self.enter('Library')
         self.press('attack')
+        self.window.run_conversation_loop.reset_mock()
         self.finish()
         self.assertTrue(self.window.game_over)
+        self.window.run_conversation_loop.assert_not_called()
         self.assertEqual(self.window.result_panel.stars.score, 5)
 
     def test_c4_can_kill_both_final_people_at_once(self):
