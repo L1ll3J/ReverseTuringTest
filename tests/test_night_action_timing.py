@@ -34,8 +34,8 @@ class NightTimingTests(unittest.TestCase):
             w.resolve_guest_entry(event)
         w.night_arrivals.cursor = len(w.night_arrivals.events)
         self.stack.enter_context(patch.object(w.ai_runtime, "react_night", side_effect=
-            lambda context, situation, **kw: NightReaction("leave", "Attic" if "Attic" in situation.destinations else situation.destinations[0], False)
-            if situation.must_leave else NightReaction("stay", None, False)))
+            lambda context, situation, **kw: NightReaction("leave", ("Attic" if "Attic" in situation.destinations else situation.destinations[0],), None)
+            if situation.must_leave else NightReaction("stay", (), None)))
         self.enter("Kitchen")
 
     def test_correct_pursuit_catches_witness_after_first_escape(self):

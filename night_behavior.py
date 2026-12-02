@@ -475,7 +475,7 @@ class NightBehavior:
         contexts = {}
         for ticket in pending:
             room = self.night_location(ticket.body_id)
-            situation = NightSituation(self._night_world_minute, room, self.reaction_destinations(ticket),
+            situation = NightSituation(self._night_world_minute, room, self.unoccupied_night_destinations(ticket),
                 tuple(name for body, _, name in self.night_people(room) if body != ticket.body_id),
                 '\n'.join(trigger.text for trigger in ticket.triggers),
                 ticket.must_leave and room is not None)
@@ -498,19 +498,24 @@ class NightBehavior:
                     and not self.game_over and self.night_activity is activity and self.identity_state == identity
                     and self._night_world_minute == minute)
         def ready(reactions):
+            committed = []
             for ticket in pending:
                 reaction = reactions[ticket.ticket_id]
                 if reaction.action == 'leave':
                     destinations = self.unoccupied_night_destinations(ticket)
                     desired = next((room for room in reaction.room_order if room in destinations), None)
-                    if desired is not None:
-                        source = self.night_location(ticket.body_id)
-                        activity.queue_move(ticket, source, desired, minute)
-                        self.night_arrivals.destinations[ticket.body_id] = desired
+                    if desired is None:
+                        # Another simultaneous decision reserved the remaining space.
+                        # Keep this decision pending and ask against refreshed legal choices.
+                        continue
+                    source = self.night_location(ticket.body_id)
+                    activity.queue_move(ticket, source, desired, minute)
+                    self.night_arrivals.destinations[ticket.body_id] = desired
+                committed.append(ticket)
                 activity.acknowledge(ticket)
                 self._night_reacted_at[ticket.mind_id] = minute
-            # New speech belongs after every frozen ticket has been acknowledged.
-            for ticket in pending:
+            # New speech belongs after the committed frozen tickets are acknowledged.
+            for ticket in committed:
                 reaction = reactions[ticket.ticket_id]
                 if reaction.utterance is not None and not self.item_rules.is_muffled(ticket.body_id):
                     self.commit_room_speech(ticket.body_id, reaction.utterance, ticket.ticket_id + ':speech', minute)

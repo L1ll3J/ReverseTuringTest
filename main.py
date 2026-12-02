@@ -1490,6 +1490,14 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                     history, experiences=history.experiences.forget_recollections(self.round_number))
         self.npc_recall_public_event_start = len(self.public_events)
         self.npc_recall_dialogue_start = len(self.public_dialogue)
+        if hasattr(self, '_night_local_dialogue'):
+            self._night_local_dialogue = {mind: lines for mind, lines in self._night_local_dialogue.items()
+                                          if mind == self.player_owner_id}
+            self._night_public_dialogue = ()
+            self._night_public_events = ()
+        activity = getattr(self, 'night_activity', None)
+        if activity is not None:
+            activity.forget_observations()
         self.night_memory_views = ()
         self.pending_direct_reply = None
         self.invalidate_prepared_turn("npc_recollections_cleared", changed=True)

@@ -20,25 +20,34 @@ class RoomSpeechPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(16)
+        family = body_font.family().replace('"', '')
+        size = f'{body_font.pixelSize()}px' if body_font.pixelSize() > 0 else f'{body_font.pointSizeF():g}pt'
+        body_style = f'font-family:"{family}"; font-size:{size};'
+        title_family = title_font.family().replace('"', '')
+        title_size = f'{title_font.pixelSize()}px' if title_font.pixelSize() > 0 else f'{title_font.pointSizeF():g}pt'
         audience = QLabel('Within earshot: ' + ', '.join(listeners))
+        audience.setStyleSheet(body_style + "color:#bbb;")
         audience.setTextFormat(Qt.PlainText)
         audience.setWordWrap(True)
         audience.setFont(body_font)
         layout.addWidget(audience)
         self.editor = QPlainTextEdit()
         self.editor.setFont(body_font)
+        self.editor.setStyleSheet(body_style)
         self.editor.setPlaceholderText('What will you say?')
         self.editor.setAccessibleName('Words spoken to this room')
         self.editor.setMinimumHeight(120)
         layout.addWidget(self.editor, 1)
         self.counter = QLabel()
         self.counter.setFont(body_font)
+        self._body_style = body_style
         layout.addWidget(self.counter)
         buttons = QHBoxLayout()
         self.cancel_button = QPushButton('Cancel')
         self.send_button = QPushButton('Say this - 1 step / 1 minute')
         for button in (self.cancel_button, self.send_button):
             button.setFont(title_font)
+            button.setStyleSheet(f'font-family:"{title_family}"; font-size:{title_size};')
             button.setMinimumHeight(48)
             button.setCursor(Qt.PointingHandCursor)
             button.setAutoDefault(False)
@@ -56,7 +65,7 @@ class RoomSpeechPage(QWidget):
         text = self.editor.toPlainText()
         count = len(text)
         self.counter.setText(f'{count}/{MAX_ROOM_SPEECH} characters')
-        self.counter.setStyleSheet('color:#dd8c80;' if count > MAX_ROOM_SPEECH else 'color:#999;')
+        self.counter.setStyleSheet(self._body_style + ('color:#dd8c80;' if count > MAX_ROOM_SPEECH else 'color:#999;'))
         self.send_button.setEnabled(bool(text.strip()) and count <= MAX_ROOM_SPEECH)
 
     def _submit(self):

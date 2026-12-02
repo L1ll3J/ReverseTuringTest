@@ -228,6 +228,14 @@ class NightActivity:
                 self._cancelled_transits.add(event_id)
                 del self._transits[event_id]
 
+    def forget_observations(self):
+        """Forget recalled causes and unsaid accounts while physical travel continues."""
+        self._observed.clear()
+        self._facts.clear()
+        self._pending.clear()
+        self._tickets.clear()
+        self._sharing.clear()
+
     def moves_used(self, mind_id) -> int:
         """Count departures already committed, including an extra emergency escape."""
         _identifier(mind_id)
