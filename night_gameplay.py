@@ -49,6 +49,13 @@ class NightGameplay:
         layout = QVBoxLayout(self.night_actions_panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
+        self.night_controlled_label = QLabel('Person to control')
+        layout.addWidget(self.night_controlled_label)
+        self.night_controlled = GameComboBox()
+        self.night_controlled.setAccessibleName('Person to control')
+        layout.addWidget(self.night_controlled)
+        self.night_target_label = QLabel('Victim')
+        layout.addWidget(self.night_target_label)
         self.night_target = GameComboBox()
         self.night_target.setAccessibleName('Person in your room')
         layout.addWidget(self.night_target)
@@ -62,6 +69,8 @@ class NightGameplay:
                                 'QPushButton:disabled { color:#666; border-color:#222; }')
             layout.addWidget(button)
             self.night_action_buttons[kind] = button
+        self.night_controlled.currentIndexChanged.connect(self.update_controlled_attack_choice)
+        self.night_target.currentIndexChanged.connect(self.update_controlled_attack_choice)
         self.house_sidebar_layout.insertWidget(1, self.night_actions_panel)
 
     def tactical_available(self):
@@ -94,16 +103,33 @@ class NightGameplay:
         stamp = (self.run_id, self.round_number, clock.remaining, clock.location)
         self.loiter_button.clicked.connect(lambda: self.tactical_action('wait', stamp))
         selected = self.night_target.currentData()
+        controlled = self.night_controlled.currentData()
+        weapon = self.tactical_weapon()
+        self.night_target.blockSignals(True)
+        self.night_controlled.blockSignals(True)
         self.night_target.clear()
+        self.night_controlled.clear()
+        if weapon == 'blackmagic':
+            self.night_target.addItem('Choose a victim...', None)
+            self.night_controlled.addItem('Choose a person...', None)
         occupants = [name for name in self.room_assignments.get(clock.location, ())
                      if name != self.player_name and self.characters.get(name, {}).get('alive')]
         for name in occupants:
             self.night_target.addItem(self.display_actor(name), self.body_id(name))
+            if weapon == 'blackmagic':
+                self.night_controlled.addItem(self.display_actor(name), self.body_id(name))
         index = self.night_target.findData(selected)
         if index >= 0:
             self.night_target.setCurrentIndex(index)
+        control_index = self.night_controlled.findData(controlled)
+        if control_index >= 0:
+            self.night_controlled.setCurrentIndex(control_index)
+        self.night_target.blockSignals(False)
+        self.night_controlled.blockSignals(False)
         self.night_target.setVisible(bool(occupants))
-        weapon = self.tactical_weapon()
+        self.night_target_label.setVisible(bool(occupants) and weapon == 'blackmagic')
+        self.night_controlled.setVisible(weapon == 'blackmagic')
+        self.night_controlled_label.setVisible(weapon == 'blackmagic')
         labels = {'attack': 'Attack - 1' if weapon == 'knife' else 'Attack - ' + str(3 if weapon in ('stopwatch','voodoo') else 2),
                   'bonus_attack': 'Extra attack (Drive)', 'cleanup': 'Clean blood - 2',
                   'plant': 'Plant C4 - 2', 'detonate': 'Detonate C4 - 1',
@@ -132,11 +158,25 @@ class NightGameplay:
             except TypeError:
                 pass
             button.clicked.connect(lambda _checked=False, action=kind, token=stamp: self.tactical_action(action, token))
+        self.update_controlled_attack_choice()
         self.night_actions_panel.show()
         for room, button in self.room_buttons.items():
             button.setEnabled(enabled and room in self.night_rooms and clock.can_perform('move', room=room))
         self.update_room_button_states()
         self.update_inventory_button()
+
+    def update_controlled_attack_choice(self, *_):
+        clock = getattr(self, 'tactical_night', None)
+        if clock is None or self.tactical_weapon() != 'blackmagic':
+            return
+        occupants = {self.body_id(name) for name in self.room_assignments.get(clock.location, ())
+                     if self.characters.get(name, {}).get('alive')}
+        actor, target = self.night_controlled.currentData(), self.night_target.currentData()
+        valid = actor in occupants and target in occupants and actor != target
+        button = self.night_action_buttons['attack']
+        button.setVisible(len(occupants) >= 2 and clock.can_perform('attack', weapon_id='blackmagic'))
+        button.setEnabled(self.tactical_available() and valid and clock.can_perform('attack', weapon_id='blackmagic'))
+        button.setToolTip('Choose two different people in your room.' if not valid else '')
 
     def advance_night_world(self, until, continuation=None):
         self.advance_reactive_world(until, continuation)
@@ -220,8 +260,11 @@ class NightGameplay:
         if kind in ('attack', 'bonus_attack'):
             if target not in occupants or weapon in ('love','c4') and kind == 'attack':
                 return
-            if weapon == 'blackmagic' and kind == 'attack' and len(occupants) < 2:
-                return
+            if weapon == 'blackmagic' and kind == 'attack':
+                controlled_body = self.night_controlled.currentData()
+                controlled = self.label_for_body(controlled_body) if controlled_body is not None else None
+                if controlled not in occupants or controlled == target:
+                    return
         if kind == 'socialize' and not occupants:
             return
         if kind == 'bonus_attack':
@@ -244,7 +287,7 @@ class NightGameplay:
                 attack_weapon = weapon
             attacker = None
             if attack_weapon == 'blackmagic':
-                attacker = next(name for name in occupants if name != target)
+                attacker = controlled
             attacker_name = self.perceived_actor(attacker) if attacker is not None else None
             target_name = self.perceived_actor(target)
             sound = SoundKind.CRY if attack_weapon == 'knife' and not self.item_rules.is_muffled(target_body) else SoundKind.STRUGGLE

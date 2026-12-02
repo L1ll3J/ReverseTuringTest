@@ -30,8 +30,11 @@ class RoomObservation:
     observed_at: str | None = None
     light_on: bool | None = None
     occupied_unknown: bool = False
+    crime_scene: bool = False
 
     def __post_init__(self):
+        if type(self.crime_scene) is not bool:
+            raise TypeError("Crime-scene status must be a boolean")
         if type(self.occupied_unknown) is not bool:
             raise TypeError("Anonymous occupancy must be a boolean")
         if self.room_id not in ROOM_LABELS:
@@ -106,7 +109,9 @@ def observation_text(observation: RoomObservation) -> str:
         lines.append("Others may be present.")
     if observation.light_on is not None:
         lines.append("Light observed " + ("on." if observation.light_on else "off."))
-    if not observation.available:
+    if observation.crime_scene:
+        lines.append("Crime scene: closed tonight.")
+    elif not observation.available:
         lines.append("Unavailable.")
     return "\n".join(lines)
 
@@ -197,6 +202,30 @@ class RoomButton(QAbstractButton):
             p.fillPath(self.local_path, QColor(255, 255, 255, 32 if self.hasFocus() else 22))
         elif not self.isEnabled():
             p.fillPath(self.local_path, QColor(0, 0, 0, 45))
+        if observation.crime_scene:
+            p.save()
+            p.setClipPath(self.local_path)
+            bounds = self.local_path.boundingRect()
+            p.translate(bounds.center())
+            p.rotate(-9)
+            width = bounds.width() * 1.3
+            height = max(10., min(22., bounds.height() * .12))
+            p.fillRect(QRectF(-width / 2, -height / 2, width, height), QColor('#bba96e'))
+            for offset in range(-int(width), int(width), 20):
+                stripe = QPolygonF([QPointF(offset, -height / 2), QPointF(offset + 7, -height / 2),
+                                    QPointF(offset + height + 7, height / 2), QPointF(offset + height, height / 2)])
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor('#242219'))
+                p.drawPolygon(stripe)
+            label = QRectF(-min(width * .36, 62), -height / 2, min(width * .72, 124), height)
+            p.fillRect(label, QColor('#bba96e'))
+            font = QFont(self.font())
+            font.setPixelSize(max(8, int(height * .6)))
+            font.setBold(True)
+            p.setFont(font)
+            p.setPen(QColor('#161510'))
+            p.drawText(label, Qt.AlignCenter, 'CRIME SCENE')
+            p.restore()
 
 
 class HouseView(QWidget):

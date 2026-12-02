@@ -178,8 +178,10 @@ class TacticalWeaponContracts(unittest.TestCase):
         self.open_night("blackmagic")
         self.enter("Attic")
         self.assertFalse(self.window.night_action_buttons["attack"].isEnabled())
-        self.assertEqual(self.window.night_target.count(), 1)
+        self.assertEqual(self.window.night_target.count(), 2)
         self.enter("Kitchen")
+        self.window.night_controlled.setCurrentIndex(
+            self.window.night_controlled.findData(self.window.body_id("Dave")))
         self.action("attack", "Hank")
         self.assertEqual(self.window.tactical_night.remaining, 2)
         self.assertFalse(self.window.characters["Hank"]["alive"])

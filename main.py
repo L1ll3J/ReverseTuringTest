@@ -2661,6 +2661,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             observed_at=self.house_view.observations[room_id].observed_at,
             light_on=self.house_view.observations[room_id].light_on,
             occupied_unknown=self.house_view.observations[room_id].occupied_unknown,
+            crime_scene=label in self.old_crime_scenes,
         ) for room_id, label in ROOM_LABELS.items())
         self.house_view.set_observations(records)
 
@@ -3035,14 +3036,17 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
         # Click behavior
         def on_card_click(_evt=None):
-            if self.tactical_night is not None and wpn["id"] != "pen":
+            if self.tactical_night is not None and wpn["id"] not in ("pen", "blackmagic"):
                 return
             if not interactive:
                 return
             if wpn["id"] == "pen":
                 self.open_pen_editor()
             elif wpn["id"] == "blackmagic":
-                self.open_blackmagic_dialog()
+                if self.tactical_night is not None:
+                    self.night_controlled.setFocus(Qt.MouseFocusReason)
+                else:
+                    self.open_blackmagic_dialog()
             elif wpn["id"] == "c4":
                 self.open_c4_dialog()
 
