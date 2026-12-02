@@ -881,7 +881,10 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.round_number, 2)
         self.assertIsNone(self.window.item_rules.speech_override(self.window.body_id("Dave")))
         memories = self.window.characters["Dave"]["experiences"]
-        self.assertEqual(memories[-1].text, MUFFLE_EXPIRED)
+        initial_texts = [record.text for record in memories]
+        self.assertEqual(initial_texts.count(MUFFLE_EXPIRED), 1)
+        outside = next(text for text in initial_texts if 'you were outside the house' in text)
+        self.assertLess(initial_texts.index(MUFFLE_EXPIRED), initial_texts.index(outside))
         event = next(event for event in self.window.night_arrivals.events
                      if event.body_id == self.window.body_id("Dave"))
         self.wait_for_room_arrivals(event.room)
