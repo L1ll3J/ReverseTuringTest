@@ -6,6 +6,7 @@ from typing import Mapping
 from xml.etree import ElementTree as ET
 
 from night_time import format_night_time, validate_night_minute
+from house_routes import HOUSE_EDGES, node_label
 
 
 @dataclass(frozen=True)
@@ -243,6 +244,14 @@ def _append_public_history(parent, history):
     section.extend(_public_history_element(record) for record in history)
 
 
+def house_layout_element():
+    root = ET.Element('house_layout')
+    for origin, destination in HOUSE_EDGES:
+        ET.SubElement(root, 'passage', {'from': node_label(origin),
+            'to': node_label(destination), 'two_way': 'true'})
+    return root
+
+
 def render_character_context(context: CharacterContext, *, include_dialogue: bool = True) -> str:
     history = _ordered_public_history(context.public_events, context.dialogue)
     root = ET.Element(
@@ -257,6 +266,7 @@ def render_character_context(context: CharacterContext, *, include_dialogue: boo
     for trait in context.persona:
         ET.SubElement(persona, "trait").text = trait
     _append_public_state(root, context.state)
+    root.append(house_layout_element())
     if context.vote_nominees is not None:
         nominees = ET.SubElement(root, "vote_nominees")
         for name in context.vote_nominees:

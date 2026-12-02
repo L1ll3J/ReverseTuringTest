@@ -16,6 +16,7 @@ from message_view import DisplayRecord, MessageLog
 from house_view import HouseView, RoomObservation, ROOM_LABELS, ARTWORK_SIZE
 from night_behavior import NightBehavior
 from night_gameplay import NightGameplay
+from night_intents import MovementIntentSlot
 from night_arrivals import NightArrivals, assign_guest_rooms, flight_destination, room_capacity
 from weapon_aftermath import (WeaponAftermath, NightFacts, OBJECT_NAMES, OBJECT_DESCRIPTIONS,
                               PUBLIC_FINDING, PRIVATE_FINDING)
@@ -149,6 +150,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.show_room_allocations = True  # Track mode for room allocation display
         self.active_workers = []
         self._preparation_pipelines = {}
+        self._night_movement_timer = QTimer(self)
+        self._night_movement_timer.setSingleShot(True)
+        self._night_movement_timer.timeout.connect(self.dispatch_deferred_night_movement)
         self.reset_run_state()
         self.trace = self.new_run_trace()
         self.development_trace_notice.connect(self.show_development_trace_notice)
@@ -207,6 +211,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def reset_run_state(self):
         """Start a clean run while retaining the window and session services."""
+        self._night_movement_timer.stop()
+        self._night_movement_resume_run = None
         self.player_name = ""
         self.characters = {}
         self.rooms = ["Attic", "Kitchen", "Library", "Basement", "Cellar"]
@@ -214,6 +220,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.room_assignments = {}
         self.night_arrivals = None
         self.tactical_night = None
+        self.night_movement_intents = MovementIntentSlot()
         self.night_activity = None
         self._night_work_busy = False
         self._night_known_alive_bodies = None
@@ -762,24 +769,34 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 or (self.phase == "action" and self.tactical_night is not None
                     and self.tactical_available() and self.tactical_night.can_perform("item"))))
 
+    def can_inspect_inventory(self):
+        return (self._loan_context is None and not self.game_over and self.player_alive
+                and self.phase in {'action', 'conversation'}
+                and self.pending_room_action is None)
+
     def update_inventory_button(self):
         if not hasattr(self, "inventory_button"):
             return
         count = len(self.inventory.entries)
         self.inventory_button.setText(f"Inventory  {count}" if count else "Inventory")
-        self.inventory_button.setEnabled(self.can_use_items())
-        if (not self.can_use_items() and self.inventory_page is not None
-                and self.overlay_host.current_page is self.inventory_page):
-            self.overlay_host.close_page()
+        self.inventory_button.setEnabled(self.can_inspect_inventory())
+        if self.inventory_page is not None and self.overlay_host.current_page is self.inventory_page:
+            if not self.can_inspect_inventory():
+                self.overlay_host.close_page()
+            elif not self.can_use_items():
+                for button in self.inventory_page.use_buttons.values():
+                    button.setEnabled(False)
+                self.inventory_page.show_feedback('Close and reopen Inventory to use items in the current scene.')
 
     def open_inventory(self):
-        if not self.can_use_items():
+        if not self.can_inspect_inventory():
             return
         current = self.overlay_host.current_page
         if ((current is not None and current is not self.inventory_page)
                 or self.separate_surface_open()):
             return
-        bodies = self.body_states()
+        usable = self.can_use_items()
+        bodies = self.body_states() if usable else ()
         targets = [(body.body_id, self.display_label(body.body_id)) for body in bodies if body.alive and body.is_npc]
         options = {
             "living_body": [(body.body_id, self.display_label(body.body_id)) for body in bodies if body.alive],
@@ -793,7 +810,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         options["inventory_item"] = [(entry.instance_id, ITEM_CATALOGUE[entry.item_id].name)
                                      for entry in self.inventory.entries if entry.item_id != "pocket_dimension"]
         scoped_targets = {}
-        if self.phase == "action":
+        if self.phase == "action" and usable:
             scoped_targets['night_roster'] = self.item_known_night_targets()
             local = {body for body, _ in self.item_night_snapshot() if _ == self.tactical_night.location}
             targets = [pair for pair in targets if pair[0] in local]
@@ -801,11 +818,22 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             options["npc_pair"] = targets
             options["living_body"] = [pair for pair in options["living_body"] if pair[0] in local]
             options["living_pair"] = options["living_body"]
-        page = InventoryPage(self.inventory.entries, ITEM_CATALOGUE, targets, self.use_inventory_item,
-                             can_use=self.can_use_items(), body_font=readable_body_font(),
+        stamp = self.night_movement_stamp() if self.phase == 'action' and self.tactical_night is not None else None
+        run, phase = self.run_id, self.phase
+        def use_current_item(*args, **kwargs):
+            if (self.overlay_host.current_page is not page
+                    or self.run_id != run or self.phase != phase or not self.can_use_items()
+                    or (stamp is not None and stamp != self.night_movement_stamp())):
+                page.show_feedback('Close and reopen Inventory to use items in the current scene.')
+                return False
+            return self.use_inventory_item(*args, **kwargs)
+        page = InventoryPage(self.inventory.entries, ITEM_CATALOGUE, targets, use_current_item,
+                             can_use=usable, body_font=readable_body_font(),
                              title_font=self.speaker_font, target_options=options, unavailable=unavailable,
                              scoped_targets=scoped_targets)
         self.inventory_page = page
+        if not usable:
+            page.show_feedback('You can inspect your items here. Close and reopen Inventory to use them in the current scene.')
         help_text = ("Using an item costs one night step. Physical interactions require everyone involved to be in your room."
                      if self.phase == "action" else "Keep items between nights. Use them while the discussion is waiting for you.")
         if current is not None:
@@ -1420,6 +1448,16 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         elif title == "Menu":
             self._esc_overlay = None
             self._esc_sound_btn = None
+        if (title in {'Inventory', 'Transcript', 'How to Play', 'Menu'}
+                and self.phase == 'action' and not self.game_over
+                and self.night_movement_intents.pending is not None):
+            self._night_movement_resume_run = self.run_id
+            self._night_movement_timer.start(0)
+
+    def dispatch_deferred_night_movement(self):
+        run, self._night_movement_resume_run = self._night_movement_resume_run, None
+        if run == self.run_id and self.phase == 'action' and not self.game_over:
+            self.drain_night_movement_intent()
 
     def add_public_event(self, text, source="Detective", display=True):
         self.invalidate_prepared_turn("public_event", changed=True)
@@ -1724,6 +1762,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.collect_ai_vote(character, vote)
 
     def closeEvent(self, event):
+        self._night_movement_timer.stop()
+        self._night_movement_resume_run = None
         restarting = self.phase == "restarting"
         if not restarting:
             self.save_player_name_preference()
@@ -2367,7 +2407,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.weapon_action_panel.setLayout(QVBoxLayout())
         self.weapon_action_panel.layout().setContentsMargins(0, 0, 0, 0)
         self.weapon_action_panel.layout().setSpacing(0)
-        self.house_sidebar_layout.insertWidget(2, self.weapon_action_panel)
+        self.house_sidebar_layout.insertWidget(
+            self.house_sidebar_layout.indexOf(self.house_view.info_panel) + 1, self.weapon_action_panel)
         self.room_buttons_widget.installEventFilter(self)
         QTimer.singleShot(0, self.position_weapon_panel)
 
@@ -3268,7 +3309,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self._room_choice_in_progress = False
         self.room_assignments = {room: [] for room in self.rooms}
         self.house_view.reset_observations(tuple(
-            RoomObservation(room_id, unknown_remainder=not self.show_room_allocations) for room_id in ROOM_LABELS))
+            RoomObservation(room_id, unknown_remainder=True) for room_id in ROOM_LABELS))
         self.rooms_visited = []
         self.new_crime_scenes = []
         self.had_to_change_rooms = False
@@ -3282,10 +3323,6 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if self.phase != "action" or self.game_over:
             return
         self.refresh_known_equipment()
-        if self.show_room_allocations:
-            assignments = "\n".join(f"{room}: {', '.join(self.room_actor_labels(room, names)) or 'EMPTY'}"
-                                     for room, names in self.room_assignments.items() if room in self.night_rooms)
-            self.record_history("Initial room arrivals;\n" + assignments)
         self.build_weapon_action_panel()
         self.apply_weapon_gating()
         self.layout.activate()
@@ -5410,7 +5447,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def night_weapon_targets(self):
         """Use the player's night roster without probing undisclosed deaths."""
-        if not self.show_room_allocations and self._night_known_alive_bodies is not None:
+        if self._night_known_alive_bodies is not None:
             bodies = self._night_known_alive_bodies
         else:
             bodies = tuple(body.body_id for body in self.body_states() if body.is_npc and body.alive)

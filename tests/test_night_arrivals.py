@@ -7,10 +7,43 @@ from npc_items import NPCItemState
 
 
 class NightArrivalsTests(unittest.TestCase):
+    def test_default_night_starts_empty_with_opening_grace_and_stable_schedule(self):
+        placements = {f"body:{i}": room for i, room in enumerate(("Attic", "Kitchen", "Library", "Basement", "Cellar"))}
+        state = NightArrivals(1, placements, rng=random.Random(12))
+        repeat = NightArrivals(1, placements, rng=random.Random(12))
+        self.assertEqual((state.initial_count, state.cursor, state.player_start_minute, state.minute), (0, 0, 1140, 1140))
+        self.assertEqual((state.initial, state.arrived), ((), ()))
+        self.assertEqual(state.events, repeat.events)
+        self.assertTrue(1150 <= state.events[0].minute <= 1160)
+        self.assertTrue(all(30 <= later.minute - earlier.minute <= 70
+                            for earlier, later in zip(state.events, state.events[1:])))
+        self.assertLess(state.events[-1].minute, 1500)
+        event = state.advance("first")
+        self.assertIs(state.advance("first"), event)
+        self.assertEqual((state.cursor, state.events), (1, repeat.events))
+
+    def test_full_house_schedule_preserves_gaps_before_deadline(self):
+        placements = {f"body:{index}": room for index, room in enumerate(
+            ("Attic", "Attic", "Kitchen", "Kitchen", "Library", "Library", "Basement", "Basement", "Cellar", "Cellar"))}
+        for seed in range(30):
+            state = NightArrivals(1, placements, rng=random.Random(seed))
+            self.assertTrue(1150 <= state.events[0].minute <= 1160)
+            self.assertTrue(all(30 <= later.minute - earlier.minute <= 70
+                                for earlier, later in zip(state.events, state.events[1:])))
+            self.assertLess(state.events[-1].minute, 1500)
+
+    def test_empty_night_and_explicit_later_player_start(self):
+        empty = NightArrivals(1, {})
+        self.assertEqual((empty.minute, empty.initial, empty.complete), (1140, (), True))
+        later = NightArrivals(1, {"one": "Kitchen"}, player_start_minute=1200)
+        self.assertTrue(1210 <= later.events[0].minute <= 1220)
+        with self.assertRaises(ValueError):
+            NightArrivals(1, {"one": "Kitchen"}, deadline_minute=1145)
+
     def test_initial_guests_timestamps_and_stable_body_ids(self):
         placements = {f'body:{index}': room for index, room in enumerate(('Attic','Attic','Kitchen','Library','Cellar'))}
-        first = NightArrivals(3, placements, rng=random.Random(12), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
-        repeat = NightArrivals(3, placements, rng=random.Random(12), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
+        first = NightArrivals(3, placements, rng=random.Random(12), initial_count=2, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
+        repeat = NightArrivals(3, placements, rng=random.Random(12), initial_count=2, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
         self.assertEqual(first.events, repeat.events)
         self.assertIn(len(first.initial), (1, 2, 3))
         self.assertEqual(set(event.body_id for event in first.events), set(placements))

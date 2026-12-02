@@ -549,6 +549,8 @@ class ItemIntegrationTests(unittest.TestCase):
                     boxes[-1].setCurrentText("Jerry" if weapon_id == "blackmagic" else "Cellar")
                 save = next(button for button in editor.findChildren(QPushButton) if button.text() == "Save")
                 before = configuration()
+                close = next(button for button in editor.findChildren(QPushButton) if button.text() == "X")
+                QTest.mouseClick(close, Qt.LeftButton)
                 QTest.mouseClick(self.window.room_buttons["Basement"], Qt.LeftButton)
                 offer = self.window.item_drafts.pending_offer
                 self.assertIsNone(offer)
@@ -620,6 +622,8 @@ class ItemIntegrationTests(unittest.TestCase):
         editor = self.window._weapon_windows["pen"]
         editor.findChild(QTextEdit).setPlainText("Stale replacement")
         save = next(button for button in editor.findChildren(QPushButton) if button.text() == "Save")
+        close = next(button for button in editor.findChildren(QPushButton) if button.text() == "X")
+        QTest.mouseClick(close, Qt.LeftButton)
         QTest.mouseClick(self.window.room_buttons["Basement"], Qt.LeftButton)
         self.assertIsNone(self.window.draft_page)
         self.assertIsNone(self.window.pending_room_action)
@@ -881,7 +885,10 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.round_number, 2)
         self.assertIsNone(self.window.item_rules.speech_override(self.window.body_id("Dave")))
         memories = self.window.characters["Dave"]["experiences"]
-        self.assertEqual(memories[-1].text, MUFFLE_EXPIRED)
+        initial_texts = [record.text for record in memories]
+        self.assertEqual(initial_texts.count(MUFFLE_EXPIRED), 1)
+        outside = next(text for text in initial_texts if 'you were outside the house' in text)
+        self.assertLess(initial_texts.index(MUFFLE_EXPIRED), initial_texts.index(outside))
         event = next(event for event in self.window.night_arrivals.events
                      if event.body_id == self.window.body_id("Dave"))
         self.wait_for_room_arrivals(event.room)
@@ -1008,6 +1015,8 @@ class ItemIntegrationTests(unittest.TestCase):
         old_statement = self.window.public_dialogue[-1]
         self.window.phase = "weapon_select"
         self.night("voodoo", settled=True)
+        while isinstance(self.window.overlay_host.current_page, game.UnlockPage):
+            self.window.overlay_host.current_page.continue_button.click()
         self.window.choose_room("Attic")
         self.settle_offer()
         self.attack("Dave")
@@ -1216,6 +1225,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.give("banana", "Jerry")
         self.window.phase = "weapon_select"
         self.night(settled=True)
+        while isinstance(self.window.overlay_host.current_page, game.UnlockPage):
+            self.window.overlay_host.current_page.continue_button.click()
         for name in ("Hank", "Owen", "Debra"):
             self.window.characters[name]["alive"] = False
         self.window.choose_room("Attic")

@@ -285,7 +285,7 @@ class AppearanceRoutingTests(unittest.TestCase):
         self.assertEqual(self.window.house_view.observations["kitchen"].known_names, labels)
         self.assertEqual(button.accessibleDescription(), detail)
 
-    def test_normal_initial_identical_occupants_have_distinct_observed_labels(self):
+    def test_normal_identical_occupants_are_distinguished_only_after_actual_observation(self):
         self.clone("Dave")
         for name in ("Dave", "Debra"):
             entry = self.window.inventory.grant("room_reservation")
@@ -296,6 +296,11 @@ class AppearanceRoutingTests(unittest.TestCase):
         self.window.rooms_visited = ["Kitchen"]
         self.start_planned_night({"Kitchen": ["Dave", "Debra"], "Attic": ["Jerry"],
                                   "Library": ["Hank"], "Basement": ["Owen"], "Cellar": []}, initial_count=2)
+        self.assertFalse(self.window.house_view.observations["kitchen"].known_names)
+        self.assertTrue(self.window.house_view.observations["kitchen"].unknown_remainder)
+        if self.window.item_drafts is not None and self.window.item_drafts.pending_offer is not None:
+            self.window.skip_item_offer(self.window.item_drafts.pending_offer.offer_id)
+        self.window.room_buttons["Kitchen"].click()
         observation = self.window.house_view.observations["kitchen"]
         self.assertEqual(set(observation.known_names), {"Debra #1", "Debra #2"})
         self.assertFalse(observation.unknown_remainder)

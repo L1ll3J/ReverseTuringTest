@@ -12,6 +12,7 @@ from items import DraftState
 from night_arrivals import NightArrivals
 from night_decisions import NightReaction
 from npc_items import NPCItemState
+from unlock_ui import UnlockPage
 
 
 class KnifeCleanupTests(unittest.TestCase):
@@ -52,6 +53,9 @@ class KnifeCleanupTests(unittest.TestCase):
         self.app.processEvents()
 
     def enter(self, room, *, accept=True):
+        page = self.window.overlay_host.current_page
+        if isinstance(page, UnlockPage):
+            page.continue_button.click()
         self.window.room_buttons[room].click()
         offer = self.window.item_drafts.pending_offer
         if accept and offer is not None:

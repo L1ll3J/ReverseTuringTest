@@ -11,9 +11,10 @@ from night_planning import booking_text, make_batch, make_plan_context, project_
 from night_decisions import NightPlan, NightReaction, NightSituation
 from night_perceptions import SoundEvent, SoundKind, SoundObserver, project_sound
 from night_time import EVENING_START, format_night_time, clock_time_in_night
+from night_route_world import NightRouteWorld
 
 
-class NightBehavior:
+class NightBehavior(NightRouteWorld):
     def submit_night_decision(self, operation, on_success, status, *, guard=None, trace_task="night_decision"):
         self.start_ai_request(operation, on_success, status, trace_task=trace_task,
                               context_guard=guard, allow_required_reply=True)
@@ -233,6 +234,8 @@ class NightBehavior:
         self._night_world_minute = self.night_arrivals.start_minute
         self.night_arrivals.cursor = 0
         self.night_arrivals.set_clock(self._night_world_minute)
+        self.initialize_outdoor_world()
+        self.initialize_route_journal()
 
     def remember_night_record(self, mind, event_id, text, source, *, body_id=None):
         receipt = event_id, mind, source
@@ -268,10 +271,7 @@ class NightBehavior:
 
     def night_location(self, body):
         if body == self.body_id(self.player_name):
-            if self.night_arrivals is not None:
-                return self.night_arrivals.committed_room
-            clock = getattr(self, 'tactical_night', None)
-            return clock.location if clock is not None else None
+            return self.night_arrivals.committed_room if self.night_arrivals is not None else None
         label = self.label_for_body(body)
         return next((room for room, names in self.room_assignments.items() if label in names), None)
 
@@ -337,28 +337,26 @@ class NightBehavior:
         return format_night_time(minute)
 
     def player_observes_night_room(self, room, minute):
-        if minute < self.night_arrivals.player_start_minute:
-            return self.show_room_allocations
-        return (self.player_alive and not getattr(self, "_night_player_in_transit", False)
-                and self.night_arrivals.committed_room == room)
+        return (minute >= self.night_arrivals.player_start_minute and self.player_alive and not getattr(self, "_night_player_in_transit", False)
+                and room is not None and self.night_arrivals.committed_room == room)
 
     def resolve_guest_entry(self, event, *, observed=False, outside=False):
         if event.event_id in self._arrival_entry_events:
             return self.game_over
         self._arrival_entry_events.add(event.event_id)
+        self.settle_planned_arrival(event.event_id, "completed")
         guest = self.label_for_body(event.body_id)
         if not self.characters.get(guest, {}).get('alive'):
             return self.game_over
         room, minute = event.room, event.minute
+        for names in self.room_assignments.values():
+            if guest in names:
+                names.remove(guest)
         self._night_outside.discard(event.body_id)
         if guest not in self.room_assignments[room]:
             self.room_assignments[room].append(guest)
         self.remember_arrival(event.event_id + ':entry', event.body_id,
             f'At {event.time}, you entered the {room}.', source='eyewitness')
-        if outside:
-            self.remember_arrival(event.event_id + ':outside', event.body_id,
-                f'At {event.time}, you saw {self.perceived_actor(self.player_name)} outside the house as you {event.route}. They glanced towards you.',
-                source='eyewitness')
         self.remember_room_entry(event.event_id, event.body_id, room, event.time)
         if observed:
             self.project_arrival(event)
@@ -377,6 +375,8 @@ class NightBehavior:
         self.night_arrival_resolved.emit({'arrival': event, 'room': room,
                                          'corpse_body_ids': tuple(self.night_corpses(room))})
         self.trace_action('night_arrival_resolved', arrival=event, room=room, observed=observed)
+        if event.body_id not in self._camera_checked:
+            self._camera_due[event.body_id] = max(self.night_arrivals.player_start_minute, minute + 5)
         self.update_room_button_states()
         return False
 
@@ -402,6 +402,7 @@ class NightBehavior:
 
     def forget_night_recollections(self):
         """Remove learned knowledge, then perceive only the current physical scene."""
+        self.mark_route_recall_boundary()
         for field in ('_night_personal_dead', '_night_known_names', '_night_bad_rooms'):
             previous = getattr(self, field, {})
             setattr(self, field, {mind: value for mind, value in previous.items()
@@ -439,7 +440,7 @@ class NightBehavior:
         utterance = utterance.strip()
         name = self.perceived_name(body)
         time = self.format_night_time(minute)
-        place = room or 'outside of the house'
+        place = f'in the {room}' if room is not None else 'outside the house'
         self.public_history_order += 1
         line = DialogueLine(self.round_number, name, utterance, speaker_mind_id=mind,
                             public_order=self.public_history_order, minute=minute, room=room or "Outside")
@@ -448,8 +449,8 @@ class NightBehavior:
             self._night_local_dialogue = local = {}
         heard_by_player = False
         for listener_body, listener_mind, _ in people:
-            text = (f'At {time}, you said in the {place}: "{utterance}"' if listener_mind == mind
-                    else f'At {time}, {name} said in the {place}: "{utterance}"')
+            text = (f'At {time}, you said {place}: "{utterance}"' if listener_mind == mind
+                    else f'At {time}, {name} said {place}: "{utterance}"')
             # Player history is speech, not a duplicate prose memory plus speech.
             if listener_mind == self.player_owner_id:
                 self._night_observation_receipts.add((event_id, listener_mind, 'room_speech'))
@@ -486,7 +487,8 @@ class NightBehavior:
 
     def process_night_reactions(self):
         pending = []
-        travelling = {transit.mind_id for transit in self.night_activity.transits}
+        travelling = ({transit.mind_id for transit in self.night_activity.transits}
+                      | set(self._night_planned_minds.values()))
         for ticket in self.night_activity.pending_tickets():
             handle = self.label_for_body(ticket.body_id)
             if (ticket.mind_id == self.player_owner_id or not self.characters.get(handle, {}).get('alive')
@@ -536,6 +538,7 @@ class NightBehavior:
                         continue
                     source = self.night_location(ticket.body_id)
                     activity.queue_move(ticket, source, desired, minute)
+                    self.cancel_planned_arrival(ticket.body_id)
                     self.night_arrivals.destinations[ticket.body_id] = desired
                 committed.append(ticket)
                 activity.acknowledge(ticket)
@@ -557,13 +560,16 @@ class NightBehavior:
                 or self.identity_state.mind_for_body(transit.body_id) != transit.mind_id):
             self.night_activity.cancel(transit.mind_id)
             return
+        self.cancel_planned_arrival(transit.body_id)
+        self.register_route_journey(transit.event_id, transit.body_id, transit.source_room,
+                                    transit.destination, transit.depart_minute, transit.arrival_minute)
         self.close_tea_interval(transit.depart_minute, leaving_body=transit.body_id)
         name = self.label_for_body(transit.body_id)
         appearance = self.perceived_name(transit.body_id)
         room, minute = transit.source_room, transit.depart_minute
         time = self.format_night_time(minute)
         for observer, mind, _ in self.night_people(room):
-            if observer != transit.body_id:
+            if observer != transit.body_id and room is not None:
                 self.remember_night_record(mind, transit.event_id + ':departure',
                     (f'At {time}, you saw {appearance} leave the {room}.' if room is not None
                      else f'At {time}, you saw {appearance} head into the house.'), 'eyewitness', body_id=observer)
@@ -597,13 +603,7 @@ class NightBehavior:
             if (minute >= self.night_arrivals.player_start_minute
                     and self.night_arrivals.committed_room is None and not self._night_player_in_transit):
                 self.record_history(f'At {time}, {self.perceived_name(transit.body_id)} came outside.', display=True)
-            people = self.night_people(None)
-            for observer, mind, _ in people:
-                for other, _, appearance in people:
-                    if other != observer and (observer == transit.body_id or other == transit.body_id):
-                        self.notice_night_event(observer, transit.event_id + ':outside:' + other, minute,
-                            f'At {time}, you saw {appearance} outside the house.',
-                            react=self.encounter_has_relevant_context(mind))
+            self.notice_outdoor_encounters(transit.event_id, transit.body_id, minute)
             return
         from night_arrivals import Arrival, ARRIVAL_ROUTES
         event = Arrival(transit.event_id + ':entry', transit.body_id, destination, minute, ARRIVAL_ROUTES[destination])
@@ -620,61 +620,7 @@ class NightBehavior:
         self.refresh_night_actions()
         self._process_night_events()
 
-    def _process_night_events(self):
-        if self.game_over or self.phase != 'action' or self._night_until is None:
-            return
-        while not self.game_over:
-            if (self._night_world_minute < self._night_until or self._night_finalizing) and self.process_night_reactions():
-                return
-            events = [(event.minute, 3, event.event_id, event)
-                      for event in self.night_arrivals.events[self.night_arrivals.cursor:]]
-            events += [(transit.arrival_minute, 4, transit.event_id, transit)
-                       for transit in self.night_activity.transits]
-            events += [(minute, 5, body, body) for body, minute in self._camera_due.items()
-                       if body not in self._camera_checked]
-            events += [(transit.depart_minute, 1, transit.event_id, transit)
-                       for transit in self.night_activity.departures]
-            events += [(minute, priority, receipt, callback) for receipt, (minute, priority, callback)
-                       in self._night_impacts.items()]
-            next_event = min(events, default=None, key=lambda item: (item[0], item[1], item[2]))
-            if next_event is None:
-                break
-            if next_event[0] > self._night_until:
-                if not self._night_finalizing:
-                    break
-                # Movement is bounded, but a chain of actual encounters can extend settling.
-                # Finish those transits before freezing memories and publishing the morning.
-                self._night_until = next_event[0]
-            minute, kind, _, event = next_event
-            self._night_world_minute = minute
-            self.night_arrivals.set_clock(minute)
-            if kind in (0, 2):
-                self._night_impacts.pop(next_event[2], None)
-                event()
-            elif kind == 1:
-                self.depart_night_guest(event)
-            elif kind == 3:
-                self.night_arrivals.cursor += 1
-                outside = (minute >= self.night_arrivals.player_start_minute
-                           and self.night_arrivals.committed_room is None
-                           and not self._night_player_in_transit)
-                visible = outside or self.player_observes_night_room(event.room, minute)
-                if self.resolve_guest_entry(event, observed=visible, outside=outside):
-                    return
-            elif kind == 4:
-                self.arrive_night_guest(event)
-            else:
-                self.capture_reactive_photo(event, minute)
-        if not self.game_over:
-            self._night_world_minute = self._night_until
-            self.night_arrivals.set_clock(self._night_until)
-            continuation, self._night_resume = self._night_resume, None
-            self._night_until = None
-            self._night_finalizing = False
-            self._night_work_busy = False
-            self._tactical_busy = False
-            if continuation is not None:
-                continuation()
+
 
     def capture_reactive_photo(self, body, minute):
         self._camera_checked.add(body)
@@ -714,7 +660,8 @@ class NightBehavior:
             self.notice_night_event(observation.recipient_body_id, event_id, minute, observation.memory.text,
                 account=account, mind=observation.recipient_mind_id, source='hearing')
         if kind in (SoundKind.EXPLOSION, SoundKind.THUNDER):
-            in_transit = {transit.body_id: transit for transit in self.night_activity.travelling}
+            in_transit = ({transit.body_id for transit in self.night_activity.travelling}
+                          | {event.body_id for event in self._night_planned_travelling.values()})
             for body in self.body_states():
                 if not body.alive or body.body_id not in (set(in_transit) | self._night_outside):
                     continue

@@ -156,18 +156,15 @@ class HouseIntegrationTests(unittest.TestCase):
         self.window.choose_room('Library')
         self.assertEqual((self.window.tactical_night.location, self.window.tactical_night.remaining), before)
 
-    def test_normal_projection_replaces_live_dump_and_retains_transcript(self):
+    def test_normal_projection_keeps_unobserved_interiors_private(self):
         self.start_night()
         self.assertNotIn('Initial room arrivals;', self.window.output_area.toPlainText())
-        self.assertTrue(any('Initial room arrivals;' in r.text for r in self.window.history_records))
-        self.assertIn(self.window.night_arrivals.initial_count, (1, 2, 3))
-        for key, record in self.window.house_view.observations.items():
-            room = self.window.house_view.buttons[key].text()
-            self.assertEqual(record.known_names, tuple(self.window.room_assignments[room]))
-            self.assertFalse(record.unknown_remainder)
+        self.assertFalse(any('Initial room arrivals;' in r.text for r in self.window.history_records))
+        for record in self.window.house_view.observations.values():
+            self.assertEqual(record.known_names, ())
+            self.assertTrue(record.unknown_remainder)
             self.assertIsNone(record.light_on)
-            expected = [event.time for event in self.window.night_arrivals.initial if event.room == room]
-            self.assertEqual(record.observed_at, expected[-1] if expected else None)
+            self.assertIsNone(record.observed_at)
 
     def test_hard_projection_accessibility_and_render_ignore_hidden_assignments(self):
         self.start_night(normal=False)

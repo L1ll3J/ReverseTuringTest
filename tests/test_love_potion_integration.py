@@ -278,10 +278,8 @@ class LovePotionIntegrationTests(unittest.TestCase):
         self.window.run_conversation_phase()
         self.apply()
         replaced = self.window.build_character_context("Dave")
-        expected = []
-        for arrival in self.window.night_arrivals.initial:
-            if arrival.body_id == self.window.body_id("Dave"):
-                expected.append(f"At {arrival.time}, you entered the {arrival.room}.")
+        # Ordinary lived experiences remain intact alongside archived feelings.
+        expected = [record.text for record in self.window.characters["Dave"]["experiences"]]
         expected.extend([PAST_INFATUATION.format(giver="Alex")] * 2)
         expected.append(PAST_HANGOVER.format(giver="Alex"))
         self.assertEqual([record.text for record in replaced.experiences], expected)
