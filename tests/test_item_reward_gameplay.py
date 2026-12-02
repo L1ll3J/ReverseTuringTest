@@ -128,6 +128,13 @@ class ItemRewardGameplayTests(unittest.TestCase):
             self.assertIn(pocket, self.window.inventory.entries)
             self.assertIn(banana, self.window.inventory.entries)
 
+    def test_same_window_reset_discards_unpresented_photographs_and_compiler_cache(self):
+        self.window._prepared_photographs = {"old": (self.window.run_id, 2, "old scene")}
+        self.window._compiled_photographs = {"old": {"identity": "old context"}}
+        self.window.restart_game()
+        self.assertEqual(self.window._prepared_photographs, {})
+        self.assertEqual(self.window._compiled_photographs, {})
+
     def test_real_inventory_selects_item_instance_not_body_for_pocket(self):
         banana = self.window.inventory.grant("banana")
         pocket = self.window.inventory.grant("pocket_dimension")

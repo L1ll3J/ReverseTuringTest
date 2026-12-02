@@ -280,6 +280,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self._loan_page = None
         self._pocket_pending = None
         self._bank_delivery_pending = False
+        self._compiled_photographs = {}
+        self._prepared_photographs = {}
         self._slip_bruises = set()
         self.soul_resolver = SoulResolver()
         self.voodoo_resolver = VoodooResolver()

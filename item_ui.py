@@ -14,7 +14,7 @@ from PyQt5.QtWidgets import (
 from rarity import rarity_name
 
 
-_ITEM_SPRITE_NAMES = {"soul": "soul_transfusion"}
+_ITEM_SPRITE_NAMES = {"soul": "soul_transfusion", "watch_this_drive": "hold_my_beer"}
 
 
 def item_sprite(item_id, parent=None, *, icon_root=None, size=64):
