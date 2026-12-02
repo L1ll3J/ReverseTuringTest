@@ -1498,6 +1498,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         activity = getattr(self, 'night_activity', None)
         if activity is not None:
             activity.forget_observations()
+        self.forget_night_recollections()
         self.night_memory_views = ()
         self.pending_direct_reply = None
         self.invalidate_prepared_turn("npc_recollections_cleared", changed=True)

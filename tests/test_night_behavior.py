@@ -54,7 +54,7 @@ class NightBehaviorTests(unittest.TestCase):
         if offer is not None:
             self.window.skip_item_offer(offer.offer_id)
     def enter_settled(self, room):
-        self.enter(room)
+        NightBehaviorTests.enter(self, room)
         due = max((event.minute for event in self.window.night_arrivals.events if event.room == room),
                   default=self.window.tactical_night.minute)
         if due > self.window.tactical_night.minute:

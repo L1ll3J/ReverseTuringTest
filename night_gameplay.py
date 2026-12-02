@@ -177,7 +177,7 @@ class NightGameplay:
             button.setText(labels[kind])
             legal = (kind == 'end' or clock.can_perform(kind, weapon_id=weapon))
             if kind == 'room_speech':
-                legal = legal and bool(self.room_speech_audience())
+                legal = legal and bool(self.room_speech_audience()) and not self.player_is_muffled()
             elif kind == 'attack':
                 legal = legal and bool(occupants) and weapon not in ('love', 'c4')
                 if weapon == 'blackmagic':
@@ -217,7 +217,8 @@ class NightGameplay:
     def open_room_speech(self):
         clock = self.tactical_night
         audience = self.room_speech_audience()
-        if not self.tactical_available() or not audience or not clock.can_perform('room_speech'):
+        if (not self.tactical_available() or not audience or self.player_is_muffled()
+                or not clock.can_perform('room_speech')):
             return
         room = clock.location
         stamp = (self.run_id, self.round_number, clock, clock.remaining, clock.minute,
@@ -241,7 +242,7 @@ class NightGameplay:
             return
         current = (self.run_id, self.round_number, clock, clock.remaining, clock.minute,
                    clock.location, self.body_id(self.player_name), self.room_speech_audience())
-        if (stamp != current or not self.tactical_available() or not current[-1]
+        if (stamp != current or not self.tactical_available() or not current[-1] or self.player_is_muffled()
                 or not clock.can_perform('room_speech')):
             self.overlay_host.close_page()
             self.refresh_night_actions()

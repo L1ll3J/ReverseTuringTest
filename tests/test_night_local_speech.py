@@ -124,6 +124,61 @@ class LocalSpeechTests(unittest.TestCase):
         self.say('Alex', 'A new claim.', 'after-wipe')
         self.assertEqual(w.build_night_context('Dave').dialogue[-1].text, 'A new claim.')
 
+    def test_wipe_forgets_remote_death_but_reacquires_visible_corpse(self):
+        w = self.window
+        victim = w.body_id('Jerry')
+        w.characters['Jerry']['alive'] = False
+        w.night_attacks.append({'killed': True, 'room': 'Kitchen', 'corpse_body_id': victim,
+                               'corpse_name': 'Jerry'})
+        dave, hank = w.mind_id('Dave'), w.mind_id('Hank')
+        w._night_personal_dead[dave] = {victim}
+        w._night_personal_dead[hank] = {victim}
+        w._night_bad_rooms[hank] = {'Kitchen'}
+        w._night_known_names[hank] = {victim: 'Past disguise'}
+        assignments = {room: tuple(names) for room, names in w.room_assignments.items()}
+        w.clear_npc_recollections()
+        self.assertNotIn('Jerry', w.build_night_context('Hank').state.dead)
+        self.assertNotIn(hank, w._night_bad_rooms)
+        self.assertNotIn(victim, w._night_known_names[hank])
+        self.assertIn('Jerry', w.build_night_context('Dave').state.dead)
+        self.assertTrue(any("Jerry's body lying dead" in r.text for r in w.build_night_context('Dave').experiences))
+        self.assertEqual(assignments, {room: tuple(names) for room, names in w.room_assignments.items()})
+
+    def test_wipe_preserves_travel_but_forgets_the_remote_corpse(self):
+        w = self.window
+        start = w._night_world_minute
+        victim = w.body_id('Jerry')
+        w.characters['Jerry']['alive'] = False
+        w.night_attacks.append({'killed': True, 'room': 'Kitchen', 'corpse_body_id': victim,
+                               'corpse_name': 'Jerry'})
+        w.discover_night_corpses(w.body_id('Dave'), 'Kitchen', start, 'before-wipe')
+        def flee(context, situation, **kwargs):
+            return NightReaction('leave', ('Attic',), None) if situation.must_leave else NightReaction('stay', (), None)
+        with patch.object(w.ai_runtime, 'react_night', side_effect=flee):
+            w.advance_night_world(start + 1)
+        travelling = w.night_activity.travelling
+        self.assertTrue(any(t.mind_id == w.mind_id('Dave') for t in travelling))
+        w.clear_npc_recollections()
+        self.assertEqual(w.night_activity.travelling, travelling)
+        self.assertNotIn('Jerry', w.build_night_context('Dave').state.dead)
+        w.advance_night_world(start + 2)
+        self.assertIn('Dave', w.room_assignments['Attic'])
+
+    def test_muffled_body_blocks_composer_and_shared_speech_after_exchange(self):
+        w = self.window
+        entry = w.inventory.grant('muffle')
+        target = w.body_id('Dave')
+        self.assertTrue(w.use_inventory_item(entry.instance_id, target))
+        w.exchange_player_mind(target)
+        self.assertTrue(w.player_is_muffled())
+        w.refresh_night_actions()
+        self.assertTrue(w.night_action_buttons['room_speech'].isHidden())
+        w.open_room_speech()
+        self.assertIsNone(w.overlay_host.current_page)
+        before = len(self.records('Jerry'))
+        self.assertFalse(w.commit_room_speech(target, 'Forbidden words', 'muted', w._night_world_minute))
+        self.assertEqual(len(self.records('Jerry')), before)
+
     def test_nonpresent_or_dead_speaker_cannot_speak(self):
         w = self.window
         self.assertFalse(w.commit_room_speech('unknown-body', 'Hello', 'absent', w._night_world_minute))

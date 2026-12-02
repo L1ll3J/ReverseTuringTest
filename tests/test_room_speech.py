@@ -53,6 +53,17 @@ class RoomSpeechTests(unittest.TestCase):
         w.refresh_night_actions()
         self.assertTrue(w.night_action_buttons["room_speech"].isHidden())
 
+    def test_becoming_muffled_while_composing_rejects_without_cost(self):
+        page = self.compose()
+        w = self.window
+        before = w.tactical_night.minute, w.tactical_night.remaining
+        page.editor.setPlainText('These words must not escape.')
+        with patch.object(w, 'player_is_muffled', return_value=True):
+            page.send_button.click()
+        self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), before)
+        self.commit.assert_not_called()
+        self.assertIsNone(w.overlay_host.current_page)
+
     def test_cancel_has_no_time_or_action_cost(self):
         page = self.compose()
         w = self.window

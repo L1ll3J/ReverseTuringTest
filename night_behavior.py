@@ -378,7 +378,7 @@ class NightBehavior:
         self.update_room_button_states()
         return False
 
-    def discover_night_corpses(self, body, room, minute, event_id):
+    def discover_night_corpses(self, body, room, minute, event_id, *, entering=True):
         if room is None:
             return
         for corpse, name in self.night_corpses(room).items():
@@ -387,7 +387,7 @@ class NightBehavior:
             time = self.format_night_time(minute)
             torn_apart = any(record.body_id == corpse and record.day == self.round_number
                              and record.cause == DeathCause.TRAP for record in self.item_deaths.values())
-            if torn_apart:
+            if torn_apart and entering:
                 text = (f'At {time}, you stepped into the {room}. Blood and scattered remains lay across the floor. '
                         f'Among them, you recognised {name}; their body had been torn apart.')
                 account = f"At {time}, I found {name}'s body torn apart in the {room}, with blood and scattered remains across the floor."
@@ -398,11 +398,35 @@ class NightBehavior:
             self.notice_night_event(body, f'{event_id}:corpse:{corpse}', minute, text,
                 account=account, must_leave=True, dead_body=corpse)
 
+    def forget_night_recollections(self):
+        """Remove learned knowledge, then perceive only the current physical scene."""
+        for field in ('_night_personal_dead', '_night_known_names', '_night_bad_rooms'):
+            previous = getattr(self, field, {})
+            setattr(self, field, {mind: value for mind, value in previous.items()
+                                 if mind == self.player_owner_id})
+        if self.phase != 'action' or getattr(self, 'night_activity', None) is None:
+            return
+        minute = self._night_world_minute
+        event_id = f'{self.run_id}:wipe:{self.public_history_order}:{minute}'
+        travelling = {transit.mind_id for transit in self.night_activity.travelling}
+        for body in self.body_states():
+            mind = self.identity_state.mind_for_body(body.body_id)
+            if not body.alive or mind == self.player_owner_id or mind in travelling:
+                continue
+            room = self.night_location(body.body_id)
+            people = self.night_people(room)
+            if not any(other == body.body_id for other, _, _ in people):
+                continue
+            self._night_known_names[mind] = {other: name for other, _, name in people}
+            self.discover_night_corpses(body.body_id, room, minute, event_id, entering=False)
+
     def commit_room_speech(self, body, utterance, event_id, minute):
         """Commit one person's spoken claim only to the minds actually within earshot."""
         if not isinstance(utterance, str) or not utterance.strip() or len(utterance) > 1200:
             raise ValueError('A room utterance requires spoken words')
         mind = self.identity_state.mind_for_body(body)
+        if self.item_rules.is_muffled(body):
+            return False
         room = self.night_location(body)
         people = self.night_people(room)
         if mind is None or not any(person == body for person, _, _ in people):
