@@ -56,13 +56,13 @@ class NightRoutePerceptions:
                 if trip.route[outside_index + 1] == 'cellar' else
                 f'At {time}, you saw {trip.appearance_name} enter the house through the front door.')
         for observer, mind, _ in self.night_people(None):
-            if (observer == trip.body_id
-                    or minute < self._route_recall_boundaries.get(mind, Fraction(0))):
+            if observer == trip.body_id:
                 continue
-            self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer)
-            self._night_known_names.setdefault(mind, {})[trip.body_id] = trip.appearance_name
-            self.notice_night_event(observer, receipt, int(minute), text,
-                persist=False, react=self.encounter_has_relevant_context(mind))
+            if minute >= self._route_recall_boundaries.get(mind, Fraction(0)):
+                self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer)
+                self._night_known_names.setdefault(mind, {})[trip.body_id] = trip.appearance_name
+                self.notice_night_event(observer, receipt, int(minute), text,
+                    persist=False, react=self.encounter_has_relevant_context(mind))
             if minute >= self._route_recall_boundaries.get(trip.mind_id, Fraction(0)):
                 seen_name = self.perceived_name(observer)
                 own_text = f'At {time}, you saw {seen_name} outside the house.'

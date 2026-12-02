@@ -58,6 +58,16 @@ class RoutePerceptionTests(unittest.TestCase):
         host.register_route_journey('return', 'a', 'Cellar', None, 1144, 1145)
         self.assertEqual(host.remember_night_record.call_count, 4)
 
+    def test_one_observers_recall_boundary_does_not_erase_the_other_view(self):
+        host = Perceptions()
+        host.night_people.return_value = (('b', 'mind-b', 'Dave'),)
+        host._route_recall_boundaries['mind-b'] = 1141
+        host.register_route_journey('one', 'a', None, 'Kitchen', 1140, 1141)
+        host.remember_night_record.assert_called_once()
+        self.assertEqual(host.remember_night_record.call_args.args[0], 'mind-a')
+        self.assertEqual(host.remember_night_record.call_args.args[2],
+            'At 19:00, you saw Dave outside the house.')
+
     def test_retry_keeps_departure_identity_after_appearance_and_mind_change(self):
         host = Perceptions()
         args = ('one', 'a', None, 'Kitchen', 1140, 1141)

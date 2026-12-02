@@ -88,7 +88,7 @@ class EveningGameplayTests(unittest.TestCase):
             ('Debra', 'Library'), ('Owen', 'Cellar'))}
         with patch.object(w, 'resolve_night_placements', return_value=placements), patch.object(
             game, 'NightArrivals', side_effect=lambda night, assigned: NightArrivals(
-                night, assigned, rng=random.Random(3), initial_count=1)):
+                night, assigned, rng=random.Random(3), initial_count=0)):
             w.select_weapon_and_start(self.weapon())
         if w.item_drafts.pending_offer is not None:
             w.skip_item_offer(w.item_drafts.pending_offer.offer_id)
@@ -106,11 +106,11 @@ class EveningGameplayTests(unittest.TestCase):
             self.assertEqual(w.tactical_night.remaining, 6)
             first = w.night_arrivals.events[w.night_arrivals.cursor].minute
             self.wait('next')
-            self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), (first, 5))
+            self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), (first - 1, 6))
             self.wait('midnight')
             self.assertEqual(w.night_arrivals.clock, '00:00')
             self.assertTrue(w.night_arrivals.complete)
-            self.assertEqual(w.tactical_night.remaining, 4)
+            self.assertEqual(w.tactical_night.remaining, 6)
             reactions.assert_not_called()
             self.assertTrue(all(w.characters[name]['experiences'] for name in w.characters))
 
@@ -123,7 +123,7 @@ class EveningGameplayTests(unittest.TestCase):
         self.assertTrue(w.loiter_button.isEnabled())
         w.loiter_button.click()
         self.assertEqual(w.night_arrivals.clock, '01:00')
-        self.assertEqual(w.tactical_night.remaining, 4)
+        self.assertEqual(w.tactical_night.remaining, 6)
         self.assertFalse(w.loiter_button.isEnabled())
         self.assertTrue(w.night_action_buttons['end'].isEnabled())
 
@@ -147,7 +147,7 @@ class EveningGameplayTests(unittest.TestCase):
         w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('next'))
         self.assertIsNone(w.selected_wait_minute())
         self.assertFalse(w.loiter_button.isEnabled())
-        self.assertIn('no further arrivals', w.loiter_button.toolTip())
+        self.assertIn('no further guests waiting to enter', w.loiter_button.toolTip())
 
     def test_end_night_reaches_one_am_and_persists_real_final_locations(self):
         w = self.evening()
