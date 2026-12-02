@@ -30,6 +30,7 @@ class ItemDefinition:
     retired: bool = False
     phases: tuple[str, ...] = ("conversation",)
     requires_copresence: bool = False
+    target_scope: str = "living"
 
     def __post_init__(self):
         if self.rarity not in RARITY_WEIGHTS:
@@ -94,7 +95,7 @@ ITEM_CATALOGUE = MappingProxyType({
         flavour="Their civic duty is in your capable hands.", rarity="blue",
     ),
     "watch_this_drive": ItemDefinition(
-        "watch_this_drive", "Watch This Drive", "Mark a suspect. Kill them next night to earn one extra basic room attack.",
+        "watch_this_drive", "Hold My Beer", "Mark a suspect. Kill them next night to earn one extra basic room attack.",
         "living_npc", True, flavour="One good murder deserves another.", rarity="blue",
     ),
     "room_reservation": ItemDefinition(
@@ -198,22 +199,30 @@ ITEM_CATALOGUE = MappingProxyType({
 
 
 _new_items = (
+    ItemDefinition("deepfake_photo", "Deepfake Photo", "Prepare a photograph of a supplied scene for the next morning. Its description depicts only what the picture shows.", "self", False, requires_message=True, rarity="purple", flavour="A picture is worth a thousand carefully chosen lies."),
+    ItemDefinition("borrowed_time", "Borrowed Time", "Your next lethal night attack leaves its victim alive through morning. They die at the end of the following night.", "self", False, rarity="gold", phases=("conversation", "action"), flavour="Such a pleasant evening. Such a short extension."),
+    ItemDefinition("pocket_dimension", "Pocket Dimension", "Bank one unused item. Win this run to receive it in your next eligible enabled run; losing forfeits it.", "inventory_item", False, rarity="gold", flavour="Keep something for a brighter tomorrow."),
+    ItemDefinition("backwards_crown", "Backwards Crown", "At the next actual vote, the living nominee with the fewest weighted votes, including zero, is executed. A tie executes nobody.", "self", False, rarity="gold", flavour="An unpopular way to be popular."),
+    ItemDefinition("compulsory_attendance", "Compulsory Attendance", "At the next actual vote, every eligible voter must choose another living body. Abstention is unavailable.", "self", True, rarity="purple", flavour="Your presence and your opinion are required."),
+    ItemDefinition("straw_poll", "Straw Poll", "Publicly poll everyone without execution or spending pending vote effects, then resume discussion.", "self", True, rarity="purple", flavour="Just asking. For now."),
+    ItemDefinition("can_of_laughter", "Can of Laughter", "Make one suspect burst out laughing. Their feelings about it are their own.", "living_npc", False, phases=("conversation", "action"), requires_copresence=True, flavour="An infectious sense of timing."),
+    ItemDefinition("golden_handshake", "Golden Handshake", "Receive one random enabled, unlocked Legendary item you do not hold. No debt.", "self", False, rarity="purple", phases=("conversation", "action"), flavour="A generous offer with surprisingly little paperwork."),
     ItemDefinition("cold_shower", "Cold Shower", "End a suspect's current imposed affection or resentment. Their memories remain.", "living_npc", True, flavour="A moment of clarity. A very damp moment.", phases=("conversation", "action"), requires_copresence=True),
     ItemDefinition("proposal_ring", "Proposal Ring", "Make a suspect propose to another living person. Acceptance is not included.", "living_npc_pair", False, rarity="blue", flavour="Till death do them part. Probably sooner than expected.", phases=("conversation", "action"), requires_copresence=True),
     ItemDefinition("shortlist_stamp", "Shortlist Stamp", "Choose two living people. Only surviving nominees, or abstention, are legal at the next actual vote.", "living_pair", True, rarity="purple", flavour="Democracy, with a little less choice."),
-    ItemDefinition("show_of_hands", "Show of Hands", "At the next actual vote, see everyone else's locked ballots before casting yours.", "self", False, rarity="purple", flavour="After you. All of you."),
-    ItemDefinition("dowsing_rod", "Dowsing Rod", "While outside at night, discover one currently occupied room without learning who is inside.", "self", True, phases=("action",), flavour="Excellent at finding company. Less good at introductions."),
-    ItemDefinition("tin_can_chime", "Tin-can Chime", "Prepare a room. Its first entry next night makes an audible clatter.", "room", True, flavour="A discreet security system, apart from the noise."),
-    ItemDefinition("banana_peel", "Banana Peel", "Prepare a room. Its first surviving entrant next night slips and must retreat.", "room", True, rarity="blue", flavour="The sequel nobody asked for."),
+    ItemDefinition("show_of_hands", "Show of Hands", "At the next actual vote, see everyone else's locked ballots before casting yours.", "self", False, rarity="blue", flavour="After you. All of you."),
+    ItemDefinition("dowsing_rod", "Dowsing Rod", "While outside at night, locate one chosen guest at the current moment.", "living_npc", True, phases=("action",), target_scope="night_roster", flavour="Excellent at finding company. Less good at introductions."),
+    ItemDefinition("tin_can_chime", "Tin-can Chime", "Place a chime in your current room at night. It persists until a subsequent entrant makes it clatter.", "self", True, phases=("action",), flavour="A discreet security system, apart from the noise."),
+    ItemDefinition("banana_peel", "Banana Peel", "Place a peel in your current room at night. It persists until a subsequent surviving entrant slips and retreats.", "self", True, rarity="blue", phases=("action",), flavour="The sequel nobody asked for."),
     ItemDefinition("thunder_bottle", "Bottled Thunder", "Mask the remote sounds of one ordinary attack this night, or next night if used during discussion.", "self", True, rarity="blue", phases=("conversation", "action"), flavour="An entirely natural explanation for that dreadful noise."),
     ItemDefinition("tea_service", "Tea Service", "Spend a night step having tea with someone in your room. Both of you remember the shared time.", "living_npc", True, phases=("action",), requires_copresence=True, flavour="Finally, something you can honestly say you were doing."),
-    ItemDefinition("long_stick", "Long Stick", "Ready your current body to disarm the next real trap at a doorway before entering. Harmless doorways do not spend it.", "self", True, rarity="blue", phases=("conversation", "action"), flavour="Keep your enemies close. Suspicious floorboards rather further away."),
-    ItemDefinition("loan_shark", "Loan Shark", "Receive one eligible Legendary item now. Forfeit your next two new-room item offers.", "self", False, rarity="purple", phases=("conversation", "action"), flavour="Nothing to pay today. That's how they get you."),
+    ItemDefinition("long_stick", "Long Stick", "Ready your current body to disarm the next real trap at a doorway before entering. Harmless doorways do not spend it.", "self", False, rarity="blue", phases=("conversation", "action"), flavour="Keep your enemies close. Suspicious floorboards rather further away."),
+    ItemDefinition("loan_shark", "Loan Shark", "Choose from up to three eligible Legendary items. Accepting forfeits your next two new-room item offers; skipping creates no debt.", "self", False, rarity="purple", phases=("conversation", "action"), flavour="Nothing to pay today. That's how they get you."),
     ItemDefinition("hot_potato", "Hot Potato", "When required to reply, hand the question to another living suspect instead.", "living_npc", False, rarity="blue", flavour="A very interesting question. For somebody else."),
     ItemDefinition("round_robin_bell", "Round-robin Bell", "Give each eligible suspect an open-floor turn before anyone takes a second.", "self", True, rarity="blue", flavour="Some of you have been enjoying the sound of your own voice."),
     ItemDefinition("false_moustache", "False Moustache", "Copy another living person's appearance for this discussion. Past events keep their original identities.", "living_body", False, rarity="purple", flavour="A thoroughly convincing new suspect."),
 )
-_retired = {"majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract"}
+_retired = {"majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract", "cold_shower", "round_robin_bell", "shortlist_stamp", "hot_potato"}
 _physical = {"banana", "muffle", "love_potion", "spite_powder", "blood_capsule", "divine_revelation", "red_glove", "cupids_dare"}
 ITEM_CATALOGUE = MappingProxyType({
     **{key: replace(value, retired=key in _retired,
@@ -221,7 +230,7 @@ ITEM_CATALOGUE = MappingProxyType({
                     phases=("conversation", "action") if key in _physical else value.phases,
                     requires_copresence=key in _physical or value.requires_copresence)
        for key, value in ITEM_CATALOGUE.items()},
-    **{value.item_id: value for value in _new_items},
+    **{value.item_id: replace(value, retired=value.item_id in _retired) for value in _new_items},
 })
 
 
@@ -266,6 +275,7 @@ class Inventory:
         self._namespace = uuid4().hex
         self._next_entry = 1
         self._entries: dict[str, InventoryEntry] = {}
+        self._grant_receipts: dict[str, tuple[str, InventoryEntry]] = {}
 
     @property
     def owner_id(self) -> str:
@@ -284,6 +294,18 @@ class Inventory:
         entry = InventoryEntry(f"{self._namespace}:{self._next_entry}", item_id)
         self._next_entry += 1
         self._entries[entry.instance_id] = entry
+        return entry
+
+    def grant_once(self, receipt_id: str, item_id: str) -> InventoryEntry:
+        if not isinstance(receipt_id, str) or not receipt_id:
+            raise InventoryError("A grant requires a stable receipt identifier")
+        if receipt_id in self._grant_receipts:
+            previous_item, entry = self._grant_receipts[receipt_id]
+            if previous_item != item_id:
+                raise InventoryError("This receipt already describes another item")
+            return entry
+        entry = self.grant(item_id)
+        self._grant_receipts[receipt_id] = (item_id, entry)
         return entry
 
     def get(self, instance_id: str) -> InventoryEntry:
@@ -305,6 +327,7 @@ class DraftOffer:
     options: tuple[str, ...]
     picks_remaining: int = 1
     picked_item_ids: tuple[str, ...] = ()
+    source_kind: str = "room"
 
 
 class DraftState:
@@ -378,7 +401,7 @@ class DraftState:
         if not room_id:
             raise InventoryError("A room identifier is required")
         if self._pending_offer is not None:
-            if self._pending_offer.room_id == room_id:
+            if self._pending_offer.source_kind == "room" and self._pending_offer.room_id == room_id:
                 offer = self._pending_offer
                 options = tuple(item_id for item_id in offer.options if item_id not in owned)
                 if options != offer.options:
@@ -422,6 +445,19 @@ class DraftState:
         self._extra_pick_armed = False
         return offer
 
+    def offer_legendary_loan(self, inventory: InventorySnapshot) -> DraftOffer:
+        owned = self._owned_types(inventory)
+        if self._pending_offer is not None:
+            raise InventoryError("Choose or skip the current item offer first")
+        choices = [item_id for item_id in self.eligible_item_ids
+                   if ITEM_CATALOGUE[item_id].rarity == "gold"
+                   and not ITEM_CATALOGUE[item_id].retired and item_id not in owned]
+        if not choices:
+            raise InventoryError("There is no eligible unheld Legendary item to borrow")
+        options = tuple(self._rng.sample(choices, min(3, len(choices))))
+        self._pending_offer = DraftOffer(uuid4().hex, "", options, source_kind="loan")
+        return self._pending_offer
+
     def _require_offer(self, offer_id: str) -> DraftOffer:
         offer = self._pending_offer
         if offer is None or offer.offer_id != offer_id:
@@ -457,7 +493,7 @@ class DraftState:
         options[slot_index] = self._rng.choice(alternatives)
         options = tuple(item_id for item_id in options if item_id not in inventory.item_ids)
         updated = DraftOffer(uuid4().hex, offer.room_id, options,
-                             min(offer.picks_remaining, len(options)), offer.picked_item_ids)
+                             min(offer.picks_remaining, len(options)), offer.picked_item_ids, offer.source_kind)
         self._pending_offer = updated
         self._rerolls_remaining -= 1
         return updated
@@ -470,11 +506,13 @@ class DraftState:
         if offer.options[slot_index] in inventory.snapshot().item_ids:
             raise InventoryError("This item type is already in your inventory")
         entry = inventory.grant(offer.options[slot_index])
+        if offer.source_kind == "loan":
+            self.add_reward_debt(2)
         owned = inventory.snapshot().item_ids
         remaining = tuple(item_id for item_id in offer.options if item_id not in owned)
         self._pending_offer = (
             DraftOffer(uuid4().hex, offer.room_id, remaining, min(offer.picks_remaining - 1, len(remaining)),
-                       (*offer.picked_item_ids, entry.item_id))
+                       (*offer.picked_item_ids, entry.item_id), offer.source_kind)
             if offer.picks_remaining > 1 and remaining else None
         )
         return entry

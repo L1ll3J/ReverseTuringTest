@@ -5,6 +5,7 @@ import random
 import unittest
 
 from ai_context import MemoryRecord
+from forged_photo import CompiledPhotograph, scene_digest
 from game_rules import BodyState, DeathCause, ItemRuleError, ItemUseContext, NightMemoryView, PlayerItemRules
 from items import DraftState, Inventory, ITEM_CATALOGUE
 
@@ -60,7 +61,7 @@ class ExpandedItemRulesTests(unittest.TestCase):
                 record = MemoryRecord(1, "experience", "A real supplied perception.", "self")
                 context = replace(self.context, memory_views=(NightMemoryView("j", 1, (record,)),))
                 context = replace(context, phase=definition.phases[0], required_player_reply=item_id == "hot_potato")
-                if definition.requires_copresence:
+                if definition.requires_copresence or item_id in {"tin_can_chime", "banana_peel"}:
                     context = replace(context, body_rooms=(("p", "Cellar"), ("j", "Cellar"), ("d", "Cellar")))
                 target = {"living_npc": "j", "living_npc_pair": "j", "living_pair": "j", "living_npc_room": "j", "living_body": "j", "dead_body": "x"}.get(definition.target_kind)
                 kwargs = {"activation_id": item_id}
@@ -70,10 +71,16 @@ class ExpandedItemRulesTests(unittest.TestCase):
                     kwargs["message"] = "I heard the window open."
                 if definition.target_kind in {"room", "living_npc_room"}:
                     kwargs["room_id"] = "Cellar"
-                if item_id in {"lucky_match", "deep_pockets", "loan_shark"}:
+                if item_id in {"lucky_match", "deep_pockets", "loan_shark", "golden_handshake"}:
                     kwargs["drafts"] = DraftState("owner", tuple(ITEM_CATALOGUE))
+                if item_id == "deepfake_photo":
+                    kwargs["compiled_photograph"] = CompiledPhotograph("Jerry stands by the window.", ("Jerry",), (), scene_digest(kwargs["message"]))
+                if item_id == "pocket_dimension":
+                    kwargs["target_instance_id"] = inventory.grant("banana").instance_id
                 events = rules.use_item(inventory.grant(item_id).instance_id, context, target, **kwargs)
                 approved = {
+                    "backwards_crown": ("At the next actual vote, the living nominee with the fewest weighted votes, including zero, is executed. Ties execute nobody.", None),
+                    "compulsory_attendance": ("At the next actual vote, every eligible voter must choose another living body. Nobody may abstain.", None),
                     "blood_capsule": ("Jerry's clothes are visibly bloodstained.", None),
                     "red_glove": ("Jerry punches Dave. Nobody is killed or incapacitated.", None),
                     "cupids_dare": ("Jerry abruptly kisses Dave.", None),

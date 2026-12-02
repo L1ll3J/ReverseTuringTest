@@ -73,7 +73,8 @@ class ItemCatalogueTests(unittest.TestCase):
         self.callback.assert_not_called()
 
     def test_retired_items_are_absent_even_when_previously_unlocked(self):
-        retired = {"majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract"}
+        retired = {"majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract",
+                   "cold_shower", "shortlist_stamp", "round_robin_bell", "hot_potato"}
         active = {key for key, item in ITEM_CATALOGUE.items() if not item.retired}
         self.assertEqual({key for key, item in ITEM_CATALOGUE.items() if item.retired}, retired)
         for unlocked in (set(), retired):

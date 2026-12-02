@@ -1,0 +1,42 @@
+{
+  "tool": "built-in image_gen",
+  "transparent_background": true,
+  "assets": [
+    {
+      "file": "icons/items/hold_my_beer.png",
+      "prompt": "Use case: stylized-concept. Asset type: one inventory sprite for AlibAi, a darkly comic pixel-art murder mystery in an isolated old English country house. Match strong old-fashioned pixel-art item icons: crisp deliberate square pixel clusters like a hand-drawn 48px game sprite enlarged without smoothing, dark charcoal outlines, restrained rich material shades, clear handsome silhouette readable at48px. One centered complete icon, generous transparent padding, square canvas, genuinely transparent background. No scene, frame, floor, shadow, soft glow, lettering, numbers, watermark, photorealism or glossy3D. Subject: a handsome old pewter tankard filled with amber beer and a small ivory foam head, worn handle, burgundy leather grip, mischievous country-pub character."
+    },
+    {
+      "file": "icons/items/straw_poll.png",
+      "prompt": "Use case: stylized-concept. Asset type: one inventory sprite for AlibAi, a darkly comic pixel-art murder mystery in an isolated old English country house. Match strong old-fashioned pixel-art item icons: crisp deliberate square pixel clusters like a hand-drawn 48px game sprite enlarged without smoothing, dark charcoal outlines, restrained rich material shades, clear handsome silhouette readable at48px. One centered complete icon, generous transparent padding, square canvas, genuinely transparent background. No scene, frame, floor, shadow, soft glow, lettering, numbers, watermark, photorealism or glossy3D. Subject: a small antique wooden ballot box with a folded ivory ballot halfway through the slot, an oversized theatrical false-bottom panel slightly ajar, sly convincing formal voting prop, no words."
+    },
+    {
+      "file": "icons/items/golden_handshake.png",
+      "prompt": "Use case: stylized-concept. Asset type: one inventory sprite for AlibAi, a darkly comic pixel-art murder mystery in an isolated old English country house. Match strong old-fashioned pixel-art item icons: crisp deliberate square pixel clusters like a hand-drawn 48px game sprite enlarged without smoothing, dark charcoal outlines, restrained rich material shades, clear handsome silhouette readable at48px. One centered complete icon, generous transparent padding, square canvas, genuinely transparent background. No scene, frame, floor, shadow, soft glow, lettering, numbers, watermark, photorealism or glossy3D. Subject: two elegant cream-gloved hands shaking, a single richly shaded gold coin subtly passed between their palms, dark burgundy cuffs, compact strong emblem."
+    },
+    {
+      "file": "icons/items/backwards_crown.png",
+      "prompt": "Use case: stylized-concept. Asset type: one inventory sprite for AlibAi, a darkly comic pixel-art murder mystery in an isolated old English country house. Match strong old-fashioned pixel-art item icons: crisp deliberate square pixel clusters like a hand-drawn 48px game sprite enlarged without smoothing, dark charcoal outlines, restrained rich material shades, clear handsome silhouette readable at48px. One centered complete icon, generous transparent padding, square canvas, genuinely transparent background. No scene, frame, floor, shadow, soft glow, lettering, numbers, watermark, photorealism or glossy3D. Subject: an ornate old gold crown deliberately upside down, dark crimson velvet interior visible beneath its rim, beautiful heavy metal and restrained jewels, clearly readable inverted crown."
+    },
+    {
+      "file": "icons/items/compulsory_attendance.png",
+      "prompt": "Use case: stylized-concept. Asset type: one inventory sprite for AlibAi, a darkly comic pixel-art murder mystery in an isolated old English country house. Match strong old-fashioned pixel-art item icons: crisp deliberate square pixel clusters like a hand-drawn 48px game sprite enlarged without smoothing, dark charcoal outlines, restrained rich material shades, clear handsome silhouette readable at48px. One centered complete icon, generous transparent padding, square canvas, genuinely transparent background. No scene, frame, floor, shadow, soft glow, lettering, numbers, watermark, photorealism or glossy3D. Subject: an antique burgundy attendance ledger with a heavy brass clasp, a small ivory voting token attached by a short chain, an orderly row of tiny empty square embossings with no writing, commanding old institutional object."
+    },
+    {
+      "file": "icons/items/can_of_laughter.png",
+      "prompt": "Use case: stylized-concept. Asset type: one inventory sprite for AlibAi, a darkly comic pixel-art murder mystery in an isolated old English country house. Match strong old-fashioned pixel-art item icons: crisp deliberate square pixel clusters like a hand-drawn 48px game sprite enlarged without smoothing, dark charcoal outlines, restrained rich material shades, clear handsome silhouette readable at48px. One centered complete icon, generous transparent padding, square canvas, genuinely transparent background. No scene, frame, floor, shadow, soft glow, lettering, numbers, watermark, photorealism or glossy3D. Subject: a slightly dented old-fashioned tin can with an open curled lid and a small crimson theatrical laughing-mouth emblem embossed on it, no face or eyes, dark burgundy paper label with no letters, elegant absurd prop."
+    },
+    {
+      "file": "icons/items/borrowed_time.png",
+      "prompt": "Use case: stylized-concept. Asset type: one inventory sprite for AlibAi, a darkly comic pixel-art murder mystery in an isolated old English country house. Match strong old-fashioned pixel-art item icons: crisp deliberate square pixel clusters like a hand-drawn 48px game sprite enlarged without smoothing, dark charcoal outlines, restrained rich material shades, clear handsome silhouette readable at48px. One centered complete icon, generous transparent padding, square canvas, genuinely transparent background. No scene, frame, floor, shadow, soft glow, lettering, numbers, watermark, photorealism or glossy3D. Subject: an antique brass hourglass with deep red sand suspended halfway through the glass, one dark cracked lower pane held together by fine gold wire, ominous beautiful restrained materials, no skulls."
+    },
+    {
+      "file": "icons/items/pocket_dimension.png",
+      "prompt": "Use case: stylized-concept. Asset type: one inventory sprite for AlibAi, a darkly comic pixel-art murder mystery in an isolated old English country house. Match strong old-fashioned pixel-art item icons: crisp deliberate square pixel clusters like a hand-drawn 48px game sprite enlarged without smoothing, dark charcoal outlines, restrained rich material shades, clear handsome silhouette readable at48px. One centered complete icon, generous transparent padding, square canvas, genuinely transparent background. No scene, frame, floor, shadow, soft glow, lettering, numbers, watermark, photorealism or glossy3D. Subject: a worn burgundy waistcoat pocket torn free with a small brass button; its opening reveals a deep plum star-speckled impossible hollow with a tiny ivory item silhouette inside, crisp dark magical pixel art, no soft glow."
+    },
+    {
+      "file": "icons/items/deepfake_photo.png",
+      "prompt": "Use case: stylized-concept. Asset type: one inventory sprite for AlibAi, a darkly comic pixel-art murder mystery in an isolated old English country house. Match strong old-fashioned pixel-art item icons: crisp deliberate square pixel clusters like a hand-drawn 48px game sprite enlarged without smoothing, dark charcoal outlines, restrained rich material shades, clear handsome silhouette readable at48px. One centered complete icon, generous transparent padding, square canvas, genuinely transparent background. No scene, frame, floor, shadow, soft glow, lettering, numbers, watermark, photorealism or glossy3D. Subject: an old ivory-bordered instant photograph showing two anonymous dark silhouettes in an old room, one corner being peeled away to reveal a different contradictory silhouette beneath, a tiny burgundy wax seal, clearly an elegant doctored photograph, no gender-specific portrait or readable text."
+    }
+  ]
+}

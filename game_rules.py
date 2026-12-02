@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import Iterable, Literal, Mapping
 from uuid import uuid4
 
+from forged_photo import CompiledPhotograph, scene_digest
 from ai_context import MemoryRecord, SpeechProposal
 from items import ITEM_CATALOGUE, DraftState, Inventory, InventoryError
 
@@ -109,12 +110,16 @@ class ItemUseContext:
     memory_views: tuple[NightMemoryView, ...] = ()
     minute: int | None = None
     body_rooms: tuple[tuple[str, str], ...] = ()
+    known_target_body_ids: tuple[str, ...] = ()
+    bank_slot_available: bool = True
 
     def __post_init__(self):
         object.__setattr__(self, "bodies", tuple(self.bodies))
         object.__setattr__(self, "available_rooms", tuple(self.available_rooms))
         object.__setattr__(self, "memory_views", tuple(self.memory_views))
         object.__setattr__(self, "body_rooms", tuple(tuple(pair) for pair in self.body_rooms))
+        if type(self.bank_slot_available) is not bool:
+            raise ItemRuleError("A bank slot snapshot requires a boolean")
         if self.minute is not None and (type(self.minute) is not int or self.minute < 0):
             raise ItemRuleError("An item timestamp requires a nonnegative minute")
         ids = {body.body_id for body in self.bodies}
@@ -154,6 +159,8 @@ class ItemEvent:
     actor_room: str | None = None
     target_body_ids: tuple[str, ...] = ()
     granted_instance_id: str | None = None
+    offer_id: str | None = None
+    target_instance_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -208,6 +215,8 @@ class VoteSnapshot:
     nominee_ids: tuple[str, ...] | None = None
     reveal_first: bool = False
     shortlist_fallback: bool = False
+    backwards_crown: bool = False
+    compulsory_attendance: bool = False
 
     @property
     def weights(self) -> Mapping[str, int]:
@@ -233,7 +242,8 @@ class VoteSnapshot:
         if (self.owner_body_id not in self.blocked_voters
                 and self.coalition_subject_id is not None and self.coalition_subject_id in result):
             target = result[self.coalition_subject_id]
-            result[self.owner_body_id] = "NONE" if target == self.owner_body_id else target
+            if not (self.compulsory_attendance and target in {self.owner_body_id, "NONE"}):
+                result[self.owner_body_id] = "NONE" if target == self.owner_body_id else target
         return MappingProxyType(result)
 
 
@@ -251,6 +261,25 @@ class RoomTrap:
     owner_id: str
     actor_body_id: str
     armed_day: int
+    owner_mind_id: str | None = None
+
+
+@dataclass(frozen=True)
+class RoomPreparation:
+    armed_day: int
+    owner_mind_id: str
+    actor_body_id: str
+
+
+@dataclass(frozen=True)
+class DeferredDeath:
+    effect_id: str
+    target_body_id: str
+    due_day: int
+    actor_body_id: str
+    actor_mind_id: str
+    original_source_id: str | None
+    original_cause: DeathCause = DeathCause.ATTACK
 
 
 @dataclass(frozen=True)
@@ -368,11 +397,16 @@ class PlayerItemRules:
         self._coalition_subject_id: str | None = None
         self._shortlist: tuple[str, ...] | None = None
         self._reveal_first = False
-        self._entry_chimes: dict[str, int] = {}
-        self._peels: dict[str, int] = {}
+        self._entry_chimes: dict[str, RoomPreparation] = {}
+        self._peels: dict[str, RoomPreparation] = {}
+        self._backwards_crown = False
+        self._compulsory_attendance = False
         self._trap_probes: set[str] = set()
         self._sound_covers: dict[str, int] = {}
         self._sound_receipts: dict[str, tuple[str, int, bool]] = {}
+        self._borrowed_time_actor: tuple[str, str] | None = None
+        self._deferred_deaths: dict[str, DeferredDeath] = {}
+        self._deadline_receipts: dict[str, tuple[tuple, EffectResolution]] = {}
 
     @property
     def owner_id(self) -> str:
@@ -397,6 +431,14 @@ class PlayerItemRules:
     @property
     def reveal_first_armed(self) -> bool:
         return self._reveal_first
+
+    @property
+    def backwards_crown_armed(self) -> bool:
+        return self._backwards_crown
+
+    @property
+    def compulsory_attendance_armed(self) -> bool:
+        return self._compulsory_attendance
 
     @property
     def affinities(self) -> tuple[AffinityEffect, ...]:
@@ -495,12 +537,14 @@ class PlayerItemRules:
         message: str | None = None,
         drafts: DraftState | None = None,
         activation_id: str | None = None,
+        target_instance_id: str | None = None,
+        compiled_photograph: CompiledPhotograph | None = None,
     ) -> tuple[ItemEvent, ...]:
         if activation_id is not None and (not isinstance(activation_id, str) or not activation_id):
             raise ItemRuleError("An activation identifier must be a nonempty string")
         identity = (instance_id, context.day, context.phase, context.owner_id,
                     context.actor_body_id, target_body_id, secondary_body_id, room_id, message,
-                    context.minute, context.body_rooms)
+                    context.minute, context.body_rooms, tuple(context.known_target_body_ids), context.bank_slot_available, target_instance_id, compiled_photograph)
         if activation_id is not None and activation_id in self._activation_receipts:
             original, _events = self._activation_receipts[activation_id]
             if original != identity:
@@ -520,9 +564,25 @@ class PlayerItemRules:
         definition = ITEM_CATALOGUE[entry.item_id]
         if context.phase not in definition.phases:
             raise ItemRuleError("This item cannot be used in the current phase")
+        banked_entry = None
+        if entry.item_id == "pocket_dimension":
+            if not context.bank_slot_available:
+                raise ItemRuleError("Your bank slot is already occupied")
+            try:
+                banked_entry = self.inventory.get(target_instance_id)
+            except InventoryError as error:
+                raise ItemRuleError(str(error)) from None
+            if banked_entry.item_id == "pocket_dimension":
+                raise ItemRuleError("Choose another unused item to bank")
+        elif target_instance_id is not None:
+            raise ItemRuleError("This item does not take an inventory target")
+        if entry.item_id == "borrowed_time" and self._borrowed_time_actor is not None:
+            raise ItemRuleError("Borrowed Time is already armed")
         target = bodies.get(target_body_id) if target_body_id is not None else None
         if definition.target_kind in {"living_npc", "living_body", "living_npc_room", "living_npc_pair", "living_pair"}:
-            if target is None or not target.alive or target.body_id in self._known_dead:
+            known_guest = (entry.item_id == "dowsing_rod" and target is not None
+                           and target.body_id in context.known_target_body_ids)
+            if target is None or (not known_guest and (not target.alive or target.body_id in self._known_dead)):
                 raise ItemRuleError("Choose a living body")
             if definition.target_kind in {"living_npc", "living_npc_room", "living_npc_pair"} and (not target.is_npc or target.body_id == actor.body_id):
                 raise ItemRuleError("Choose a living suspect other than yourself")
@@ -564,18 +624,27 @@ class PlayerItemRules:
             raise ItemRuleError("A sound cover is already prepared for this body and night")
         if entry.item_id in {"tin_can_chime", "banana_peel"}:
             effects = self._entry_chimes if entry.item_id == "tin_can_chime" else self._peels
-            if effects.get(room_id) == context.day + 1:
+            placement_room = rooms.get(actor.body_id)
+            if placement_room is None:
+                raise ItemRuleError("Place this item in your current room at night")
+            if placement_room in effects:
                 raise ItemRuleError("This room already has that preparation")
         loan_choices = ()
-        if entry.item_id == "loan_shark":
+        if entry.item_id in {"loan_shark", "golden_handshake"}:
             if drafts is None or drafts.owner_id != self.owner_id:
                 raise ItemRuleError("A loan requires your current run's room offers")
+            if entry.item_id == "loan_shark" and drafts.pending_offer is not None:
+                raise ItemRuleError("Choose or skip the current item offer first")
             owned = self.inventory.snapshot().item_ids
             loan_choices = tuple(item_id for item_id in drafts.eligible_item_ids
                                  if ITEM_CATALOGUE[item_id].rarity == "gold"
                                  and not ITEM_CATALOGUE[item_id].retired and item_id not in owned)
             if not loan_choices:
                 raise ItemRuleError("There is no eligible unheld Legendary item to borrow")
+        if entry.item_id == "backwards_crown" and self._backwards_crown:
+            raise ItemRuleError("The next vote already has a Backwards Crown")
+        if entry.item_id == "compulsory_attendance" and (self._compulsory_attendance or len([body for body in bodies.values() if body.alive and body.body_id not in self._known_dead]) < 2):
+            raise ItemRuleError("Compulsory Attendance requires another living voter and an unmodified next vote")
         if entry.item_id == "blood_capsule" and target.body_id in self._bloodstains:
             raise ItemRuleError("This body is already bloodstained")
         if entry.item_id == "spite_powder" and target.mind_identity in self._spite:
@@ -646,6 +715,17 @@ class PlayerItemRules:
         if definition.reusable and activation_id is None:
             raise ItemRuleError("A reusable activation requires a stable identifier")
 
+        if entry.item_id == "deepfake_photo":
+            if not isinstance(compiled_photograph, CompiledPhotograph):
+                raise ItemRuleError("Compile the photograph scene before using this item")
+            if compiled_photograph.source_digest != scene_digest(message):
+                raise ItemRuleError("The compiled photograph describes a different scene")
+            names = {body.label for body in context.bodies} | {body.perceived_name for body in context.bodies}
+            if (not set(compiled_photograph.people) <= names
+                    or not set(compiled_photograph.rooms) <= set(context.available_rooms)):
+                raise ItemRuleError("The compiled photograph uses unknown public references")
+        elif compiled_photograph is not None:
+            raise ItemRuleError("This item does not take a compiled photograph")
         if not definition.reusable:
             self.inventory.consume(instance_id)
         values = {"item_id": entry.item_id, "actor_body_id": actor.body_id,
@@ -654,7 +734,16 @@ class PlayerItemRules:
                   "phase": context.phase, "minute": context.minute,
                   "actor_room": rooms.get(actor.body_id)}
         consequences = ()
-        if entry.item_id == "cold_shower":
+        if entry.item_id == "deepfake_photo":
+            effect = self._event("photo_prepared", context.day, **values, message=compiled_photograph.description, due_day=context.day + 1)
+        elif entry.item_id == "borrowed_time":
+            self._borrowed_time_actor = (actor.body_id, actor.mind_identity)
+            effect = self._event("borrowed_time_armed", context.day, **values)
+        elif entry.item_id == "pocket_dimension":
+            self.inventory.consume(banked_entry.instance_id)
+            effect = self._event("pocket_item_banked", context.day, **values,
+                                 message=banked_entry.item_id, target_instance_id=banked_entry.instance_id)
+        elif entry.item_id == "cold_shower":
             self._spite.pop(target.mind_identity, None)
             effect = self._event("emotion_cleared", context.day, **values, recipient_mind_id=target.mind_identity)
         elif entry.item_id == "proposal_ring":
@@ -668,12 +757,13 @@ class PlayerItemRules:
             self._reveal_first = True
             effect = self._event("show_of_hands_armed", context.day, **values)
         elif entry.item_id == "dowsing_rod":
-            effect = self._event("occupancy_requested", context.day, **values)
+            effect = self._event("guest_located", context.day, **values, room_id=rooms.get(target.body_id) if target.alive and target.body_id not in self._known_dead else None)
         elif entry.item_id in {"tin_can_chime", "banana_peel"}:
             effects = self._entry_chimes if entry.item_id == "tin_can_chime" else self._peels
-            effects[room_id] = context.day + 1
+            placement_room = rooms[actor.body_id]
+            effects[placement_room] = RoomPreparation(context.day, actor.mind_identity, actor.body_id)
             kind = "entry_chime_prepared" if entry.item_id == "tin_can_chime" else "peel_prepared"
-            effect = self._event(kind, context.day, **values, room_id=room_id, due_day=context.day + 1)
+            effect = self._event(kind, context.day, **values, room_id=placement_room, due_day=context.day)
         elif entry.item_id == "thunder_bottle":
             self._sound_covers[actor.body_id] = due_night
             effect = self._event("sound_cover_armed", context.day, **values, due_day=due_night)
@@ -683,10 +773,24 @@ class PlayerItemRules:
             self._trap_probes.add(actor.body_id)
             effect = self._event("trap_probe_armed", context.day, **values)
         elif entry.item_id == "loan_shark":
+            offer = drafts.offer_legendary_loan(self.inventory.snapshot())
+            effect = self._event("legendary_loan_offered", context.day, **values, offer_id=offer.offer_id)
+        elif entry.item_id == "golden_handshake":
             granted = self.inventory.grant(self._rng.choice(loan_choices))
-            drafts.add_reward_debt(2)
-            effect = self._event("legendary_loan_granted", context.day, **values,
-                                 message=granted.item_id, granted_instance_id=granted.instance_id, amount=2)
+            effect = self._event("legendary_gift_granted", context.day, **values,
+                                 message=granted.item_id, granted_instance_id=granted.instance_id)
+        elif entry.item_id == "backwards_crown":
+            self._backwards_crown = True
+            effect = self._event("backwards_crown_armed", context.day, **values,
+                                 public_text="At the next actual vote, the living nominee with the fewest weighted votes, including zero, is executed. Ties execute nobody.")
+        elif entry.item_id == "compulsory_attendance":
+            self._compulsory_attendance = True
+            effect = self._event("compulsory_attendance_armed", context.day, **values,
+                                 public_text="At the next actual vote, every eligible voter must choose another living body. Nobody may abstain.")
+        elif entry.item_id == "straw_poll":
+            effect = self._event("poll_requested", context.day, **values)
+        elif entry.item_id == "can_of_laughter":
+            effect = self._event("laughter_requested", context.day, **values, recipient_mind_id=target.mind_identity)
         elif entry.item_id == "hot_potato":
             effect = self._event("question_delegated", context.day, **values, recipient_mind_id=target.mind_identity)
         elif entry.item_id == "round_robin_bell":
@@ -785,7 +889,7 @@ class PlayerItemRules:
             effect = self._event("target_marked", context.day, **values, due_day=context.day + 1)
         elif entry.item_id == "booby_trap":
             effect_id = uuid4().hex
-            self._traps[room_id] = RoomTrap(effect_id, room_id, self.owner_id, actor.body_id, context.day + 1)
+            self._traps[room_id] = RoomTrap(effect_id, room_id, self.owner_id, actor.body_id, context.day + 1, actor.mind_identity)
             effect = self._event("room_trap_prepared", context.day, **values,
                                  room_id=room_id, due_day=context.day + 1)
         elif entry.item_id == "occult_ritual":
@@ -917,13 +1021,14 @@ class PlayerItemRules:
             raise ItemRuleError("Only living bodies can enter a room")
         trap = self._traps.get(room_id)
         events = []
-        if self._entry_chimes.get(room_id) == day:
+        if room_id in self._entry_chimes and self._entry_chimes[room_id].armed_day <= day:
+            preparation = self._entry_chimes[room_id]
             del self._entry_chimes[room_id]
             entrant = next(iter(bodies.values()))
             events.append(self._event("entry_chime_triggered", day, item_id="tin_can_chime",
                                       room_id=room_id, target_body_id=entrant.body_id,
                                       target_name=entrant.perceived_name, recipient_mind_id=entrant.mind_identity,
-                                      phase="action", minute=minute))
+                                      phase="action", minute=minute, origin=preparation.owner_mind_id))
         probe = next((body for body in bodies.values() if body.body_id in self._trap_probes), None)
         if trap is not None and trap.armed_day <= day and probe is not None:
             del self._traps[room_id]
@@ -942,16 +1047,21 @@ class PlayerItemRules:
                 cause=DeathCause.TRAP, source_id=entry_id,
                 caused_by_owner_id=trap.owner_id, phase="action", room_id=room_id)
                 for body in sorted(bodies.values(), key=lambda value: value.body_id))
-            trigger = self._event("room_trap_triggered", day, item_id="booby_trap",
-                                  actor_body_id=trap.actor_body_id, room_id=room_id)
-            events.extend((trigger, *(event for decision in decisions for event in decision.events)))
-        if self._peels.get(room_id) == day:
+            for entrant in bodies.values():
+                events.append(self._event("room_trap_triggered", day, item_id="booby_trap",
+                                          actor_body_id=trap.actor_body_id, room_id=room_id,
+                                          target_body_id=entrant.body_id, target_name=entrant.perceived_name,
+                                          recipient_mind_id=entrant.mind_identity, origin=trap.owner_mind_id,
+                                          phase="action", minute=minute))
+            events.extend(event for decision in decisions for event in decision.events)
+        if room_id in self._peels and self._peels[room_id].armed_day <= day:
+            preparation = self._peels[room_id]
             survivor = next((body for body in bodies.values() if body.body_id not in self._known_dead), None)
             if survivor is not None:
                 del self._peels[room_id]
                 events.append(self._event("entrant_slipped", day, item_id="banana_peel", room_id=room_id,
                                           target_body_id=survivor.body_id, target_name=survivor.perceived_name,
-                                          recipient_mind_id=survivor.mind_identity, phase="action", minute=minute))
+                                          recipient_mind_id=survivor.mind_identity, phase="action", minute=minute, origin=preparation.owner_mind_id))
         result = EffectResolution(decisions, tuple(events))
         self._entry_receipts[entry_id] = identity, result
         return result
@@ -1028,8 +1138,6 @@ class PlayerItemRules:
         living = {body_id for body_id, body in snapshots.items() if body.alive and body_id not in self._known_dead}
         living_minds = {body.mind_identity for body in snapshots.values() if body.body_id in living}
         self._sound_covers = {body: due for body, due in self._sound_covers.items() if due >= day and body in living}
-        self._entry_chimes = {room: due for room, due in self._entry_chimes.items() if due >= day}
-        self._peels = {room: due for room, due in self._peels.items() if due >= day}
         self._trap_probes.intersection_update(living)
         self._reservations = {mind: reservation for mind, reservation in self._reservations.items()
                               if mind in living_minds and reservation.due_day >= day}
@@ -1148,6 +1256,20 @@ class PlayerItemRules:
             events = (self._event("guardian_intervened", day, item_id="guardian_angel",
                                   target_body_id=target.body_id, target_name=target.perceived_name,
                                   public_text=GUARDIAN_PUBLIC.format(target=target.perceived_name)),)
+        elif (self._borrowed_time_actor is not None and cause == DeathCause.ATTACK
+              and caused_by_owner_id == self.owner_id and phase == "action"
+              and target_owner_id != self.owner_id and target.mind_identity != self._borrowed_time_actor[1]
+              and target.body_id not in self._deferred_deaths):
+            actor_body, actor_mind = self._borrowed_time_actor
+            self._borrowed_time_actor = None
+            pending = DeferredDeath(attempt_id, target.body_id, day + 1, actor_body, actor_mind, source_id)
+            self._deferred_deaths[target.body_id] = pending
+            outcome = "deferred"
+            events = (self._event("borrowed_time_deferred", day, item_id="borrowed_time",
+                                  target_body_id=target.body_id, target_name=target.perceived_name,
+                                  recipient_mind_id=target.mind_identity, actor_body_id=actor_body,
+                                  subject_mind_id=actor_mind, room_id=room_id, due_day=day + 1,
+                                  phase="action", origin=source_id),)
         else:
             outcome = "killed"
             self._known_dead.add(target.body_id)
@@ -1156,12 +1278,52 @@ class PlayerItemRules:
         if decision.killed and caused_by_owner_id == self.owner_id:
             decision = replace(decision, events=(*decision.events, *self._on_kill(decision, target, phase, room_id)))
         if decision.killed:
+            self._deferred_deaths.pop(target.body_id, None)
             self._reservations.pop(target.mind_identity, None)
             self._reserved_assignments.pop(target.body_id, None)
         self._death_decisions[attempt_id] = identity, decision
         if cause == DeathCause.EXECUTION:
             self._execution_attempts[source_id] = decision
         return decision
+
+    @property
+    def deferred_deaths(self) -> tuple[DeferredDeath, ...]:
+        return tuple(self._deferred_deaths.values())
+
+    def resolve_borrowed_time_at_night_end(self, boundary_id: str, day: int,
+                                         bodies: Iterable[BodyState], *,
+                                         owners: Mapping[str, str] | None = None) -> EffectResolution:
+        body_map = _body_map(bodies)
+        ownership = self._owners(owners, body_map)
+        if not isinstance(boundary_id, str) or not boundary_id or type(day) is not int or day < 1:
+            raise ItemRuleError("A night end requires a stable identifier and day")
+        identity = (day, tuple(sorted((body.body_id, body.label, body.mind_identity) for body in body_map.values())),
+                    tuple(sorted(ownership.items())))
+        if boundary_id in self._deadline_receipts:
+            previous, result = self._deadline_receipts[boundary_id]
+            if previous != identity:
+                raise ItemRuleError("This night-end identifier describes another state")
+            return result.as_replay()
+        due = tuple(pending for pending in self._deferred_deaths.values() if pending.due_day <= day)
+        if any(pending.target_body_id not in body_map for pending in due):
+            raise ItemRuleError("Every deferred deadline requires its target body snapshot")
+        decisions, events = [], []
+        for pending in due:
+            body = body_map[pending.target_body_id]
+            decision = self.attempt_death("borrowed:" + pending.effect_id, body, day,
+                                          ownership.get(body.body_id), cause=pending.original_cause,
+                                          source_id=pending.original_source_id, caused_by_owner_id=self.owner_id,
+                                          phase="action")
+            self._deferred_deaths.pop(body.body_id, None)
+            decisions.append(decision)
+            events.append(self._event("borrowed_time_resolved", day, item_id="borrowed_time",
+                                      target_body_id=body.body_id, actor_body_id=pending.actor_body_id,
+                                      subject_mind_id=pending.actor_mind_id, origin=pending.original_source_id,
+                                      death_decision=decision))
+            events.extend(decision.events)
+        result = EffectResolution(tuple(decisions), tuple(events))
+        self._deadline_receipts[boundary_id] = (identity, result)
+        return result
 
     def open_vote(
         self,
@@ -1196,6 +1358,7 @@ class PlayerItemRules:
                 raise ItemRuleError("A skipped vote does not take proxy ballots")
         elif (set(proxies) != expected_proxies
               or any(not isinstance(target, str) or target == voter
+                     or (self._compulsory_attendance and target == "NONE" and any(nominee != voter for nominee in nominees))
                      or (target != "NONE" and target not in nominees) for voter, target in proxies.items())):
             raise ItemRuleError("Choose one legal proxy ballot for each reserved living voter")
         snapshot = VoteSnapshot(
@@ -1207,7 +1370,8 @@ class PlayerItemRules:
             tuple(sorted(self._blocked_voters & voters)), self._majority_required,
             self._coalition_subject_id if self._coalition_subject_id in voters else None,
             nominees, self._reveal_first,
-            self._shortlist is not None and not any(body_id in voters for body_id in self._shortlist))
+            self._shortlist is not None and not any(body_id in voters for body_id in self._shortlist),
+            self._backwards_crown, self._compulsory_attendance and len(bodies) > 1)
         self._votes[vote_id] = snapshot
         self._active_vote_id = vote_id
         return snapshot
@@ -1238,6 +1402,10 @@ class PlayerItemRules:
         if any(not isinstance(target, str) or target == voter or (target != "NONE" and target not in nominees)
                for voter, target in ballots.items()):
             raise ItemRuleError("A ballot must name another living suspect or NONE")
+        if snapshot.compulsory_attendance and any(target == "NONE" and snapshot.weights[voter] > 0
+                                                 and any(nominee != voter for nominee in nominees)
+                                                 for voter, target in ballots.items()):
+            raise ItemRuleError("Compulsory Attendance does not permit abstention")
         identity = tuple(sorted(ballots.items()))
         if vote_id in self._resolved_votes:
             original_identity, original = self._resolved_votes[vote_id]
@@ -1262,8 +1430,13 @@ class PlayerItemRules:
                 events.append(self._event("weighted_vote", snapshot.day, item_id="spare_paper", target_body_id=voter,
                                           public_text=WEIGHTED_BALLOT_PUBLIC.format(
                                               voter=labels[voter], target=labels.get(target, "NONE"), weight=weight)))
-        leaders = tuple(sorted(target for target, count in counts.items()
-                               if count == max(counts.values()))) if counts else ()
+        if snapshot.backwards_crown:
+            for nominee in nominees:
+                counts.setdefault(nominee, 0)
+        candidates = {target: count for target, count in counts.items() if target != "NONE"} if snapshot.backwards_crown else counts
+        winning_count = (min(candidates.values()) if snapshot.backwards_crown else max(candidates.values())) if candidates else None
+        leaders = tuple(sorted(target for target, count in candidates.items()
+                               if count == winning_count)) if candidates else ()
         outcome = ("no_ballots" if not leaders else "tie" if len(leaders) > 1
                    else "skip" if leaders[0] == "NONE" else "execution")
         if outcome == "execution" and snapshot.majority_required and counts[leaders[0]] * 2 <= sum(weights.values()):
@@ -1277,6 +1450,8 @@ class PlayerItemRules:
         self._coalition_subject_id = None
         self._shortlist = None
         self._reveal_first = False
+        self._backwards_crown = False
+        self._compulsory_attendance = False
         self._proxy_voters = {body_id: day for body_id, day in self._proxy_voters.items() if day > snapshot.day}
         self._early_vote_day = None
         self._active_vote_id = None

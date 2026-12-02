@@ -10,6 +10,16 @@ class CatalogueProgress:
         self._used_types = set()
         self._throw_voice_days = set()
         self._punched_minds = {}
+        self._survived_vote = False
+        self._former_bodies = set()
+        self._tea_nights = set()
+        self._thunder_nights = set()
+        self._camera_victim_days = set()
+
+    def record_camera_victim(self, day):
+        if type(day) is not int or day < 1:
+            raise ValueError("A camera victim requires a positive night")
+        self._camera_victim_days.add(day)
 
     def _award(self, event_type):
         if event_type in self._awarded:
@@ -23,9 +33,26 @@ class CatalogueProgress:
             if event.event_id in self._seen_events:
                 continue
             self._seen_events.add(event.event_id)
+            if event.event_type == "tea_started":
+                self._tea_nights.add(event.day)
+            if event.event_type == "sound_cover_armed":
+                self._thunder_nights.add(event.due_day)
+            if self._tea_nights & self._thunder_nights:
+                rewards.extend(self._award("tea_and_thunder_same_night"))
+            if event.event_type == "soul_exchange_requested":
+                self._former_bodies.add(event.actor_body_id)
+            if (event.event_type == "apparent_speech" and event.item_id == "throw_voice") and event.target_body_id in self._former_bodies:
+                rewards.extend(self._award("former_body_voice_used"))
+            if (event.event_type in {"entry_chime_triggered", "entrant_slipped", "room_trap_triggered"}
+                    and event.origin is not None and event.origin == event.recipient_mind_id):
+                rewards.extend(self._award("own_placed_hazard_triggered"))
+            if event.event_type == "legendary_loan_accepted":
+                rewards.extend(self._award("legendary_loan_accepted"))
             if event.event_type == "public_punch":
                 self._punched_minds.setdefault(event.day, set()).add(event.subject_mind_id or event.subject_body_id)
             if event.event_type == "banana_given":
+                if self._survived_vote:
+                    rewards.extend(self._award("banana_after_survived_vote"))
                 self._banana_minds.add(event.recipient_mind_id or event.target_body_id)
                 if len(self._banana_minds) >= 2:
                     rewards.extend(self._award("two_banana_recipients"))
@@ -54,7 +81,12 @@ class CatalogueProgress:
         self._seen_votes.add(result.vote_id)
         if not owner_alive or snapshot.skipped:
             return ()
+        self._survived_vote = True
         rewards = []
+        if any(day <= snapshot.day for day in self._camera_victim_days):
+            rewards.extend(self._award("survived_camera_victim_vote"))
+        if result.counts.get(snapshot.owner_body_id, 0) == 0:
+            rewards.extend(self._award("survived_zero_votes"))
         owner = next(body for body in snapshot.voter_bodies if body.body_id == snapshot.owner_body_id)
         if owner.mind_identity in self._punched_minds.get(snapshot.day, ()):
             rewards.extend(self._award("survived_punched_vote"))

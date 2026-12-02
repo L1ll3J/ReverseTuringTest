@@ -26,7 +26,7 @@ class PlaystyleRulesTests(unittest.TestCase):
 
     def test_retired_items_cannot_reenter_saved_enabled_pools(self):
         retired = {key for key, item in ITEM_CATALOGUE.items() if item.retired}
-        self.assertEqual(retired, {"majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract"})
+        self.assertEqual(retired, {"majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract", "cold_shower", "round_robin_bell", "shortlist_stamp", "hot_potato"})
         self.assertFalse(retired.intersection(eligible_item_pool(retired)))
         self.assertFalse(retired.intersection(item.content_id for item in CONTENT_CATALOGUE))
         self.assertIn("cupids_dare", eligible_item_pool())
@@ -91,8 +91,9 @@ class PlaystyleRulesTests(unittest.TestCase):
         self.assertIn(entry, self.inventory.entries)
         drafts = DraftState("owner", ("banana", "soul"))
         event = self.rules.use_item(entry.instance_id, self.context, drafts=drafts, activation_id="loan")[0]
-        self.assertEqual(event.message, "soul")
-        self.assertEqual(self.inventory.get(event.granted_instance_id).item_id, "soul")
+        self.assertEqual(event.event_type, "legendary_loan_offered")
+        self.assertEqual(drafts.reward_debt, 0)
+        self.assertEqual(drafts.choose(event.offer_id, 0, self.inventory).item_id, "soul")
         self.assertEqual(drafts.reward_debt, 2)
         self.rules.use_item(entry.instance_id, self.context, drafts=drafts, activation_id="loan")
         self.assertEqual(drafts.reward_debt, 2)
@@ -112,8 +113,10 @@ class PlaystyleRulesTests(unittest.TestCase):
         self.assertFalse(self.rules.resolve_entry("armed", "Cellar", (occupied,), 2, minute=1200).is_new)
 
     def test_chime_precedes_trap_and_peel_only_affects_living_entrant(self):
-        for item in ("tin_can_chime", "banana_peel", "booby_trap"):
-            self.use(item, room_id="Cellar")
+        for item in ("tin_can_chime", "banana_peel"):
+            self.rules.use_item(self.inventory.grant(item).instance_id,
+                                replace(self.context, phase="action", body_rooms=(("p", "Cellar"),)))
+        self.use("booby_trap", room_id="Cellar")
         first = self.rules.resolve_entry("one", "Cellar", (self.bodies[1],), 2)
         self.assertTrue(first.decisions[0].killed)
         self.assertEqual(first.events[0].event_type, "entry_chime_triggered")
@@ -123,26 +126,23 @@ class PlaystyleRulesTests(unittest.TestCase):
         self.assertEqual(second.events[0].recipient_mind_id, "bm")
         self.assertFalse(self.rules.resolve_entry("two", "Cellar", (self.bodies[2],), 2).is_new)
 
-    def test_unused_previous_night_preparation_can_be_replaced_but_not_duplicated(self):
+    def test_unused_preparations_persist_and_cannot_be_replaced(self):
         for item, trigger in (("tin_can_chime", "entry_chime_triggered"),
                               ("banana_peel", "entrant_slipped")):
             with self.subTest(item=item):
                 inventory = Inventory("owner")
                 rules = PlayerItemRules("owner", inventory)
-                first = inventory.grant(item)
-                rules.use_item(first.instance_id, self.context, room_id="Cellar")
-                rules.begin_night(2, self.bodies)
-                second = inventory.grant(item)
-                context = replace(self.context, day=2)
-                effect = rules.use_item(second.instance_id, context, room_id="Cellar")[0]
-                self.assertEqual(effect.due_day, 3)
+                context = replace(self.context, phase="action", body_rooms=(("p", "Cellar"),))
+                rules.use_item(inventory.grant(item).instance_id, context)
+                rules.begin_night(4, self.bodies)
                 duplicate = inventory.grant(item)
                 with self.assertRaises(ItemRuleError):
-                    rules.use_item(duplicate.instance_id, context, room_id="Cellar")
+                    rules.use_item(duplicate.instance_id, replace(context, day=4))
                 self.assertIn(duplicate, inventory.entries)
-                rules.begin_night(3, self.bodies)
-                result = rules.resolve_entry("new-night", "Cellar", (self.bodies[1],), 3)
+                result = rules.resolve_entry("later", "Cellar", (self.bodies[0],), 4)
                 self.assertEqual([event.event_type for event in result.events], [trigger])
+                self.assertEqual(result.events[0].origin, "pm")
+                self.assertIn("own_placed_hazard_triggered", CatalogueProgress().record_items(result.events))
 
     def test_sound_cover_is_body_bound_once_per_attack_and_night(self):
         self.use("thunder_bottle")

@@ -31,16 +31,19 @@ class CatalogueExpansionTests(unittest.TestCase):
         return snapshot, result
 
     def test_default_purple_pool_and_optional_unlock_contracts(self):
-        for item in ("blood_capsule", "spite_powder", "shortlist_stamp"):
+        for item in ("blood_capsule", "spite_powder", "straw_poll", "compulsory_attendance"):
             self.assertIn(item, eligible_item_pool())
             self.assertEqual(ITEM_CATALOGUE[item].rarity, "purple")
-        for item in ("red_glove", "proposal_ring", "show_of_hands", "loan_shark", "hot_potato", "false_moustache"):
+        for item in ("red_glove", "proposal_ring", "show_of_hands", "loan_shark", "false_moustache",
+                     "long_stick", "golden_handshake", "deepfake_photo", "borrowed_time",
+                     "pocket_dimension", "backwards_crown", "can_of_laughter"):
             self.assertNotIn(item, eligible_item_pool())
             self.assertIn(item, ITEM_UNLOCK_RULES)
             self.assertIn(item, {definition.content_id for definition in CONTENT_CATALOGUE})
             self.assertIn(item, eligible_item_pool((item,)))
             self.assertNotIn(item, eligible_item_pool((item,), ()))
-        for item in ("majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract"):
+        for item in ("majority_charter", "letter_of_introduction", "cold_feet", "coalition_contract",
+                     "cold_shower", "shortlist_stamp", "round_robin_bell", "hot_potato"):
             self.assertNotIn(item, eligible_item_pool((item,)))
             self.assertNotIn(item, {definition.content_id for definition in CONTENT_CATALOGUE})
         self.assertIn("cupids_dare", eligible_item_pool())
@@ -220,7 +223,7 @@ class CatalogueExpansionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "profile.json"
             store = ProfileStore(path, CONTENT_CATALOGUE)
-            unlocked = {"red_glove", "proposal_ring", "hot_potato", "false_moustache"}
+            unlocked = {"red_glove", "proposal_ring", "deepfake_photo", "false_moustache"}
             for sequence, item in enumerate(sorted(unlocked), 1):
                 store.record(ProgressEvent("run", sequence, ITEM_UNLOCK_RULES[item].event_type))
             reloaded = ProfileStore(path, CONTENT_CATALOGUE).read()
