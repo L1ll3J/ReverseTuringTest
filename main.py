@@ -3294,7 +3294,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self._room_choice_in_progress = False
         self.room_assignments = {room: [] for room in self.rooms}
         self.house_view.reset_observations(tuple(
-            RoomObservation(room_id, unknown_remainder=not self.show_room_allocations) for room_id in ROOM_LABELS))
+            RoomObservation(room_id, unknown_remainder=True) for room_id in ROOM_LABELS))
         self.rooms_visited = []
         self.new_crime_scenes = []
         self.had_to_change_rooms = False
@@ -3308,10 +3308,6 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if self.phase != "action" or self.game_over:
             return
         self.refresh_known_equipment()
-        if self.show_room_allocations:
-            assignments = "\n".join(f"{room}: {', '.join(self.room_actor_labels(room, names)) or 'EMPTY'}"
-                                     for room, names in self.room_assignments.items() if room in self.night_rooms)
-            self.record_history("Initial room arrivals;\n" + assignments)
         self.build_weapon_action_panel()
         self.apply_weapon_gating()
         self.layout.activate()
