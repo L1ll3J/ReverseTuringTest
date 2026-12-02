@@ -40,6 +40,9 @@ class JourneyGeometryTests(unittest.TestCase):
         self.assertEqual((seen.visible_origin_id, seen.visible_destination_id),
                          ("entrance_hall", "upstairs_landing"))
         self.assertNotEqual(seen.visible_destination_id, incoming.destination_id)
+        reverse = next(event for event in events if event.observer_journey_id == "incoming")
+        self.assertEqual((reverse.visible_origin_id, reverse.visible_destination_id),
+                         ("upstairs_landing", "entrance_hall"))
 
     def test_same_direction_only_trailing_observes_without_position_crossing(self):
         leader = journey("leader")
@@ -123,6 +126,8 @@ class JourneyGeometryTests(unittest.TestCase):
                         self.assertIn(event.place_node_id, first.route)
                         self.assertIn(event.place_node_id, second.route)
                     else:
+                        self.assertEqual({event.visible_origin_id, event.visible_destination_id},
+                                         set(event.place_edge))
                         self.assertIn(frozenset(event.place_edge), PASSAGES)
                         self.assertTrue(set(event.place_edge) <= set(first.route))
                         self.assertTrue(set(event.place_edge) <= set(second.route))
@@ -163,6 +168,14 @@ class JourneyJournalTests(unittest.TestCase):
                                              key=lambda event: (event.minute, event.receipt_id))))
         with self.assertRaises(FrozenInstanceError):
             seen.other_mind_id = "mind-after"
+
+    def test_strict_boundary_does_not_consume_equal_time_receipts(self):
+        journal = JourneyJournal()
+        journal.register(journey("one"))
+        journal.register(journey("two", destination="kitchen"))
+        self.assertEqual(journal.project(1140, inclusive=False), ())
+        self.assertEqual(len(journal.project(1140)), 2)
+        self.assertEqual(journal.project(1141), ())
 
     def test_cancel_before_projection_prevents_future_and_cannot_be_revived(self):
         journal = JourneyJournal()

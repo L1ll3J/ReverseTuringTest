@@ -1,0 +1,102 @@
+﻿"""Only real route encounters enter the perceiving mind's permanent history."""
+from fractions import Fraction
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+from night_route_perceptions import NightRoutePerceptions
+
+
+class Perceptions(NightRoutePerceptions):
+    def __init__(self):
+        self.round_number = 1
+        self.player_owner_id = 'player'
+        self.mind_data = {'player': {}, 'mind-a': {}, 'mind-b': {}}
+        self.owners = {'a': 'mind-a', 'b': 'mind-b'}
+        self.names = {'a': 'Hank', 'b': 'Dave'}
+        self.alive = {'a': True, 'b': True}
+        self.identity_state = SimpleNamespace(mind_for_body=lambda body: self.owners[body],
+            body_for_mind=lambda mind: next(body for body, owner in self.owners.items() if owner == mind))
+        self._night_world_minute = 1140
+        self._night_known_names = {}
+        self.trace = SimpleNamespace(record=Mock())
+        self.remember_night_record = Mock()
+        self.notice_night_event = Mock()
+        self.encounter_has_relevant_context = Mock(return_value=False)
+        self.initialize_route_journal()
+
+    def perceived_name(self, body):
+        return self.names[body]
+
+    def body_states(self):
+        return [SimpleNamespace(body_id=body, alive=alive) for body, alive in self.alive.items()]
+
+    def register_pair(self):
+        self.register_route_journey('outgoing', 'a', 'Kitchen', None, 1140, 1141)
+        self.register_route_journey('incoming', 'b', None, 'Attic', 1140, 1141)
+
+
+class RoutePerceptionTests(unittest.TestCase):
+    def test_reciprocal_local_encounter_is_permanent_frozen_and_replay_safe(self):
+        host = Perceptions()
+        host.register_pair()
+        host.names['a'] = 'Changed after departure'
+        host.publish_route_observations(1141)
+        records = {call.args[0]: call for call in host.remember_night_record.call_args_list}
+        self.assertEqual(set(records), {'mind-a', 'mind-b'})
+        self.assertEqual(records['mind-b'].args[2],
+            'At 19:00, in the stairs between the Entrance hall and Upstairs landing, '
+            'you saw Hank moving from Upstairs landing towards Entrance hall.')
+        self.assertNotIn('Kitchen', records['mind-b'].args[2])
+        self.assertEqual(records['mind-a'].kwargs, {'body_id': 'a'})
+        self.assertEqual(host._night_known_names['mind-b']['a'], 'Hank')
+        host.publish_route_observations(1142)
+        self.assertEqual(host.remember_night_record.call_count, 2)
+        self.assertEqual(host.notice_night_event.call_count, 2)
+
+    def test_death_or_exchange_before_contact_cancels_future_encounter(self):
+        for changed in ('death', 'exchange'):
+            with self.subTest(changed=changed):
+                host = Perceptions()
+                host.register_pair()
+                if changed == 'death':
+                    host.alive['a'] = False
+                else:
+                    host.owners['a'], host.owners['b'] = host.owners['b'], host.owners['a']
+                host.publish_route_observations(1141)
+                host.remember_night_record.assert_not_called()
+
+    def test_death_after_contact_does_not_erase_actual_past(self):
+        host = Perceptions()
+        host.register_pair()
+        host._night_world_minute = 1141
+        host.alive['a'] = False
+        host.publish_route_observations(1141)
+        self.assertEqual(host.remember_night_record.call_count, 2)
+
+    def test_memory_wipe_keeps_physics_but_does_not_reintroduce_old_encounters(self):
+        host = Perceptions()
+        host.register_pair()
+        host._night_world_minute = 1141
+        host.mark_route_recall_boundary()
+        host.publish_route_observations(1141)
+        host.remember_night_record.assert_not_called()
+        self.assertEqual(len(host.night_journeys.journeys), 2)
+        host.register_route_journey('later-a', 'a', None, 'Cellar', 1142, 1143)
+        host.register_route_journey('later-b', 'b', 'Cellar', None, 1142, 1143)
+        host.publish_route_observations(1143)
+        self.assertEqual(host.remember_night_record.call_count, 2)
+
+    def test_strict_boundary_defers_equal_time_contact_until_impacts_settle(self):
+        host = Perceptions()
+        host.register_route_journey('one', 'a', None, 'Cellar', 1140, 1141)
+        host.register_route_journey('two', 'b', None, 'Kitchen', 1140, 1141)
+        host.publish_route_observations(1140, inclusive=False)
+        host.remember_night_record.assert_not_called()
+        host.alive['b'] = False
+        host.publish_route_observations(1140)
+        host.remember_night_record.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

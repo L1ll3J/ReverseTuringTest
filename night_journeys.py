@@ -96,7 +96,11 @@ def _encounter(observer, other, minute, node, edge):
     pair = sorted((observer.journey_id, other.journey_id))
     payload = json.dumps([*pair, observer.journey_id], ensure_ascii=True, separators=(",", ":"))
     receipt = "journey-encounter:" + sha256(payload.encode("utf-8")).hexdigest()
-    origin, destination = _visible_direction(other, minute)
+    if edge is None:
+        origin, destination = _visible_direction(other, minute)
+    else:
+        origin, destination = next((a, b) for a, b, start, end in _segments(other)
+                                   if frozenset((a, b)) == frozenset(edge) and start <= minute <= end)
     return Encounter(receipt, observer.journey_id, other.journey_id,
                      observer.body_id, observer.mind_id, other.body_id, other.mind_id,
                      other.appearance_name, minute, node, edge, origin, destination)
@@ -215,9 +219,11 @@ class JourneyJournal:
                      and (journey.journey_id not in self._cancelled
                           or minute < self._cancelled[journey.journey_id]))
 
-    def project(self, until):
+    def project(self, until, *, inclusive=True):
         """Return only new encounters through an exact causal time boundary."""
         until = _minute(until)
+        if type(inclusive) is not bool:
+            raise ValueError("A projection boundary requires an explicit inclusive flag")
         journeys = tuple(self._journeys.values())
         pending = []
         for index, first in enumerate(journeys):
@@ -227,6 +233,7 @@ class JourneyJournal:
                     first_cancelled_at=self._cancelled.get(first.journey_id),
                     second_cancelled_at=self._cancelled.get(second.journey_id)))
         pending.sort(key=lambda event: (event.minute, event.receipt_id))
-        fresh = tuple(event for event in pending if event.receipt_id not in self._emitted)
+        fresh = tuple(event for event in pending if event.receipt_id not in self._emitted
+                      and (inclusive or event.minute < until))
         self._emitted.update(event.receipt_id for event in fresh)
         return fresh

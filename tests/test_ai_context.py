@@ -23,6 +23,14 @@ from ai_context import (
 
 
 class ContextTests(unittest.TestCase):
+    def test_shared_layout_is_canonical_once_and_does_not_join_cellar_to_hall(self):
+        from house_routes import HOUSE_EDGES, node_label
+        root = ET.fromstring(render_character_context(self.context()))
+        self.assertEqual(len(root.findall("house_layout")), 1)
+        self.assertEqual([entry.attrib for entry in root.findall("house_layout/passage")],
+                         [{"from": node_label(a), "to": node_label(b), "two_way": "true"}
+                          for a, b in HOUSE_EDGES])
+
     def test_typed_current_feelings_participate_in_equality_without_becoming_memory(self):
         feeling = CurrentFeeling(FeelingKind.INFATUATION, "Alex")
         original = self.context()
