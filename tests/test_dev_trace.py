@@ -266,7 +266,7 @@ class GameTraceTests(unittest.TestCase):
         self.window.selected_weapon = next(weapon for weapon in self.window.weapons if weapon["id"] == weapon_id)
         plan = {self.window.body_id(name): room for room, names in assignments.items() for name in names}
         def schedule(night, assigned):
-            state = NightArrivals(night, assigned, rng=random.Random(3), initial_count=min(3, len(assigned)))
+            state = NightArrivals(night, assigned, rng=random.Random(3), initial_count=min(3, len(assigned)), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
             state.events = tuple(replace(event, minute=19*60+30+index*2 if index < 3 else 19*60+46+index-3) for index, event in enumerate(state.events))
             return state
         with patch.object(game, 'assign_guest_rooms', return_value=plan), patch.object(game, 'NightArrivals', side_effect=schedule):

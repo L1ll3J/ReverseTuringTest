@@ -1203,6 +1203,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                   "observed_names": {self.body_id(name): self.perceived_actor(name)
                                      for name in (*self.room_assignments.get(room, ()), attacker, target)}}
         attack['time'] = self.night_arrivals.clock if self.night_arrivals else 'night'
+        attack['minute'] = getattr(self, '_night_world_minute', None)
         observer_handles = set(self.room_assignments.get(room, ())) | {attacker, target}
         if self.night_arrivals is not None and self.night_arrivals.committed_room == room:
             observer_handles.add(self.player_name)
@@ -5783,8 +5784,9 @@ class HowToPlayPage(QWidget):
             'Spare Paper. Open Items on the main menu to view the catalogue and switch unlocked optional items '
             'off before your next run.'
             '\n\n'
-            'At night\nYou have six steps before morning. Each move and wait costs one step and advances '
-            'the clock by five minutes. Entering a room does not attack anyone. Choose a person in your room '
+            'At night\nYou have six tactical steps during the evening, before the house settles around 01:00. '
+            'Moving costs one step and takes a few minutes. Waiting costs one step and can advance to a later '
+            'time or the next arrival. Entering a room does not attack anyone. Choose a person in your room '
             'and use an action in the sidebar. Weapon cards explain attack costs and drawbacks. '
             'Arrivals, photographs and discoveries happen while time passes. People remember the entries, '
             'departures and events they actually see. Normal reveals initial arrivals; Hard keeps them hidden. '

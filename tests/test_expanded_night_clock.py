@@ -1,0 +1,158 @@
+"""Expanded production evenings, causal midnight history and bounded waiting."""
+import random
+import unittest
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+
+import main as game
+import test_item_integration as fixtures
+from night_activity import NightActivity, NightFact, NightTrigger
+from night_arrivals import NightArrivals
+from night_decisions import NightSituation, render_night_situation
+from night_perceptions import SoundEvent, SoundKind
+from night_time import clock_time_in_night, format_night_time
+from tactical_night import TacticalNight
+
+
+class EveningClockTests(unittest.TestCase):
+    def test_schedule_is_spread_and_sampled_once_then_replayed(self):
+        rooms = dict(zip(('one', 'two', 'three', 'four', 'five'),
+                         ('Attic', 'Kitchen', 'Library', 'Basement', 'Cellar')))
+        a = NightArrivals(1, rooms, rng=random.Random(7), initial_count=1)
+        b = NightArrivals(1, rooms, rng=random.Random(7), initial_count=1)
+        self.assertEqual(a.events, b.events)
+        self.assertEqual(a.events[0].minute, 19 * 60)
+        self.assertGreaterEqual(a.events[-1].minute - a.events[0].minute, 120)
+        self.assertLess(a.events[-1].minute, a.deadline_minute)
+        event = a.advance('wait')
+        self.assertIs(a.advance('wait'), event)
+        self.assertEqual(a.cursor, 2)
+        self.assertEqual(a.events, b.events)
+
+    def test_wait_elapsed_time_is_independent_from_action_allowance_and_retries(self):
+        night = TacticalNight(1, start_minute=19 * 60, deadline_minute=25 * 60)
+        move = night.perform('enter', 'move', room='Kitchen')
+        self.assertEqual(move.ended_minute - move.started_minute, 5)
+        wait = night.perform('midnight', 'wait', until=24 * 60)
+        self.assertEqual((wait.cost, night.remaining, night.time), (1, 4, '00:00'))
+        self.assertIs(night.perform('midnight', 'wait', until=24 * 60), wait)
+        self.assertEqual(night.remaining, 4)
+        attack = night.perform('attack', 'attack')
+        self.assertEqual(attack.started_minute, 24 * 60)
+        self.assertEqual(night.time, '00:10')
+        end = night.finish('end')
+        self.assertEqual((end.ended_minute, night.time), (25 * 60, '01:00'))
+        self.assertIs(night.finish('end'), end)
+        self.assertFalse(night.can_perform('wait'))
+
+    def test_invalid_wait_is_atomic_and_cannot_extend_deadline_or_teleport(self):
+        night = TacticalNight(1, deadline_minute=1500)
+        for action, until in [('move', 1300), ('wait', 1185), ('wait', 1501), ('wait', True)]:
+            before = dict(night.__dict__)
+            self.assertFalse(night.can_perform(action, room='Kitchen' if action == 'move' else None, until=until))
+            with self.assertRaises(ValueError):
+                night.perform('bad', action, room='Kitchen' if action == 'move' else None, until=until)
+            self.assertEqual(night.__dict__, before)
+
+    def test_actual_midnight_observations_transits_and_reports_keep_causal_minutes(self):
+        state = NightActivity(1)
+        trigger = NightTrigger('attack', 1439, 'You heard a struggle.')
+        fact = NightFact('attack', 1439, 'At 23:59, I heard a struggle.')
+        state.observe('body', 'mind', trigger, fact=fact)
+        ticket, = state.pending_tickets()
+        transit = state.queue_move(ticket, 'Attic', 'Kitchen', 1439, share=True)
+        self.assertEqual(transit.arrival_minute, 1441)
+        state.acknowledge(ticket)
+        state.arrive(transit.event_id)
+        report, = state.deliver('mind', 'Dave', (('listener', 'listener-mind'),), 1441)
+        self.assertIn('At 00:01, Dave told you:', report.memory.text)
+        situation = NightSituation(1441, 'Kitchen', ('Attic',), (), 'You heard a struggle.')
+        tree = ET.fromstring(render_night_situation(situation))
+        self.assertEqual(tree.findtext('night_hours/current_time'), '00:01')
+        self.assertEqual(tree.findtext('night_hours/usual_bedtime'), '01:00')
+        self.assertEqual(SoundEvent('sound', 1, 'Kitchen', 1441, SoundKind.STRUGGLE).time, '00:01')
+        self.assertEqual(clock_time_in_night('00:01'), 1441)
+        self.assertEqual(format_night_time(1500), '01:00')
+
+
+class EveningGameplayTests(unittest.TestCase):
+    setUpClass = fixtures.ItemIntegrationTests.__dict__['setUpClass']
+    setUp = fixtures.ItemIntegrationTests.setUp
+    tearDown = fixtures.ItemIntegrationTests.tearDown
+    weapon = fixtures.ItemIntegrationTests.weapon
+
+    def evening(self):
+        w = self.window
+        placements = {w.body_id(name): room for name, room in (
+            ('Hank', 'Kitchen'), ('Dave', 'Kitchen'), ('Jerry', 'Attic'),
+            ('Debra', 'Library'), ('Owen', 'Cellar'))}
+        with patch.object(w, 'resolve_night_placements', return_value=placements), patch.object(
+            game, 'NightArrivals', side_effect=lambda night, assigned: NightArrivals(
+                night, assigned, rng=random.Random(3), initial_count=1)):
+            w.select_weapon_and_start(self.weapon())
+        if w.item_drafts.pending_offer is not None:
+            w.skip_item_offer(w.item_drafts.pending_offer.offer_id)
+        return w
+
+    def wait(self, choice):
+        w = self.window
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData(choice))
+        self.assertTrue(w.loiter_button.isEnabled())
+        w.loiter_button.click()
+
+    def test_next_arrival_and_midnight_waits_advance_actual_world_without_routine_ai_churn(self):
+        with patch.object(game.AIRuntime, 'react_night') as reactions:
+            w = self.evening()
+            self.assertEqual(w.tactical_night.remaining, 6)
+            first = w.night_arrivals.events[w.night_arrivals.cursor].minute
+            self.wait('next')
+            self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), (first, 5))
+            self.wait('midnight')
+            self.assertEqual(w.night_arrivals.clock, '00:00')
+            self.assertTrue(w.night_arrivals.complete)
+            self.assertEqual(w.tactical_night.remaining, 4)
+            reactions.assert_not_called()
+            self.assertTrue(all(w.characters[name]['experiences'] for name in w.characters))
+
+    def test_past_wait_choice_is_disabled_but_later_deadline_can_still_be_selected(self):
+        w = self.evening()
+        self.wait('midnight')
+        self.assertFalse(w.loiter_button.isEnabled())
+        self.assertTrue(w.night_wait_choice.isEnabled())
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('bedtime'))
+        self.assertTrue(w.loiter_button.isEnabled())
+        w.loiter_button.click()
+        self.assertEqual(w.night_arrivals.clock, '01:00')
+        self.assertEqual(w.tactical_night.remaining, 4)
+        self.assertFalse(w.loiter_button.isEnabled())
+        self.assertTrue(w.night_action_buttons['end'].isEnabled())
+
+    def test_end_night_reaches_one_am_and_persists_real_final_locations(self):
+        w = self.evening()
+        w.night_action_buttons['end'].click()
+        self.assertEqual(w.phase, 'conversation')
+        self.assertEqual(w.tactical_night.minute, 1500)
+        self.assertEqual(w.night_arrivals.clock, '01:00')
+        self.assertEqual(w._night_world_minute, 1500)
+        for name, data in w.characters.items():
+            self.assertTrue(any(record.text.startswith('At 01:00, you were ') for record in data['experiences']), name)
+
+    def test_attack_after_midnight_has_real_minute_and_immediate_safe_departure(self):
+        w = self.evening()
+        self.wait('midnight')
+        w.choose_room('Kitchen')
+        if w.item_drafts.pending_offer is not None:
+            w.skip_item_offer(w.item_drafts.pending_offer.offer_id)
+        w.night_target.setCurrentIndex(w.night_target.findData(w.body_id('Hank')))
+        w.night_action_buttons['attack'].click()
+        attack, = w.night_attacks
+        self.assertEqual(attack['minute'], 1445)
+        self.assertEqual(attack['time'], '00:05')
+        dave = w.characters['Dave']['experiences']
+        self.assertTrue(any('At 00:05, you saw Alex kill Hank' in record.text for record in dave))
+        self.assertTrue(any('At 00:05, you left the Kitchen' in record.text for record in dave))
+        self.assertFalse(any('24:' in record.text or '25:' in record.text for record in dave))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -195,7 +195,7 @@ class NightDecisionTests(unittest.TestCase):
         for values in (("stay", "Attic", False), ("leave", None, False), ("stay", None, 1)):
             with self.assertRaises(ValueError):
                 NightReaction(*values)
-        for kwargs in ({"minute": True}, {"minute": 1440}, {"room": "Roof"},
+        for kwargs in ({"minute": True}, {"minute": 2880}, {"room": "Roof"},
                        {"destinations": ("Attic",)}, {"destinations": ("Roof",)},
                        {"destinations": ("Kitchen", "Kitchen")}, {"must_leave": 1},
                        {"must_leave": True, "destinations": ()}, {"trigger": " "},

@@ -6,6 +6,7 @@ All mutation belongs to the authoritative game thread, not AI worker threads.
 """
 
 from dataclasses import dataclass
+from night_time import format_night_time, validate_night_minute
 
 from ai_context import MemoryRecord
 from night_decisions import NIGHT_DESTINATIONS, NightPlan, validate_rooms
@@ -17,8 +18,7 @@ def _identifier(value):
 
 
 def _minute(value):
-    if type(value) is not int or not 0 <= value < 24 * 60:
-        raise ValueError("Night activity requires a minute within the day")
+    validate_night_minute(value)
 
 
 def _room(value, *, source=False):
@@ -334,7 +334,7 @@ class NightActivity:
                 key = recipient_mind, fact.event_id
                 if key in self._delivered or key in self._observed:
                     continue
-                time = f"{minute // 60:02d}:{minute % 60:02d}"
+                time = format_night_time(minute)
                 memory = MemoryRecord(self.night, "experience",
                                       f'At {time}, {speaker_name} told you: "{fact.account}"', "hearsay")
                 delivery = NightDelivery(self._event_id("report"), body_id, recipient_mind, mind_id, memory)

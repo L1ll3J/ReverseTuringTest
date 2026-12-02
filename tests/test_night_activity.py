@@ -100,7 +100,7 @@ class NightActivityTests(unittest.TestCase):
         ticket = self.observe()
         for source, destination, minute in (("Attic", "Attic", 1200), (None, "Outside", 1200),
                                              ("Attic", "Kitchen", 1199), ("Roof", "Kitchen", 1200),
-                                             ("Attic", "Roof", 1200), ("Attic", "Kitchen", 1439)):
+                                             ("Attic", "Roof", 1200), ("Attic", "Kitchen", 2879)):
             with self.assertRaises(ValueError):
                 self.state.queue_move(ticket, source, destination, minute)
         self.assertEqual(self.state.transits, ())
@@ -266,7 +266,7 @@ class NightActivityTests(unittest.TestCase):
                        {"travel_minutes": 0}, {"travel_minutes": 1.5}):
             with self.assertRaises(ValueError):
                 NightActivity(**({"night": 1} | kwargs))
-        for minute in (True, -1, 1440, "20:00"):
+        for minute in (True, -1, 2880, "20:00"):
             with self.assertRaises(ValueError):
                 trigger(minute=minute)
             with self.assertRaises(ValueError):

@@ -40,7 +40,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         assignment_patch = ({'wraps': game.assign_guest_rooms} if actual_assignment else {'return_value': placements})
         with patch.object(game, 'assign_guest_rooms', **assignment_patch), patch.object(
                 game, 'NightArrivals', side_effect=lambda night, assigned: NightArrivals(
-                    night, assigned, rng=ArrivalRng(), initial_count=initial_count)):
+                    night, assigned, rng=ArrivalRng(), initial_count=initial_count, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
             if self.window.phase == 'weapon_select':
                 self.window.select_weapon_and_start(self.weapon())
             else:
@@ -251,7 +251,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.use_inventory_item(entry.instance_id, old_dave_body, room_id='Attic'))
         self.window.exchange_player_mind(old_dave_body)
         with patch.object(game, 'NightArrivals', side_effect=lambda night, assigned: NightArrivals(
-                night, assigned, rng=ArrivalRng(), initial_count=1)):
+                night, assigned, rng=ArrivalRng(), initial_count=1, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
             self.window.run_action_phase()
         state = self.window.night_arrivals
         self.assertEqual(state.destinations[old_player_body], 'Attic')

@@ -9,6 +9,7 @@ from game_rules import NightMemoryView
 from item_ui import GameComboBox
 from tactical_night import TacticalNight
 from night_perceptions import SoundKind
+from night_time import format_night_time
 
 
 class NightGameplay:
@@ -34,10 +35,12 @@ class NightGameplay:
     }
 
     def start_tactical_night(self):
-        self.tactical_night = TacticalNight(self.round_number)
+        self.tactical_night = TacticalNight(self.round_number,
+            start_minute=self.night_arrivals.player_start_minute,
+            deadline_minute=self.night_arrivals.deadline_minute)
         if getattr(self, '_night_experience_round', None) != self.round_number:
             self._night_experience_starts = {mind: len(data['experiences']) for mind, data in self.mind_data.items()}
-        self._camera_due = {event.body_id: max(19 * 60 + 45, event.minute + 5)
+        self._camera_due = {event.body_id: max(self.night_arrivals.player_start_minute, event.minute + 5)
                             for event in self.night_arrivals.events}
         self._camera_checked = set()
         self._tactical_busy = False
@@ -59,11 +62,28 @@ class NightGameplay:
         self.night_target = GameComboBox()
         self.night_target.setAccessibleName('Person in your room')
         layout.addWidget(self.night_target)
+        for old_wait in (getattr(self, 'night_wait_label', None), getattr(self, 'night_wait_choice', None)):
+            if old_wait is not None:
+                self.arrival_controls.layout().removeWidget(old_wait)
+                old_wait.deleteLater()
+        self.night_wait_label = QLabel('Wait until')
+        self.arrival_controls.layout().insertWidget(1, self.night_wait_label)
+        self.night_wait_choice = GameComboBox()
+        self.night_wait_choice.setAccessibleName('Wait until')
+        self.night_wait_choice.addItem('In 5 minutes', '5')
+        self.night_wait_choice.addItem('Next arrival', 'next')
+        self.night_wait_choice.addItem('In 15 minutes', '15')
+        self.night_wait_choice.addItem('In 30 minutes', '30')
+        self.night_wait_choice.addItem('In an hour', '60')
+        self.night_wait_choice.addItem('Midnight', 'midnight')
+        self.night_wait_choice.addItem('01:00', 'bedtime')
+        self.arrival_controls.layout().insertWidget(2, self.night_wait_choice)
+        self.night_wait_choice.currentIndexChanged.connect(self.update_night_wait_control)
         body_family = self.interject_input.font().family().replace('"', '')
-        for caption in (self.night_controlled_label, self.night_target_label):
+        for caption in (self.night_controlled_label, self.night_target_label, self.night_wait_label):
             caption.setWordWrap(True)
             caption.setStyleSheet(f'font-family:"{body_family}"; font-size:16px; color:#aaa; background:transparent;')
-        for choice in (self.night_controlled, self.night_target):
+        for choice in (self.night_controlled, self.night_target, self.night_wait_choice):
             choice.setMinimumHeight(40)
             choice.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             choice.setStyleSheet(
@@ -107,6 +127,8 @@ class NightGameplay:
                                    + '\nMove or wait: 1 step.')
         self.arrival_status.show()
         enabled = self.tactical_available()
+        self.night_wait_choice.setEnabled(enabled and clock.remaining > 0
+                                          and clock.minute < self.night_arrivals.deadline_minute)
         self.loiter_button.setText('Wait outside - 1' if clock.location is None else 'Wait here - 1')
         self.loiter_button.show()
         self.loiter_button.setEnabled(enabled and clock.can_perform('wait'))
@@ -173,6 +195,8 @@ class NightGameplay:
                 pass
             button.clicked.connect(lambda _checked=False, action=kind, token=stamp: self.tactical_action(action, token))
         self.update_controlled_attack_choice()
+
+        self.update_night_wait_control()
         self.night_actions_panel.show()
         for room, button in self.room_buttons.items():
             button.setEnabled(enabled and room in self.night_rooms and clock.can_perform('move', room=room))
@@ -192,6 +216,32 @@ class NightGameplay:
         button.setEnabled(self.tactical_available() and valid and clock.can_perform('attack', weapon_id='blackmagic'))
         button.setToolTip('Choose two different people in your room.' if not valid else '')
 
+    def update_night_wait_control(self, *_):
+        clock = getattr(self, 'tactical_night', None)
+        if clock is None or not hasattr(self, 'loiter_button'):
+            return
+        until = self.selected_wait_minute()
+        valid = until is not None
+        self.loiter_button.setEnabled(self.tactical_available() and valid
+                                      and clock.can_perform('wait', until=until))
+        self.loiter_button.setToolTip('' if valid else 'Choose a time later than the current time.')
+
+    def selected_wait_minute(self):
+        clock = self.tactical_night
+        deadline = self.night_arrivals.deadline_minute
+        choice = self.night_wait_choice.currentData()
+        if choice == 'next':
+            future = [event.minute for event in self.night_arrivals.events[self.night_arrivals.cursor:]
+                      if event.minute > clock.minute]
+            target = min(future) if clock.location is None and future else clock.minute + 5
+        elif choice == 'midnight':
+            target = 24 * 60
+        elif choice == 'bedtime':
+            target = deadline
+        else:
+            target = clock.minute + int(choice)
+        return min(deadline, target) if target > clock.minute else None
+
     def advance_night_world(self, until, continuation=None):
         self.advance_reactive_world(until, continuation)
 
@@ -205,7 +255,7 @@ class NightGameplay:
         self._tactical_busy = True
         action = clock.perform(uuid4().hex, 'move', room=room)
         old_room = self.night_arrivals.committed_room
-        time = f'{action.started_minute // 60:02d}:{action.started_minute % 60:02d}'
+        time = format_night_time(action.started_minute)
         self.close_tea_interval(action.started_minute, leaving_body=self.body_id(self.player_name))
         if old_room is not None:
             for name in self.room_assignments[old_room]:
@@ -286,11 +336,14 @@ class NightGameplay:
             if not self.item_rules.bonus_actions:
                 return
             clock.grant_bonus_attack(f'watch:{self.round_number}:{self.item_rules.bonus_actions}')
-        if not clock.can_perform(kind, weapon_id=weapon):
+        until = self.selected_wait_minute() if kind == 'wait' else None
+        if kind == 'wait' and until is None:
+            return
+        if not clock.can_perform(kind, weapon_id=weapon, until=until):
             return
         self._tactical_busy = True
-        action = clock.perform(uuid4().hex, kind, weapon_id=weapon)
-        time = f'{action.started_minute // 60:02d}:{action.started_minute % 60:02d}'
+        action = clock.perform(uuid4().hex, kind, weapon_id=weapon, until=until)
+        time = format_night_time(action.started_minute)
         room = clock.location
         self.night_arrivals.set_clock(action.started_minute)
         self._night_world_minute = action.started_minute

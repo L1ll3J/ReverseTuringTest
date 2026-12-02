@@ -108,7 +108,7 @@ class ItemIntegrationTests(unittest.TestCase):
 
         self.stack.enter_context(patch.object(game, "assign_guest_rooms", side_effect=planned_assignments))
         self.stack.enter_context(patch.object(game, "NightArrivals", side_effect=lambda night, placements:
-            NightArrivals(night, placements, rng=ArrivalFixtureRng(), initial_count=min(1, len(placements)))))
+            NightArrivals(night, placements, rng=ArrivalFixtureRng(), initial_count=min(1, len(placements)), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)))
 
 
     def tearDown(self):

@@ -1,4 +1,5 @@
 """Phase-aware item adapters with event-time perception and stable identities."""
+from night_time import clock_time_in_night
 from dataclasses import replace
 
 from ai_context import MemoryRecord
@@ -89,8 +90,7 @@ class ItemPlaystylesGameplay:
                     or target_body_id not in photo.occupant_body_ids):
                 continue
             if photo.captured_at is not None:
-                hours, minutes = photo.captured_at.split(':')
-                if minute is None or int(hours) * 60 + int(minutes) > minute:
+                if minute is None or clock_time_in_night(photo.captured_at) > minute:
                     continue
             self.catalogue_progress.record_camera_victim(self.round_number)
             self.trace_action('camera_victim_killed', photograph=photo, target_body_id=target_body_id)
@@ -135,8 +135,7 @@ class ItemPlaystylesGameplay:
             return clock.minute
         arrivals = getattr(self, 'night_arrivals', None)
         if arrivals is not None and arrivals.night == self.round_number:
-            hours, minutes = arrivals.clock.split(':')
-            return int(hours) * 60 + int(minutes)
+            return arrivals.minute
         return None
 
     def project_item_public_event(self, event):

@@ -36,7 +36,7 @@ class KnifeCleanupTests(unittest.TestCase):
             ("Owen", "Kitchen"), ("Debra", "Library")) if w.characters.get(name, {}).get("alive")}
         with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(
                 game, "NightArrivals", side_effect=lambda day, assignments: NightArrivals(
-                    day, assignments, rng=fixtures.ArrivalFixtureRng(), initial_count=min(3, len(assignments)))), patch.object(
+                    day, assignments, rng=fixtures.ArrivalFixtureRng(), initial_count=min(3, len(assignments)), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)), patch.object(
                 w.profile_store, "read", return_value=replace(w.profile, unlocked=frozenset({"knife"}))):
             if w.phase == "weapon_select":
                 w.select_weapon_and_start(self.weapon("knife"))

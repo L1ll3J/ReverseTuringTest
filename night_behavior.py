@@ -9,6 +9,7 @@ from dev_trace import call_with_trace
 from night_activity import NightActivity, NightFact, NightTrigger
 from night_decisions import NightPlan, NightReaction, NightSituation
 from night_perceptions import SoundEvent, SoundKind, SoundObserver, project_sound
+from night_time import EVENING_START, format_night_time, clock_time_in_night
 
 
 class NightBehavior:
@@ -45,7 +46,7 @@ class NightBehavior:
         self._night_experience_starts = {mind: len(data['experiences']) for mind, data in self.mind_data.items()}
         self._night_experience_round = self.round_number
         self._night_outside = set()
-        self._night_world_minute = 19 * 60 + 30
+        self._night_world_minute = EVENING_START
         self._night_until = None
         self._night_finalizing = False
         self._night_resume = None
@@ -95,7 +96,7 @@ class NightBehavior:
     def begin_night_activity(self):
         self.night_activity = NightActivity(self.round_number)
         self._night_work_busy = True
-        self._night_world_minute = 19 * 60 + 30
+        self._night_world_minute = self.night_arrivals.start_minute
         self.night_arrivals.cursor = 0
         self.night_arrivals.set_clock(self._night_world_minute)
 
@@ -114,7 +115,7 @@ class NightBehavior:
         return True
 
     def notice_night_event(self, body, event_id, minute, text, *, account=None, must_leave=False,
-                           mind=None, persist=True, source='eyewitness', dead_body=None):
+                           mind=None, persist=True, source='eyewitness', dead_body=None, react=True):
         activity = getattr(self, 'night_activity', None)
         if activity is None or activity.night != self.round_number:
             return
@@ -125,7 +126,7 @@ class NightBehavior:
             self.remember_night_record(mind, event_id, text, source, body_id=body)
         if dead_body is not None:
             self._night_personal_dead.setdefault(mind, set()).add(dead_body)
-        if mind == self.player_owner_id:
+        if mind == self.player_owner_id or not react:
             return
         current_body = self.identity_state.body_for_mind(mind)
         fact = NightFact(event_id, minute, account) if account else None
@@ -145,7 +146,7 @@ class NightBehavior:
             result = [(body.body_id, self.identity_state.mind_for_body(body.body_id), self.perceived_name(body.body_id))
                       for body in self.body_states() if body.alive and body.body_id in self._night_outside]
             if (self.player_alive and self.night_arrivals.committed_room is None
-                    and self._night_world_minute >= 19 * 60 + 45):
+                    and self._night_world_minute >= self.night_arrivals.player_start_minute):
                 result.append((self.body_id(self.player_name), self.player_owner_id, self.perceived_actor(self.player_name)))
             return tuple(result)
         result = [(self.body_id(name), self.mind_id(name), self.perceived_actor(name))
@@ -177,17 +178,17 @@ class NightBehavior:
             else:
                 text = f'At {self.format_night_time(minute)}, {entrant_name} entered the {room}.'
                 self._night_known_names.setdefault(mind, {})[entrant] = entrant_name
-            self.notice_night_event(body, event_id + ':meeting', minute, text, persist=False)
+            self.notice_night_event(body, event_id + ':meeting', minute, text, persist=False, react=False)
             if body != entrant:
                 self._night_known_names.setdefault(entrant_mind, {})[body] = name
         self.deliver_room_reports(room, minute)
 
     @staticmethod
     def format_night_time(minute):
-        return f'{minute // 60:02d}:{minute % 60:02d}'
+        return format_night_time(minute)
 
     def player_observes_night_room(self, room, minute):
-        if minute < 19 * 60 + 45:
+        if minute < self.night_arrivals.player_start_minute:
             return self.show_room_allocations
         return self.player_alive and self.night_arrivals.committed_room == room
 
@@ -382,27 +383,27 @@ class NightBehavior:
             self._night_outside.add(transit.body_id)
             self.remember_night_record(transit.mind_id, transit.event_id + ':outside',
                 f'At {time}, you reached the outside of the house and stayed there.', 'self', body_id=transit.body_id)
-            if minute >= 19 * 60 + 45 and self.night_arrivals.committed_room is None:
+            if minute >= self.night_arrivals.player_start_minute and self.night_arrivals.committed_room is None:
                 self.record_history(f'At {time}, {self.perceived_name(transit.body_id)} came outside.', display=True)
             people = self.night_people(None)
             for observer, mind, _ in people:
                 for other, _, appearance in people:
                     if other != observer and (observer == transit.body_id or other == transit.body_id):
                         self.notice_night_event(observer, transit.event_id + ':outside:' + other, minute,
-                            f'At {time}, you saw {appearance} outside the house.')
+                            f'At {time}, you saw {appearance} outside the house.', react=False)
             self.deliver_room_reports(None, minute)
             return
         from night_arrivals import Arrival, ARRIVAL_ROUTES
         event = Arrival(transit.event_id + ':entry', transit.body_id, destination, minute, ARRIVAL_ROUTES[destination])
         self.resolve_guest_entry(event, observed=self.player_observes_night_room(destination, minute))
         if transit.body_id not in self._camera_checked:
-            self._camera_due[transit.body_id] = max(19 * 60 + 45, minute + 5)
+            self._camera_due[transit.body_id] = max(self.night_arrivals.player_start_minute, minute + 5)
         self.trace_action('night_guest_relocated', transit=transit)
 
     def advance_reactive_world(self, until, continuation=None, *, final=False):
         self._night_work_busy = True
         self._night_finalizing = final
-        self._night_until = max(until, 20 * 60 + 30) if final else until
+        self._night_until = max(until, self.night_arrivals.deadline_minute) if final else until
         self._night_resume = continuation
         self.refresh_night_actions()
         self._process_night_events()
@@ -433,7 +434,7 @@ class NightBehavior:
             self.night_arrivals.set_clock(minute)
             if kind == 0:
                 self.night_arrivals.cursor += 1
-                outside = minute >= 19 * 60 + 45 and self.night_arrivals.committed_room is None
+                outside = minute >= self.night_arrivals.player_start_minute and self.night_arrivals.committed_room is None
                 visible = outside or self.player_observes_night_room(event.room, minute)
                 if self.resolve_guest_entry(event, observed=visible, outside=outside):
                     return
@@ -508,7 +509,9 @@ class NightBehavior:
     def notice_attack_reaction(self, attack, mind, text, *, observer_body):
         body = self.identity_state.body_for_mind(mind)
         time = attack['time']
-        minute = int(time[:2]) * 60 + int(time[3:])
+        minute = attack.get('minute')
+        if minute is None:
+            minute = clock_time_in_night(time)
         room, killer, target = attack['room'], attack['attacker_name'], attack['target_name']
         if attack.get('deferred') and body == attack['target_body_id']:
             self.notice_night_event(body, attack['attack_id'], minute, text,

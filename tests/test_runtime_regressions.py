@@ -743,7 +743,7 @@ class RuntimeRegressionTests(unittest.TestCase):
         placements = {self.window.body_id(name): room for name, room in
                       (("Dave", "Attic"), ("Jerry", "Kitchen"), ("Hank", "Library"))}
         with patch.object(game, "assign_guest_rooms", return_value=placements), patch.object(
-                game, "NightArrivals", side_effect=lambda day, assigned: NightArrivals(day, assigned, initial_count=3)):
+                game, "NightArrivals", side_effect=lambda day, assigned: NightArrivals(day, assigned, initial_count=3, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
             self.window.run_action_phase()
         self.window.item_drafts = None
         self.window.pending_pen_note_text = "Trust nobody"
@@ -1118,7 +1118,7 @@ class RuntimeRegressionTests(unittest.TestCase):
         placements = {self.window.body_id(name): room for name, room in
                       (("Hank", "Kitchen"), ("Jerry", "Attic"), ("Dave", "Attic"))}
         def schedule(day, assigned):
-            state = NightArrivals(day, assigned, initial_count=3)
+            state = NightArrivals(day, assigned, initial_count=3, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
             state.events = tuple(sorted(
                 (replace(event, minute=19*60+42 if event.body_id == self.window.body_id("Hank")
                          else 19*60+40+index) for index, event in enumerate(state.events)),

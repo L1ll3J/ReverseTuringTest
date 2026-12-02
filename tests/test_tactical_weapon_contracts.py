@@ -30,7 +30,7 @@ class TacticalWeaponContracts(unittest.TestCase):
             ("Debra", "Library"), ("Owen", "Cellar"))}
 
         def schedule(day, assignments):
-            state = NightArrivals(day, assignments, rng=fixtures.ArrivalFixtureRng(), initial_count=initial)
+            state = NightArrivals(day, assignments, rng=fixtures.ArrivalFixtureRng(), initial_count=initial, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
             if late_dave:
                 state.events = tuple(replace(event, minute=20 * 60 + 2 + index)
                                      if index else event for index, event in enumerate(state.events))

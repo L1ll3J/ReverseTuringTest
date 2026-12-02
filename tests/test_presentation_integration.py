@@ -289,7 +289,7 @@ class PresentationIntegrationTests(unittest.TestCase):
                 (("Dave", "Kitchen"), ("Hank", "Kitchen"), ("Jerry", "Library"))}
         with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(
                 game, "NightArrivals", side_effect=lambda night, assigned: NightArrivals(
-                    night, assigned, rng=ArrivalFixtureRng(), initial_count=2)):
+                    night, assigned, rng=ArrivalFixtureRng(), initial_count=2, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
             self.window.run_action_phase()
         self.window.choose_room("Kitchen")
         if self.window.draft_page is not None:

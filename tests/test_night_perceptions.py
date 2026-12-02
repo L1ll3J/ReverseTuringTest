@@ -110,7 +110,7 @@ class NightPerceptionsTests(unittest.TestCase):
                 event(room)
             with self.assertRaises(ValueError):
                 SoundObserver("body", "mind", room, True)
-        for minute in (-1, 1440, True, "20:07"):
+        for minute in (-1, 2880, True, "20:07"):
             with self.assertRaises(ValueError):
                 replace(event(), minute=minute)
         for night in (0, True, "3"):

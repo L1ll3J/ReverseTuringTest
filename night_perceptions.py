@@ -1,6 +1,7 @@
 """Pure audible facts projected from frozen event-time room and identity snapshots."""
 
 from dataclasses import dataclass
+from night_time import format_night_time, validate_night_minute
 from enum import Enum
 from typing import Iterable
 
@@ -40,8 +41,7 @@ def _room(value):
 
 
 def _minute(value):
-    if type(value) is not int or not 0 <= value < 24 * 60:
-        raise ValueError("A sound requires a minute within the day")
+    validate_night_minute(value)
 
 
 @dataclass(frozen=True)
@@ -63,7 +63,7 @@ class SoundEvent:
 
     @property
     def time(self) -> str:
-        return f"{self.minute // 60:02d}:{self.minute % 60:02d}"
+        return format_night_time(self.minute)
 
 
 @dataclass(frozen=True)

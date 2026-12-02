@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import random
+from night_time import EVENING_START, NIGHT_DEADLINE, format_night_time, validate_night_minute
 
 
 ARRIVAL_ROUTES = {
@@ -81,13 +82,15 @@ class Arrival:
 
     @property
     def time(self):
-        return f"{self.minute // 60:02d}:{self.minute % 60:02d}"
+        return format_night_time(self.minute)
 
 
 class NightArrivals:
     """One schedule with replay-safe waiting and a single irreversible room commitment."""
 
-    def __init__(self, night, assignments, *, rng=None, initial_count=None):
+    def __init__(self, night, assignments, *, rng=None, initial_count=None,
+                 start_minute=EVENING_START, gap_minutes=(30, 70),
+                 player_start_minute=None, deadline_minute=NIGHT_DEADLINE):
         rng = rng if rng is not None else random
         if type(night) is not int or night < 1:
             raise ValueError("A night must be a positive integer")
@@ -104,14 +107,35 @@ class NightArrivals:
             raise ValueError("The initial batch must contain between one and three available guests")
         if order and not initial_count:
             raise ValueError("An occupied night must have an initial guest")
-        minute = 19 * 60 + 30
+        validate_night_minute(start_minute)
+        validate_night_minute(deadline_minute)
+        if deadline_minute <= start_minute:
+            raise ValueError("The night deadline must follow arrivals")
+        if (not isinstance(gap_minutes, tuple) or len(gap_minutes) != 2
+                or any(type(value) is not int or value < 1 for value in gap_minutes)
+                or gap_minutes[0] > gap_minutes[1]):
+            raise ValueError("Arrival gaps require ordered positive minute bounds")
+        if player_start_minute is not None:
+            validate_night_minute(player_start_minute)
+            if not start_minute <= player_start_minute < deadline_minute:
+                raise ValueError("The player must arrive during the night")
+        minute = start_minute
         events = []
         for index, body_id in enumerate(order):
             if index:
-                minute = max(minute, 19 * 60 + 45) if index == initial_count else minute
-                minute += rng.randint(2, 7)
+                if player_start_minute is not None and index == initial_count:
+                    minute = max(minute, player_start_minute)
+                minute += rng.randint(*gap_minutes)
+            if minute >= deadline_minute:
+                raise ValueError("Arrival schedule exceeds the night deadline")
             room = assignments[body_id]
             events.append(Arrival(f"night:{night}:arrival:{index}", body_id, room, minute, ARRIVAL_ROUTES[room]))
+        self.player_start_minute = (player_start_minute if player_start_minute is not None
+                                    else (events[initial_count - 1].minute + 5 if initial_count else start_minute))
+        if self.player_start_minute >= deadline_minute:
+            raise ValueError("The player must arrive before the night deadline")
+        self.start_minute = start_minute
+        self.deadline_minute = deadline_minute
         self.night = night
         self.events = tuple(events)
         self.destinations = dict(assignments)
@@ -120,7 +144,8 @@ class NightArrivals:
         self.committed_room = None
         self._wait_receipts = {}
         self.exhausted_observed = False
-        self._clock = "19:45"
+        self._minute = self.player_start_minute
+        self._clock = format_night_time(self._minute)
 
     @property
     def initial(self):
@@ -138,11 +163,15 @@ class NightArrivals:
     def clock(self):
         return self._clock
 
+    @property
+    def minute(self):
+        return self._minute
+
     def set_clock(self, minute):
         """Synchronise the visible arrival clock with the authoritative night action clock."""
-        if type(minute) is not int or not 0 <= minute < 24 * 60:
-            raise ValueError("A night clock requires a minute within the day")
-        self._clock = f"{minute // 60:02d}:{minute % 60:02d}"
+        validate_night_minute(minute)
+        self._minute = minute
+        self._clock = format_night_time(minute)
 
     def advance(self, request_id):
         if not isinstance(request_id, str) or not request_id:
@@ -153,7 +182,7 @@ class NightArrivals:
         if self.committed_room is None and not self.complete:
             event = self.events[self.cursor]
             self.cursor += 1
-            self._clock = event.time
+            self.set_clock(event.minute)
         elif self.committed_room is None:
             self.exhausted_observed = True
         self._wait_receipts[request_id] = event
@@ -173,5 +202,5 @@ class NightArrivals:
         remaining = self.events[self.cursor:]
         self.cursor = len(self.events)
         if remaining:
-            self._clock = remaining[-1].time
+            self.set_clock(remaining[-1].minute)
         return remaining
