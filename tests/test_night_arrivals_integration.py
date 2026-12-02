@@ -1,4 +1,5 @@
 """Offline clock-driven arrivals, information boundaries and physical night controls."""
+from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +9,7 @@ import test_item_integration as fixtures
 import main as game
 from items import DraftState
 from night_arrivals import NightArrivals
+from night_decisions import NightReaction
 from npc_items import NPCItemState
 
 
@@ -30,7 +32,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         fixtures.ItemIntegrationTests.setUp(self)
         self.window.npc_items = NPCItemState()
 
-    def open_night(self, *, initial_count=1, normal=True, plan=None, actual_assignment=False, keep_offer=False):
+    def open_night(self, *, initial_count=1, normal=True, plan=None, actual_assignment=False, keep_offer=False, settled=False):
         self.window.show_room_allocations = normal
         plan = plan or {'Hank':'Kitchen', 'Dave':'Kitchen', 'Jerry':'Attic', 'Debra':'Library', 'Owen':'Cellar'}
         placements = {self.window.body_id(name): room for name, room in plan.items()}
@@ -38,9 +40,17 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         if self.window.item_drafts is None:
             self.window.item_drafts = DraftState(self.window.player_owner_id, ('banana', 'muffle', 'spare_paper'))
         assignment_patch = ({'wraps': game.assign_guest_rooms} if actual_assignment else {'return_value': placements})
+        def schedule(night, assigned):
+            state = NightArrivals(night, assigned, rng=ArrivalRng(), initial_count=initial_count,
+                                  start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185,
+                                  deadline_minute=1230)
+            if settled:
+                # Target and allowance tests start after all physical guest arrivals.
+                state.events = tuple(replace(event, minute=1170 + 2 * index)
+                                     for index, event in enumerate(state.events))
+            return state
         with patch.object(game, 'assign_guest_rooms', **assignment_patch), patch.object(
-                game, 'NightArrivals', side_effect=lambda night, assigned: NightArrivals(
-                    night, assigned, rng=ArrivalRng(), initial_count=initial_count, start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)):
+                game, 'NightArrivals', side_effect=schedule):
             if self.window.phase == 'weapon_select':
                 self.window.select_weapon_and_start(self.weapon())
             else:
@@ -63,6 +73,14 @@ class NightArrivalIntegrationTests(unittest.TestCase):
             self.assertGreaterEqual(index, 0)
             self.window.night_target.setCurrentIndex(index)
         self.window.night_action_buttons[kind].click()
+
+    def wait_until(self, minute):
+        clock = self.window.tactical_night
+        self.assertGreater(minute, clock.minute)
+        self.window.night_wait_choice.addItem('Fixture wait', str(minute - clock.minute))
+        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.count() - 1)
+        self.assertTrue(self.window.loiter_button.isEnabled())
+        self.window.loiter_button.click()
 
     def equip(self, weapon):
         self.window.selected_weapon = self.weapon(weapon)
@@ -150,7 +168,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         state = self.open_night(normal=False)
         self.enter('Attic')
         self.assertNotIn(state.night, self.window.npc_items._photos_by_night)
-        self.window.loiter_button.click()
+        self.wait_until(19 * 60 + 54)
         photo, = self.window.npc_items._photos_by_night[state.night]
         self.assertEqual(set(photo.occupants), {'Alex','Jerry'})
         self.assertEqual(set(photo.occupant_body_ids), {self.window.body_id(name) for name in photo.occupants})
@@ -177,6 +195,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.window.npc_items = NPCItemState({'Jerry':'camera'})
         state = self.open_night(normal=False)
         self.equip('voodoo')
+        self.wait_until(19 * 60 + 49)
         self.enter('Attic')
         self.act('attack', 'Jerry')
         self.assertEqual(self.window.player_name, 'Jerry')
@@ -192,28 +211,39 @@ class NightArrivalIntegrationTests(unittest.TestCase):
             'Dave':'Attic', 'Hank':'Kitchen', 'Jerry':'Attic', 'Debra':'Library', 'Owen':'Cellar'})
         self.assertFalse(self.window.characters['Dave']['alive'])
         self.assertNotIn('Dave', '\n'.join(self.history()))
+        report = ('At 19:47, I found Dave\'s body torn apart in the Attic, '
+                  'with blood and scattered remains across the floor.')
+        spoken = set()
+        def react(context, situation, **kwargs):
+            if situation.must_leave:
+                return NightReaction('leave', situation.destinations, None)
+            if context.character == 'Jerry' and situation.room == 'Kitchen' and not spoken:
+                spoken.add('Jerry')
+                return NightReaction('stay', (), report)
+            return NightReaction('stay', (), None)
+        self.stack.enter_context(patch.object(self.window.ai_runtime, 'react_night', side_effect=react))
         self.enter('Kitchen')
+        self.wait_until(19 * 60 + 50)
         self.assertEqual(self.window.room_assignments['Attic'], ['Dave'])
         self.assertEqual(self.window.room_assignments['Kitchen'], ['Hank','Jerry'])
         self.assertEqual(len(self.window.item_deaths), 1)
         discoverer = self.window.characters['Jerry']['experiences']
         recipient = self.window.characters['Hank']['experiences']
         self.assertTrue(any('you recognised Dave; their body had been torn apart.' in record.text for record in discoverer))
-        departure = 'At 19:47, you left the Attic and headed towards Kitchen.'
+        departure = 'At 19:48, you left the Attic and headed towards Kitchen.'
         arrival = 'At 19:49, you entered the Kitchen.'
         self.assertEqual([record.text for record in discoverer].count(departure), 1)
         self.assertEqual([record.text for record in discoverer].count(arrival), 1)
         self.assertTrue(any('Hank was already in the Kitchen' in record.text for record in discoverer))
         self.assertTrue(any('Alex was already in the Kitchen' in record.text for record in discoverer))
         self.assertFalse(any('Dave was already' in record.text for record in discoverer))
-        report = ('At 19:47, I found Dave\'s body torn apart in the Attic, '
-                  'with blood and scattered remains across the floor.')
-        heard, = (record for record in recipient if record.source == 'hearsay' and 'Jerry told you' in record.text)
-        self.assertEqual(heard.text, f'At 19:49, Jerry told you: "{report}"')
-        self.assertTrue(any(record.source == 'self' and record.text ==
-                            f'At 19:49, you told Hank your account: "{report}"' for record in discoverer))
-        self.assertFalse(any('told you' in text for name in ('Debra','Owen') for text in self.texts(name)))
-        self.window.loiter_button.click()
+        heard, = (record for record in recipient if record.source == 'room_speech' and 'Jerry said' in record.text)
+        self.assertEqual(heard.text, f'At 19:49, Jerry said in the Kitchen: "{report}"')
+        self.assertTrue(any(record.source == 'room_speech' and record.text ==
+                            f'At 19:49, you said in the Kitchen: "{report}"' for record in discoverer))
+        self.assertFalse(any(report in text or 'Jerry said in the Kitchen' in text
+                             for name in ('Debra','Owen') for text in self.texts(name)))
+        self.wait_until(19 * 60 + 54)
         photo, = self.window.npc_items._photos_by_night[state.night]
         self.assertEqual(set(photo.occupants), {'Alex','Hank','Jerry'})
         self.assertEqual(photo.room, 'Kitchen')
@@ -269,6 +299,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
             'Dave':'Kitchen', 'Jerry':'Kitchen', 'Hank':'Attic', 'Debra':'Library', 'Owen':'Cellar'})
         early, late = state.events[:2]
         self.enter('Basement')
+        self.wait_until(late.minute)
         self.assertEqual(self.texts('Dave'), [f'At {early.time}, you entered the Kitchen.',
                                            f'At {late.time}, you saw Jerry enter the Kitchen.'])
         self.assertEqual(self.texts('Jerry'), [f'At {late.time}, you entered the Kitchen.',
@@ -281,10 +312,11 @@ class NightArrivalIntegrationTests(unittest.TestCase):
 
     def test_player_entry_time_precedes_later_arrivals_and_is_recorded_once(self):
         state = self.open_night(normal=False)
-        entered_at = state.clock
         late = state.events[state.cursor]
         self.enter('Kitchen', settle=False)
-        self.assertEqual(state.clock, '19:50')
+        entered_at = state.clock
+        self.assertEqual(state.clock, '19:46')
+        self.wait_until(late.minute)
         self.assertIn(f'At {late.time}, Alex was already in the Kitchen when you entered.', self.texts('Dave'))
         self.assertIn(f'At {entered_at}, you saw Alex enter the Kitchen.', self.texts('Hank'))
         expected = f'At {entered_at}, you entered the Kitchen.'
@@ -294,7 +326,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertIsNone(self.window.draft_page)
         self.window.choose_room('Kitchen')
         self.assertEqual(self.history().count(expected), 1)
-        self.assertEqual(self.window.tactical_night.remaining, 5)
+        self.assertEqual(self.window.tactical_night.remaining, 4)
 
     def test_wait_intervals_keep_start_and_end_times_and_stale_control_cannot_repeat(self):
         self.open_night(normal=False)
@@ -352,7 +384,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
     def hidden_dead_target_night(self, weapon='blackmagic'):
         self.conversation()
         self.arm_optional('booby_trap', room='Attic')
-        self.open_night(initial_count=1, normal=False, plan={
+        self.open_night(initial_count=1, normal=False, settled=True, plan={
             'Dave':'Attic', 'Hank':'Kitchen', 'Jerry':'Library', 'Debra':'Basement', 'Owen':'Cellar'})
         self.assertFalse(self.window.characters['Dave']['alive'])
         self.assertIn('Dave', self.window.night_weapon_targets())
@@ -378,7 +410,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertNotIn('Dave', '\n'.join(self.history()))
 
     def test_dark_magic_requires_two_actual_copresent_people_and_actor_then_flees(self):
-        self.open_night(normal=False)
+        self.open_night(normal=False, settled=True)
         self.equip('blackmagic')
         self.enter('Kitchen')
         self.window.night_controlled.setCurrentIndex(
@@ -388,12 +420,14 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertEqual((attack['attacker_label'], attack['target_label']), ('Dave','Hank'))
         self.assertFalse(self.window.characters['Hank']['alive'])
         self.assertNotIn('Dave', self.window.room_assignments['Kitchen'])
+        self.assertEqual(self.window.tactical_night.remaining, 3)
+        self.wait_until(19 * 60 + 50)
         self.assertIn('Dave', self.window.room_assignments['Attic'])
         self.assertEqual(self.window.tactical_night.location, 'Kitchen')
         self.assertTrue(any('compelled by Alex' in text for text in self.texts('Dave')))
-        self.assertIn('At 19:50, you left the Kitchen and headed towards Attic.', self.texts('Dave'))
-        self.assertIn('At 19:52, you entered the Attic.', self.texts('Dave'))
-        self.assertEqual(self.window.tactical_night.remaining, 3)
+        self.assertIn('At 19:49, you left the Kitchen and headed towards Attic.', self.texts('Dave'))
+        self.assertIn('At 19:50, you entered the Attic.', self.texts('Dave'))
+        self.assertEqual(self.window.tactical_night.remaining, 2)
 
     def test_entering_a_room_with_hidden_trap_corpse_does_not_offer_a_dead_attack_target(self):
         self.hidden_dead_target_night('knife')
@@ -409,7 +443,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertTrue(any('found Dave' in text for text in self.history()))
 
     def test_knife_second_physical_room_has_no_reward_and_actual_blood(self):
-        self.open_night(normal=False)
+        self.open_night(normal=False, settled=True)
         self.equip('knife')
         self.enter('Attic')
         self.act('attack', 'Jerry')
@@ -436,7 +470,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.conversation()
         self.arm_optional('watch_this_drive', target='Hank')
         self.window.npc_items = NPCItemState({'Jerry':'camera'})
-        state = self.open_night()
+        state = self.open_night(settled=True)
         self.enter('Kitchen')
         self.act('attack', 'Hank')
         self.assertEqual(self.window.item_rules.bonus_actions, 1)
