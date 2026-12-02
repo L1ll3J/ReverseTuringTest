@@ -32,6 +32,7 @@ from love_potion import LoveDose, LovePotionHistory
 from private_experiences import PrivateExperienceStore
 from catalogue_gameplay import CatalogueGameplay
 from item_playstyles_gameplay import ItemPlaystylesGameplay
+from voting_gameplay import VotingGameplay
 from catalogue_progress import CatalogueProgress
 from muffled import TONES, TONE_LABELS, muffled_sound
 from progression import ProfileStore, ProfileSnapshot, ProgressEvent, ProfileError
@@ -129,7 +130,7 @@ class AIWorker(QThread):
             self.result_ready.emit(result)
 
 
-class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
+class GameWindow(VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
     development_trace_notice = pyqtSignal(str, str)
     history_record_added = pyqtSignal(object)
     night_arrival_resolved = pyqtSignal(object)
@@ -1461,7 +1462,9 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
                                 self.recalled_dialogue(), (*private.current_feelings, *spite.current_feelings),
                                 SelfIdentity(self.identity_state.mind_name(self.mind_id(character)),
                                              self.perceived_actor(character), self.display_actor(character)),
-                                mind_id=self.mind_id(character), vote_nominees=nominees)
+                                mind_id=self.mind_id(character), vote_nominees=nominees,
+                                abstention_allowed=not getattr(snapshot, "compulsory_attendance", False),
+                                vote_reversed=getattr(snapshot, "backwards_crown", False))
 
     def advance_love_histories(self, *, discussion):
         changed = False
@@ -4434,6 +4437,7 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
         self.cancel_dictation()
         self.update_inventory_button()
         self.ensure_body_ids()
+        self.vote_mode = "real"
         self.vote_id = uuid4().hex
         self.vote_bodies = tuple(body for body in self.body_states() if body.alive)
         self.vote_snapshot = None
@@ -4452,6 +4456,9 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
         }
         self.votes = {body.label: "NONE" for body in self.vote_bodies
                       if body.body_id in self.item_rules.blocked_voters}
+        if self.item_rules.compulsory_attendance_armed:
+            self.votes.update({body.label: "NONE" for body in self.vote_bodies
+                               if not self.vote_nominee_ids - {body.body_id}})
         if self.item_rules.skip_next_vote:
             self.votes = {}
             self.vote_snapshot = self.item_rules.open_vote(
@@ -4466,6 +4473,7 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
             self.trace_state("voting_started")
             self.tally_votes()
             return
+        self.publish_vote_rules()
         coalition_active = any(body.body_id == self.item_rules.coalition_subject_id for body in self.vote_bodies)
         if coalition_active:
             self.votes[self.player_name] = "NONE"
@@ -4511,6 +4519,8 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
         if (self.phase != "voting" or self.game_over or self.vote_requests_started
                 or not self.proxy_voters.issubset(self.votes)):
             return
+        if getattr(self, "vote_mode", "real") == "poll":
+            return self.start_poll_requests()
         self.vote_snapshot = self.item_rules.open_vote(
             self.vote_id, self.vote_bodies, self.body_id(self.player_name), day=max(1, self.round_number),
             proxy_ballots={self.body_id(voter): self.body_id(self.votes[voter]) if self.votes[voter] != "NONE" else "NONE"
@@ -4542,7 +4552,7 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
             for character, vote in votes.items():
                 self.collect_ai_vote(character, vote, reference_routes=routes)
         self.start_ai_request(
-            lambda scope=None: parallel_requests(runtime.vote, contexts, trace_scope=scope),
+            lambda scope=None: self.request_ballot_batch(runtime, contexts, routes, scope),
             commit_votes,
             "The group is deciding how to vote...", context_guard=current, **self.trace_job_options("votes"),
         )
@@ -4588,21 +4598,22 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
                                             self.player_vote(c, voter=voter, vote_id=token))
                 vote_layout.addWidget(vote_button)
 
-        #Player can also vote to skip
-        vote_button = QPushButton(f"Vote to skip", self)
-        vote_button.setStyleSheet(f"""
-            QPushButton {{
-                font-size: {int(conversation_button_font_size)}px;
-                padding: 5px;
-                color: white;
-            }}
-            QPushButton:hover {{
-                color: #808080;
-            }}
-        """)
-        vote_button.clicked.connect(lambda _, c="NONE", voter=actor, token=vote_id:
-                                    self.player_vote(c, voter=voter, vote_id=token))
-        vote_layout.addWidget(vote_button)
+        if self.ballot_abstention_allowed():
+            #Player can also vote to skip
+            vote_button = QPushButton(f"Vote to skip", self)
+            vote_button.setStyleSheet(f"""
+                QPushButton {{
+                    font-size: {int(conversation_button_font_size)}px;
+                    padding: 5px;
+                    color: white;
+                }}
+                QPushButton:hover {{
+                    color: #808080;
+                }}
+            """)
+            vote_button.clicked.connect(lambda _, c="NONE", voter=actor, token=vote_id:
+                                        self.player_vote(c, voter=voter, vote_id=token))
+            vote_layout.addWidget(vote_button)
 
         self.vote_buttons_widget.setLayout(vote_layout)
         self.centralWidget().layout().addWidget(self.vote_buttons_widget)
@@ -4617,6 +4628,8 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
         if (self.voting_resolved or actor is None
                 or actor in self.votes or (voter is not None and voter != actor)
                 or (vote_id is not None and vote_id != self.vote_id)):
+            return
+        if not self.ballot_abstention_allowed() and not self.legal_ballot(actor, selected_character):
             return
         selected_character = validate_vote(
             actor, selected_character, self.characters, self.player_name
@@ -4650,6 +4663,8 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
             return
         routes = self.ai_reference_routes() if reference_routes is None else reference_routes
         target = routes.get(vote, "NONE") if isinstance(vote, str) and vote != "NONE" else "NONE"
+        if not self.ballot_abstention_allowed() and not self.legal_ballot(character, target):
+            raise AIRequestError("The response contained an invalid compulsory ballot. Please retry.")
         self.votes[character] = validate_vote(
             character, target, self.characters, self.player_name
         )
@@ -4667,6 +4682,8 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
                 or self.vote_snapshot is None
                 or not self.expected_voters.issubset(self.votes)):
             return
+        if getattr(self, "vote_mode", "real") == "poll":
+            return self.finish_straw_poll()
         self.voting_resolved = True
         self.retry_action = None
         self.retry_button.hide()
