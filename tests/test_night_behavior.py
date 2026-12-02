@@ -281,6 +281,7 @@ class NightBehaviorTests(unittest.TestCase):
         self.assertEqual(len(self.window.night_memory_views), 5)
 
     def test_real_planning_worker_blocks_controls_then_commits_once_after_retry(self):
+        self.conversation()
         self.restore_worker_submission()
         started, release = Event(), Event()
         attempts, lock = {}, Lock()
@@ -298,7 +299,7 @@ class NightBehaviorTests(unittest.TestCase):
 
         with patch.object(self.window.ai_runtime, 'plan_night', side_effect=choose):
             try:
-                self.window.select_weapon_and_start(self.weapon())
+                self.window.run_action_phase()
                 self.wait_until(started.is_set)
                 self.assertTrue(self.window.ai_busy)
                 self.assertEqual(self.window.phase, 'night_planning')
@@ -340,6 +341,7 @@ class NightBehaviorTests(unittest.TestCase):
         self.assertTrue(any(record.text == 'At 20:31, you were outside the house.' for record in view.experiences))
 
     def test_real_planning_worker_discards_identity_stale_result(self):
+        self.conversation()
         self.restore_worker_submission()
         started, release = Event(), Event()
 
@@ -351,7 +353,7 @@ class NightBehaviorTests(unittest.TestCase):
 
         with patch.object(self.window.ai_runtime, 'plan_night', side_effect=choose):
             try:
-                self.window.select_weapon_and_start(self.weapon())
+                self.window.run_action_phase()
                 self.wait_until(started.is_set)
                 self.window.identity_state = self.window.identity_state.clone_appearance(
                     self.window.body_id('Dave'), self.window.body_id('Debra'))

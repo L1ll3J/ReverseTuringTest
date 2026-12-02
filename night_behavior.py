@@ -7,6 +7,7 @@ from ai_runtime import AIRequestError
 from game_rules import DeathCause
 from dev_trace import call_with_trace
 from night_activity import NightActivity, NightFact, NightTrigger
+from night_planning import booking_text, make_batch, make_plan_context, project_next_night
 from night_decisions import NightPlan, NightReaction, NightSituation
 from night_perceptions import SoundEvent, SoundKind, SoundObserver, project_sound
 from night_time import EVENING_START, format_night_time, clock_time_in_night
@@ -25,7 +26,6 @@ class NightBehavior:
         self._night_public_dialogue = self.recalled_dialogue()
 
     def build_night_context(self, character):
-        context = self.build_character_context(character)
         mind = self.mind_id(character)
         dead = self._night_personal_dead.get(mind, set())
         names = self._night_known_names.get(mind, {})
@@ -33,10 +33,84 @@ class NightBehavior:
         for body, (name, was_alive) in self._night_public_roster.items():
             (alive_names if was_alive and body not in dead else dead_names).append(names.get(body, name))
         state = PublicState(self.round_number, tuple(alive_names), tuple(dead_names), self.night_rooms)
-        return replace(context, state=state, public_events=self._night_public_events,
-                       dialogue=(*self._night_public_dialogue, *getattr(self, "_night_local_dialogue", {}).get(mind, ())),
-                       experiences=tuple(record for record in context.experiences
-                           if not (record.round_number == self.round_number and record.source == "room_speech")))
+        body = next(body for body in self.body_states() if body.label == character)
+        context = make_plan_context(body, self.mind_data[mind], self.identity_state, state,
+                                    self._night_public_events, self._night_public_dialogue)
+        return replace(context,
+            dialogue=(*context.dialogue, *getattr(self, '_night_local_dialogue', {}).get(mind, ())),
+            experiences=tuple(record for record in context.experiences
+                if not (record.round_number == self.round_number and record.source == 'room_speech')))
+
+    def night_runtime_key(self):
+        runtime = self.ai_runtime
+        return id(runtime), runtime.config, str(runtime.prompt_root)
+
+    def night_planning_batch(self, bodies, rooms, reservations):
+        requests = tuple((body.body_id, self.build_night_context(body.label),
+                          reservations.get(body.body_id)) for body in bodies)
+        return make_batch(self.run_id, self.round_number, self.night_runtime_key(), self.identity_state,
+                          self.body_states(), rooms, reservations, requests, self.item_rules)
+
+    @staticmethod
+    def request_night_plans(runtime, batch, scope=None):
+        if not batch.requests:
+            return {}
+        with ThreadPoolExecutor(max_workers=len(batch.requests)) as executor:
+            futures = {body: executor.submit(call_with_trace, runtime.plan_night, context,
+                       batch.rooms, booking, trace_scope=scope) for body, context, booking in batch.requests}
+            plans = {body: future.result() for body, future in futures.items()}
+        if any(not isinstance(plan, NightPlan) or any(room not in batch.rooms for room in plan.room_order)
+               for plan in plans.values()):
+            raise AIRequestError('A guest could not choose a valid room. Please retry.')
+        return plans
+
+    def prepare_next_night_plans(self):
+        # One physical batch at a time, even across resets and cancellation.
+        previous = getattr(self, '_night_plan_prefetch', None)
+        if previous is not None:
+            if not previous['running'] and (previous['batch'].run_id != self.run_id
+                    or previous['batch'].runtime_key != self.night_runtime_key()):
+                self._night_plan_prefetch = None
+            else:
+                return
+        if self.game_over or self.phase != 'voting' or not self.voting_resolved:
+            return
+        batch = project_next_night(run_id=self.run_id, day=self.round_number,
+            runtime_key=self.night_runtime_key(), identity=self.identity_state,
+            originals=getattr(self, '_temporary_appearances', {}), bodies=self.body_states(),
+            minds=self.mind_data, rooms=self.rooms, closed_rooms=self.old_crime_scenes,
+            rules=self.item_rules, public_events=self.recalled_public_events(), dialogue=self.recalled_dialogue())
+        if batch is None:
+            return
+        entry = {'batch': batch, 'done': False, 'plans': None, 'error': None,
+                 'consumer': None, 'after_drain': None, 'running': True}
+        self._night_plan_prefetch = entry
+        runtime = self.ai_runtime
+        scope = self.trace.new_job('night_plan', metadata={'round': batch.day, 'speculative': True})
+
+        def ready(plans):
+            entry.update(done=True, plans=plans)
+            if entry['consumer'] is not None:
+                entry['consumer'](plans, None)
+
+        def failed(message):
+            entry.update(done=True, error=message)
+            if entry['consumer'] is not None:
+                entry['consumer'](None, message)
+
+        def finished():
+            entry['running'] = False
+            after = entry['after_drain']
+            if after is not None:
+                if getattr(self, '_night_plan_prefetch', None) is entry:
+                    self._night_plan_prefetch = None
+                after()
+            elif batch.run_id != self.run_id or batch.runtime_key != self.night_runtime_key() or self.game_over:
+                if getattr(self, '_night_plan_prefetch', None) is entry:
+                    self._night_plan_prefetch = None
+
+        self.start_night_planning_worker(lambda: self.request_night_plans(runtime, batch, scope),
+                                         ready, failed, finished)
 
     def prepare_night_choices(self, bodies, available_rooms, reservations):
         self.phase = "night_planning"
@@ -61,38 +135,90 @@ class NightBehavior:
             button.setEnabled(False)
         self.house_view.reset_observations(tuple(replace(record, known_names=(), unknown_remainder=True,
             available=False, observed_at=None) for record in self.house_view.observations.values()))
-        requests = {}
         for body in bodies:
             booking = reservations.get(body.body_id)
             if booking:
                 self.remember_night_record(self.mind_id(body.label), f'booking:{self.round_number}:{body.body_id}',
-                    f'Your room for tonight has been reserved in the {booking}.', 'booking')
-            requests[body.body_id] = (self.build_night_context(body.label), booking)
-        runtime, run, day, identity = self.ai_runtime, self.run_id, self.round_number, self.identity_state
+                                          booking_text(booking), 'booking')
+        runtime = self.ai_runtime
+        batch = self.night_planning_batch(bodies, available_rooms, reservations)
+
         def operation(scope=None):
-            if not requests:
-                return {}
-            with ThreadPoolExecutor(max_workers=len(requests)) as executor:
-                futures = {body: executor.submit(call_with_trace, runtime.plan_night, context,
-                    tuple(available_rooms), booking, trace_scope=scope)
-                    for body, (context, booking) in requests.items()}
-                plans = {body: future.result() for body, future in futures.items()}
-            if any(not isinstance(plan, NightPlan) or any(room not in available_rooms for room in plan.room_order)
-                   for plan in plans.values()):
-                raise AIRequestError('A guest could not choose a valid room. Please retry.')
-            return plans
+            return self.request_night_plans(runtime, batch, scope)
+
         def current():
-            return (self.run_id == run and self.round_number == day and self.phase == 'night_planning'
-                    and not self.game_over and self.identity_state == identity)
+            return (self.phase == 'night_planning' and not self.game_over
+                    and self.night_planning_batch(bodies, available_rooms, reservations) == batch)
+
         def ready(plans):
-            self._night_plans = dict(plans)
+            self._night_plans = dict(plans or {})
             # The established allocator remains the single reservation/capacity boundary.
             assignments = self.assign_night_plans(tuple(body.body_id for body in bodies),
                                                   available_rooms, reservations, plans)
             self.trace_action('night_plans_committed', plans=plans, assignments=assignments)
             self.install_night_schedule(assignments)
-        self.submit_night_decision(operation, ready, 'The house is settling for the night.',
-                                   guard=current, trace_task='night_plan')
+
+        def foreground():
+            if current():
+                pending = getattr(self, '_night_plan_prefetch', None)
+                if pending is not None and pending['running']:
+                    pending['consumer'] = None
+                    pending['after_drain'] = foreground
+                    self.ai_busy = True
+                    return
+                self.ai_busy = False
+                self.submit_night_decision(operation, ready, 'The house is settling for the night.',
+                                           guard=current, trace_task='night_plan')
+
+        # Fresh NPCs have no history to interpret. Preserve the existing first-night
+        # allocator's single-pair rule, reservations and capacity boundary.
+        if self.round_number == 1:
+            ready(None)
+            return
+        entry = getattr(self, '_night_plan_prefetch', None)
+        if entry is None:
+            foreground()
+            return
+        if entry['batch'] != batch:
+            entry['consumer'] = None
+            if entry['running']:
+                self.ai_busy = True
+                entry['after_drain'] = foreground
+            else:
+                self._night_plan_prefetch = None
+                foreground()
+            return
+
+        def consume(plans, error):
+            if not current():
+                entry['consumer'] = None
+                entry['after_drain'] = lambda: None
+                if (self.phase == 'night_planning' and self.run_id == batch.run_id
+                        and self.round_number == batch.day):
+                    self.ai_busy = False
+                return
+            self.ai_busy = False
+            self.secondary_output_area.clear()
+            if entry['running']:
+                entry['after_drain'] = lambda: None
+            elif getattr(self, '_night_plan_prefetch', None) is entry:
+                self._night_plan_prefetch = None
+            if error is None:
+                ready(plans)
+            else:
+                self.secondary_output_area.setText(error)
+                self.secondary_output_area.show()
+                self.retry_action = foreground
+                self.retry_button.show()
+            self.update_inventory_button()
+
+        entry['consumer'] = consume
+        if entry['done']:
+            consume(entry['plans'], entry['error'])
+        else:
+            self.ai_busy = True
+            self.secondary_output_area.setText('...')
+            self.secondary_output_area.show()
 
     def assign_night_plans(self, body_ids, rooms, reservations, plans):
         return self.resolve_night_placements(body_ids, rooms, reservations, plans)

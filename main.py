@@ -3185,6 +3185,13 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if self.c4_cooldown_nights > 0:
             self.c4_cooldown_nights -= 1
 
+    def start_night_planning_worker(self, operation, ready, failed, finished):
+        worker = AIWorker(operation)
+        worker.result_ready.connect(ready)
+        worker.failed.connect(failed)
+        worker.finished.connect(finished)
+        self.start_worker(worker)
+
     def run_action_phase(self):
         if self.game_over:
             return
@@ -4838,6 +4845,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 if self.witness_body_ids & living_ids:
                     self.queue_progress("survived_witnessed_vote")
             if not self.check_victory():
+                self.prepare_next_night_plans()
                 self.add_continue_button()
 
         self.trace_action("vote_resolved", ballots=dict(self.votes), vote_id=self.vote_id,
