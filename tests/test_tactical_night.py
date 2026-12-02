@@ -10,11 +10,11 @@ class TacticalNightTests(unittest.TestCase):
     def test_move_attack_and_cleanup_compete_for_same_time(self):
         night = TacticalNight(1)
         move = night.perform("move", "move", room="Kitchen")
-        self.assertEqual(move, NightAction("move", "move", "Kitchen", 1185, 1186, 1))
+        self.assertEqual(move, NightAction("move", "move", "Kitchen", 1140, 1141, 1))
         night.perform("attack", "attack", weapon_id="knife")
-        self.assertEqual((night.time, night.attacks, night.cleaned), ("19:48", 1, False))
+        self.assertEqual((night.time, night.attacks, night.cleaned), ("19:03", 1, False))
         night.perform("clean", "cleanup", weapon_id="knife")
-        self.assertEqual((night.time, night.remaining, night.cleaned), ("19:50", 2, True))
+        self.assertEqual((night.time, night.remaining, night.cleaned), ("19:05", 2, True))
         night.perform("again", "attack", weapon_id="knife")
         self.assertFalse(night.cleaned)
         self.assertFalse(night.can_perform("attack", weapon_id="knife"))
@@ -39,7 +39,7 @@ class TacticalNightTests(unittest.TestCase):
         ended = night.finish("end")
         self.assertIs(night.perform("one", "move", room="Kitchen"), first)
         self.assertIs(night.finish("end"), ended)
-        self.assertEqual((night.time, night.remaining, night.closed), ("20:07", 0, True))
+        self.assertEqual((night.time, night.remaining, night.closed), ("19:22", 0, True))
         self.assertFalse(night.can_perform("wait"))
         with self.assertRaises(ValueError):
             night.finish("second-end")
@@ -104,17 +104,57 @@ class TacticalNightTests(unittest.TestCase):
     def test_finish_drains_remaining_time_even_if_no_actions_taken(self):
         night = TacticalNight(2)
         result = night.finish("end")
-        self.assertEqual((result.started_minute, result.ended_minute, result.cost), (1185, 1215, 6))
+        self.assertEqual((result.started_minute, result.ended_minute, result.cost), (1140, 1170, 6))
         self.assertIsNone(result.room)
 
     def test_exhausted_budget_still_requires_finish_and_allows_it_once(self):
         night = TacticalNight(1, beats=1)
-        night.perform("wait", "wait")
+        night.perform("move", "move", room="Kitchen")
         self.assertFalse(night.closed)
-        self.assertFalse(night.can_perform("wait"))
+        self.assertTrue(night.can_perform("wait"))
         end = night.finish("end")
-        self.assertEqual((end.cost, end.started_minute, end.ended_minute), (0, 1190, 1190))
+        self.assertEqual((end.cost, end.started_minute, end.ended_minute), (0, 1141, 1141))
         self.assertTrue(night.closed)
+
+    def test_waiting_is_free_positive_and_replay_safe_at_zero_ap(self):
+        night = TacticalNight(1, beats=1, deadline_minute=1200)
+        night.perform("enter", "move", room="Kitchen")
+        self.assertEqual(night.remaining, 0)
+        wait = night.perform("wait", "wait")
+        self.assertEqual((wait.cost, wait.started_minute, wait.ended_minute), (0, 1141, 1146))
+        self.assertEqual(night.remaining, 0)
+        self.assertIs(night.perform("wait", "wait"), wait)
+        self.assertEqual(night.minute, 1146)
+        self.assertFalse(night.can_perform("wait", until=1146))
+        self.assertFalse(night.can_perform("wait", until=1141))
+        self.assertFalse(night.can_perform("move", room="Outside"))
+        night.perform("deadline", "wait", until=1200)
+        self.assertEqual(night.remaining, 0)
+        self.assertFalse(night.can_perform("wait"))
+        self.assertFalse(night.closed)
+        night.finish("end")
+        self.assertFalse(night.can_perform("wait", until=1201))
+        with self.assertRaises(ValueError):
+            night.perform("revive", "wait", until=1201)
+        self.assertIs(night.perform("wait", "wait"), wait)
+
+    def test_explicit_outside_is_normal_movement_and_supports_free_wait_and_speech(self):
+        night = TacticalNight(1)
+        self.assertFalse(night.can_perform("move", room="Outside"))
+        wait = night.perform("outside-wait", "wait", room="Outside")
+        self.assertEqual((wait.room, wait.cost, night.remaining), (None, 0, 6))
+        night.perform("enter", "move", room="Kitchen")
+        for action in ("wait", "room_speech", "item", "search", "attack"):
+            self.assertFalse(night.can_perform(action, room="Outside"))
+        leave = night.perform("leave", "move", room="Outside")
+        self.assertEqual((leave.room, leave.cost, leave.ended_minute - leave.started_minute), (None, 1, 1))
+        self.assertIsNone(night.location)
+        self.assertIs(night.perform("leave", "move", room="Outside"), leave)
+        speech = night.perform("speak", "room_speech", room="Outside")
+        self.assertEqual((speech.room, speech.cost, speech.ended_minute - speech.started_minute), (None, 1, 1))
+        self.assertEqual(night.remaining, 3)
+        for action in ("search", "attack", "plant", "cleanup", "socialize"):
+            self.assertFalse(night.can_perform(action, room="Outside"))
 
     def test_custom_clock_and_immutable_result(self):
         night = TacticalNight(1, start_minute=23 * 60 + 59, beats=2, minutes_per_beat=2)
@@ -146,7 +186,7 @@ class TacticalNightTests(unittest.TestCase):
         self.assertEqual((night.bonus_attacks, night.remaining), (1, 0))
         self.assertFalse(night.can_perform("bonus_attack", room="Attic"))
         extra = night.perform("extra", "bonus_attack")
-        self.assertEqual((extra.cost, extra.started_minute, extra.ended_minute), (0, 1189, 1191))
+        self.assertEqual((extra.cost, extra.started_minute, extra.ended_minute), (0, 1144, 1146))
         self.assertEqual((night.attacks, night.bonus_attacks_used, night.bonus_attacks), (1, 1, 0))
         self.assertIs(night.perform("extra", "bonus_attack"), extra)
         self.assertFalse(night.can_perform("bonus_attack"))
@@ -170,7 +210,7 @@ class TacticalNightTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             night.finish("shared")
         self.assertFalse(night.closed)
-        self.assertEqual(night.remaining, 5)
+        self.assertEqual(night.remaining, 6)
 
 
 if __name__ == "__main__":

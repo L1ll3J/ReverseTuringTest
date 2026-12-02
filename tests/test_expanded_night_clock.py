@@ -34,9 +34,9 @@ class EveningClockTests(unittest.TestCase):
         move = night.perform('enter', 'move', room='Kitchen')
         self.assertEqual(move.ended_minute - move.started_minute, 1)
         wait = night.perform('midnight', 'wait', until=24 * 60)
-        self.assertEqual((wait.cost, night.remaining, night.time), (1, 4, '00:00'))
+        self.assertEqual((wait.cost, night.remaining, night.time), (0, 5, '00:00'))
         self.assertIs(night.perform('midnight', 'wait', until=24 * 60), wait)
-        self.assertEqual(night.remaining, 4)
+        self.assertEqual(night.remaining, 5)
         attack = night.perform('attack', 'attack')
         self.assertEqual(attack.started_minute, 24 * 60)
         self.assertEqual(night.time, '00:03')
@@ -47,7 +47,7 @@ class EveningClockTests(unittest.TestCase):
 
     def test_invalid_wait_is_atomic_and_cannot_extend_deadline_or_teleport(self):
         night = TacticalNight(1, deadline_minute=1500)
-        for action, until in [('move', 1300), ('wait', 1185), ('wait', 1501), ('wait', True)]:
+        for action, until in [('move', 1300), ('wait', 1140), ('wait', 1501), ('wait', True)]:
             before = dict(night.__dict__)
             self.assertFalse(night.can_perform(action, room='Kitchen' if action == 'move' else None, until=until))
             with self.assertRaises(ValueError):

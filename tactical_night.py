@@ -8,7 +8,7 @@ Finishing spends the remaining beats so pending world events can still resolve.
 """
 
 from dataclasses import dataclass
-from night_time import format_night_time, validate_night_minute
+from night_time import EVENING_START, format_night_time, validate_night_minute
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class TacticalNight:
     _ATTACK_COST = {"bare": 2, "pen": 2, "stopwatch": 3, "voodoo": 3,
                     "knife": 1, "blackmagic": 2}
 
-    def __init__(self, night: int, start_minute=19 * 60 + 45, beats=6,
+    def __init__(self, night: int, start_minute=EVENING_START, beats=6,
                  minutes_per_beat=5, deadline_minute=None):
         for name, value, minimum in (("night", night, 1), ("start_minute", start_minute, 0),
                                      ("beats", beats, 1), ("minutes_per_beat", minutes_per_beat, 1)):
@@ -102,29 +102,31 @@ class TacticalNight:
 
     def _plan(self, action, room, weapon_id):
         if (self.closed or (self.deadline_minute is not None and self.minute >= self.deadline_minute)
-                or (self.remaining == 0 and action != "bonus_attack")):
+                or (self.remaining == 0 and action not in ("bonus_attack", "wait"))):
             raise ValueError("No player actions remain this night")
         if not isinstance(action, str) or not isinstance(weapon_id, str):
             raise ValueError("Actions and weapons require string identifiers")
         if room is not None and (not isinstance(room, str) or not room.strip()):
             raise ValueError("A room requires a nonempty name")
+        explicit_room = room is not None
+        room = None if room == "Outside" else room
         if action == "move":
-            if room is None or room == self.location:
+            if not explicit_room or room == self.location:
                 raise ValueError("Moving requires a different room")
             cost, destination = 1, room
         elif action in {"wait", "item", "room_speech"}:
-            if room is not None and room != self.location:
-                raise ValueError("Waiting cannot change location")
-            cost, destination = 1, self.location
+            if explicit_room and room != self.location:
+                raise ValueError("This action cannot change location")
+            cost, destination = (0 if action == "wait" else 1), self.location
         elif action == "detonate":
             if (weapon_id != "c4" or self.planted_room is None or self.detonated
                     or self.minute <= self._plant_ended):
                 raise ValueError("Detonation requires a planted charge and an intervening action")
-            if room is not None and room != self.planted_room:
+            if explicit_room and room != self.planted_room:
                 raise ValueError("Only the planted room can be detonated")
             cost, destination = 1, self.planted_room
         else:
-            destination = self.location if room is None else room
+            destination = room if explicit_room else self.location
             if destination is None or destination != self.location:
                 raise ValueError("This action requires the player's current room")
             if action == "bonus_attack":
@@ -170,7 +172,7 @@ class TacticalNight:
         duration = (1 if action in {"move", "item", "room_speech", "search", "detonate"} else
                     max(1, cost) + 1 if action in {"attack", "bonus_attack"} else
                     cost if action in {"plant", "cleanup", "socialize"} else
-                    cost * self.minutes_per_beat)
+                    self.minutes_per_beat)
         end = self.minute + duration
         if until is not None:
             validate_night_minute(until)

@@ -88,7 +88,7 @@ class Arrival:
 class NightArrivals:
     """One schedule with replay-safe waiting and a single irreversible room commitment."""
 
-    def __init__(self, night, assignments, *, rng=None, initial_count=None,
+    def __init__(self, night, assignments, *, rng=None, initial_count=0,
                  start_minute=EVENING_START, gap_minutes=(30, 70),
                  player_start_minute=None, deadline_minute=NIGHT_DEADLINE):
         rng = rng if rng is not None else random
@@ -101,12 +101,8 @@ class NightArrivals:
             raise ValueError("No room can receive more than two guests")
         order = list(assignments)
         rng.shuffle(order)
-        if initial_count is None:
-            initial_count = rng.randint(1, min(3, len(order))) if order else 0
         if type(initial_count) is not int or not 0 <= initial_count <= min(3, len(order)):
-            raise ValueError("The initial batch must contain between one and three available guests")
-        if order and not initial_count:
-            raise ValueError("An occupied night must have an initial guest")
+            raise ValueError("The initial batch must contain between zero and three available guests")
         validate_night_minute(start_minute)
         validate_night_minute(deadline_minute)
         if deadline_minute <= start_minute:
@@ -120,12 +116,23 @@ class NightArrivals:
             if not start_minute <= player_start_minute < deadline_minute:
                 raise ValueError("The player must arrive during the night")
         minute = start_minute
+        if order and not initial_count:
+            minute = player_start_minute if player_start_minute is not None else start_minute
+            latest_first = deadline_minute - 1 - gap_minutes[0] * (len(order) - 1)
+            grace_max = min(20, latest_first - minute)
+            if grace_max < 10:
+                raise ValueError("Arrival schedule has no room for the opening grace period")
+            minute += rng.randint(10, grace_max)
         events = []
         for index, body_id in enumerate(order):
             if index:
                 if player_start_minute is not None and index == initial_count:
                     minute = max(minute, player_start_minute)
-                minute += rng.randint(*gap_minutes)
+                # Reserve the minimum gap for every remaining guest before sampling.
+                latest_gap = deadline_minute - 1 - minute - gap_minutes[0] * (len(order) - index - 1)
+                if latest_gap < gap_minutes[0]:
+                    raise ValueError("Arrival schedule exceeds the night deadline")
+                minute += rng.randint(gap_minutes[0], min(gap_minutes[1], latest_gap))
             if minute >= deadline_minute:
                 raise ValueError("Arrival schedule exceeds the night deadline")
             room = assignments[body_id]
