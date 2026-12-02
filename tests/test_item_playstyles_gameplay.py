@@ -105,6 +105,17 @@ class ConversationPlaystyleTests(unittest.TestCase):
         self.assertTrue(any('Dave abruptly proposed to you' in record.text for record in recipient))
         self.assertFalse(self.window.build_character_context('Jerry').current_feelings)
 
+    def test_laughter_discussion_is_public_and_requests_immediate_guarded_reply(self):
+        window = self.window
+        entry = window.inventory.grant('can_of_laughter')
+        with patch.object(window, 'run_single_response') as response:
+            self.assertTrue(window.use_inventory_item(entry.instance_id, window.body_id('Dave')))
+        response.assert_called_once_with('Dave', item_reaction=True)
+        self.assertTrue(any('Dave abruptly bursts into laughter' in record.text for record in window.public_events))
+        self.assertTrue(any('You felt an overwhelming impulse and burst into laughter in front of the group.' == record.text
+                            for record in window.characters['Dave']['experiences']))
+        self.assertFalse(window.build_character_context('Dave').current_feelings)
+
     def test_repeated_moustache_keeps_first_underlying_appearance(self):
         self.use('false_moustache', 'Dave')
         self.use('false_moustache', 'Jerry')
@@ -257,8 +268,11 @@ class NightPlaystyleTests(unittest.TestCase):
         return entry
 
     def test_player_peel_entry_really_retreats_without_reward(self):
-        self.prepare('banana_peel', 'Basement')
         self.open_night()
+        self.enter('Basement')
+        peel = self.window.inventory.grant('banana_peel')
+        self.assertTrue(self.window.use_inventory_item(peel.instance_id))
+        self.enter('Cellar')
         window = self.window
         before = window.tactical_night.remaining
         window.choose_room('Basement')
@@ -322,13 +336,17 @@ class NightPlaystyleTests(unittest.TestCase):
         self.assertFalse(any('slip on a banana peel' in record.text for record in window.public_events))
 
     def test_npc_peel_forces_actual_move_without_inventing_a_corpse(self):
-        self.prepare('banana_peel', 'Attic')
         self.open_night()
+        self.enter('Kitchen')
         window = self.window
-        records = [record.text for record in self.memories('Jerry')]
-        self.assertTrue(any('slipped on a banana peel' in text for text in records))
-        self.assertTrue(any('left the Attic' in text for text in records))
-        self.assertNotIn('Jerry', window.room_assignments['Attic'])
+        peel = window.inventory.grant('banana_peel')
+        self.assertTrue(window.use_inventory_item(peel.instance_id))
+        self.assertFalse(any('slipped on a banana peel' in record.text for record in self.memories('Dave')))
+        body = window.body_id('Dave')
+        window.resolve_room_entry_items('subsequent-peel-entry', 'Kitchen', {body})
+        window.advance_reactive_world(window.tactical_night.minute + 2)
+        self.assertTrue(any('slipped on a banana peel' in record.text for record in self.memories('Dave')))
+        self.assertNotIn('Dave', window.room_assignments['Kitchen'])
         self.assertFalse(window.item_deaths)
 
     def test_thunder_masks_remote_attack_but_not_local_witness(self):
@@ -350,21 +368,70 @@ class NightPlaystyleTests(unittest.TestCase):
         self.assertIn('cry of distress', local)
         self.assertTrue(any('saw' in record.text and 'kill' in record.text for record in self.memories(people[1])))
 
-    def test_dowsing_outside_reveals_one_event_time_room_without_identity_or_count(self):
+    def test_dowsing_outside_locates_chosen_guest_at_event_time_in_both_difficulties(self):
         self.open_night()
         window = self.window
-        occupied_before = {room for room in window.night_rooms if window.night_people(room)}
-        self.assertTrue(occupied_before)
-        start = window.tactical_night.time
-        entry = window.inventory.grant('dowsing_rod')
-        self.assertTrue(window.use_inventory_item(entry.instance_id))
-        anonymous = [record for record in window.house_view.observations.values() if record.occupied_unknown]
-        self.assertEqual(len(anonymous), 1)
-        self.assertIn(anonymous[0].room_id.title(), occupied_before)
-        self.assertEqual(anonymous[0].known_names, ())
-        self.assertEqual(anonymous[0].observed_at, start)
-        self.assertIn('identity unknown', observation_text(anonymous[0]))
-        self.assertEqual(window.tactical_night.remaining, 5)
+        for easy in (True, False):
+            window.show_room_allocations = easy
+            body, _mind, name = next(person for room in window.night_rooms for person in window.night_people(room)
+                                    if person[0] != window.body_id(window.player_name))
+            room = window.night_location(body)
+            start = window.tactical_night.time
+            before = window.tactical_night.remaining
+            entry = window.inventory.grant('dowsing_rod')
+            self.assertTrue(window.use_inventory_item(entry.instance_id, body))
+            observation = window.house_view.observations[room.lower()]
+            self.assertIn(name, observation.known_names)
+            self.assertEqual(observation.observed_at, start)
+            self.assertEqual(window.tactical_night.remaining, before - 1)
+            self.assertTrue(any(f'At {start}, the rod located {name} in the {room}.' == record.text
+                                for record in window.history_records))
+
+    def test_dowsing_roster_keeps_hidden_dead_and_no_location_is_ambiguous(self):
+        self.open_night()
+        window = self.window
+        target = window.body_id('Debra')
+        window.characters['Debra']['alive'] = False
+        rod = window.inventory.grant('dowsing_rod')
+        window.open_inventory()
+        self.assertGreaterEqual(window.inventory_page.target_boxes[rod.instance_id].findData(target), 0)
+        before = window.tactical_night.remaining
+        self.assertTrue(window.use_inventory_item(rod.instance_id, target))
+        self.assertEqual(window.tactical_night.remaining, before - 1)
+        messages = [record.text for record in window.history_records if 'rod could not locate' in record.text]
+        self.assertEqual(len(messages), 1)
+        self.assertIn('Debra', messages[0])
+        self.assertNotIn('dead', messages[0])
+
+    def test_chime_entrant_sees_rig_and_nearby_hear_direction_without_identity(self):
+        self.open_night()
+        self.enter('Basement')
+        window = self.window
+        chime = window.inventory.grant('tin_can_chime')
+        self.assertTrue(window.use_inventory_item(chime.instance_id))
+        self.assertFalse(any('rig of tin cans' in record.text for record in window.history_records))
+        self.enter('Cellar')
+        self.enter('Basement')
+        self.assertTrue(any('rig of tin cans' in record.text for record in window.history_records))
+        heard = [record.text for record in self.memories('Debra', source='hearing') if 'tin-can chime' in record.text]
+        self.assertEqual(len(heard), 1)
+        self.assertIn('below you', heard[0])
+        self.assertNotIn('Alex', heard[0])
+
+    def test_laughter_night_has_actual_local_act_and_impulse_without_forced_feeling(self):
+        self.open_night()
+        self.enter('Kitchen')
+        window = self.window
+        target = window.body_id('Dave')
+        entry = window.inventory.grant('can_of_laughter')
+        public = tuple(window.public_events)
+        self.assertTrue(window.use_inventory_item(entry.instance_id, target))
+        self.assertEqual(tuple(window.public_events), public)
+        self.assertTrue(any('You felt an overwhelming impulse and burst into laughter' in record.text
+                            for record in self.memories('Dave')))
+        self.assertTrue(any('Dave abruptly bursts into laughter' in record.text for record in self.memories('Hank')))
+        self.assertFalse(any('laughter' in record.text for record in self.memories('Debra')))
+        self.assertFalse(window.build_night_context('Dave').current_feelings)
 
     def test_inventory_disables_discussion_items_and_has_no_remote_targets(self):
         self.open_night()

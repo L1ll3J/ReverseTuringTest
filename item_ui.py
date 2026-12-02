@@ -254,7 +254,7 @@ class InventoryPage(QWidget):
     """
 
     def __init__(self, entries, definitions, targets, on_use, *, can_use=True,
-                 body_font=None, title_font=None, target_options=None, unavailable=None, parent=None):
+                 body_font=None, title_font=None, target_options=None, unavailable=None, scoped_targets=None, parent=None):
         super().__init__(parent)
         if not callable(on_use):
             raise TypeError("Inventory use requires a callback")
@@ -364,7 +364,11 @@ class InventoryPage(QWidget):
                 target.setAccessibleName(f"Recipient for {definition.name}")
                 target.setFocusPolicy(Qt.StrongFocus)
                 self._font(target, self._body_font)
-                for body_id, name in options.get("living_npc" if definition.target_kind in {"living_npc_room", "living_npc_pair"} else definition.target_kind, ()):
+                candidates = options.get("living_npc" if definition.target_kind in {"living_npc_room", "living_npc_pair"} else definition.target_kind, ())
+                scope = getattr(definition, 'target_scope', None)
+                if scope in (scoped_targets or {}):
+                    candidates = scoped_targets[scope]
+                for body_id, name in candidates:
                     target.addItem(name, body_id)
                 self.target_boxes[entry.instance_id] = target
                 controls.addWidget(target, 1)

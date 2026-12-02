@@ -768,7 +768,9 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
         unavailable.update({item_id: "Not available in this development build yet."
                        for item_id in OPTIONAL_ITEM_NARRATION_PENDING})
         options["living_pair"] = options["living_body"]
+        scoped_targets = {}
         if self.phase == "action":
+            scoped_targets['night_roster'] = self.item_known_night_targets()
             local = {body for body, _ in self.item_night_snapshot() if _ == self.tactical_night.location}
             targets = [pair for pair in targets if pair[0] in local]
             options["living_npc"] = targets
@@ -777,7 +779,8 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
             options["living_pair"] = options["living_body"]
         page = InventoryPage(self.inventory.entries, ITEM_CATALOGUE, targets, self.use_inventory_item,
                              can_use=self.can_use_items(), body_font=readable_body_font(),
-                             title_font=self.speaker_font, target_options=options, unavailable=unavailable)
+                             title_font=self.speaker_font, target_options=options, unavailable=unavailable,
+                             scoped_targets=scoped_targets)
         self.inventory_page = page
         help_text = ("Using an item costs one night step. Physical interactions require everyone involved to be in your room."
                      if self.phase == "action" else "Keep items between nights. Use them while the discussion is waiting for you.")
@@ -796,7 +799,9 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
                               available_rooms=tuple(room for room in self.night_rooms if room not in self.old_crime_scenes), required_player_reply=self.player_reply_required(),
                               memory_views=self.night_memory_views,
                               minute=self.tactical_night.minute if self.phase == "action" else None,
-                              body_rooms=self.item_night_snapshot() if self.phase == "action" else ())
+                              body_rooms=self.item_night_snapshot() if self.phase == "action" else (),
+                              known_target_body_ids=tuple(body for body, _ in self.item_known_night_targets())
+                              if self.phase == "action" else ())
 
     def use_inventory_item(self, instance_id, target_body_id=None, *, secondary_body_id=None, message=None, room_id=None, activation_id=None):
         if not self.can_use_items():
@@ -865,7 +870,7 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
             return True
         self.restore_conversation_decision()
         reaction_mind = banana_recipient or next((event.subject_mind_id or event.recipient_mind_id for event in fresh_events
-            if event.event_type in {"public_punch", "public_kiss", "public_proposal", "emotion_cleared", "question_delegated"}), None)
+            if event.event_type in {"public_punch", "public_kiss", "public_proposal", "emotion_cleared", "question_delegated", "laughter_requested"}), None)
         if reaction_mind is not None:
             self.overlay_host.close_page()
             self.run_single_response(self.label_for_mind(reaction_mind), item_reaction=True)
@@ -880,6 +885,10 @@ class GameWindow(ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, Night
         if any(event.event_type == "early_vote_requested" for event in events):
             self.overlay_host.close_page()
             self.call_vote()
+            return True
+        if any(event.event_type == "poll_requested" for event in fresh_events):
+            self.overlay_host.close_page()
+            self.start_straw_poll()
             return True
         if self.inventory_page is not None:
             self.open_inventory()
