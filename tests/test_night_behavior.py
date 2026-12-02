@@ -53,6 +53,8 @@ class NightBehaviorTests(unittest.TestCase):
         offer = self.window.item_drafts.pending_offer
         if offer is not None:
             self.window.skip_item_offer(offer.offer_id)
+    def enter_settled(self, room):
+        self.enter(room)
         due = max((event.minute for event in self.window.night_arrivals.events if event.room == room),
                   default=self.window.tactical_night.minute)
         if due > self.window.tactical_night.minute:
@@ -137,7 +139,7 @@ class NightBehaviorTests(unittest.TestCase):
             return NightReaction('stay', (), None)
 
         with patch.object(self.window.ai_runtime, 'react_night', side_effect=react):
-            self.enter('Kitchen')
+            self.enter_settled('Kitchen')
             self.assertEqual(self.window.tactical_night.time, '19:49')
             self.action('attack', 'Hank')
             self.wait_minutes(6)

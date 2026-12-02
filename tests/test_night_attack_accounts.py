@@ -20,7 +20,7 @@ class NightAttackAccountsTests(unittest.TestCase):
     weapon = fixtures.NightBehaviorTests.weapon
     action = fixtures.NightBehaviorTests.action
     open_night = fixtures.NightBehaviorTests.open_night
-    enter = fixtures.NightBehaviorTests.enter
+    enter = fixtures.NightBehaviorTests.enter_settled
     memories = fixtures.NightBehaviorTests.memories
     wait_minutes = fixtures.NightBehaviorTests.wait_minutes
 
