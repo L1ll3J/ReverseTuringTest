@@ -1,6 +1,6 @@
 # Item consequences playtest
 
-This slice has 47 active items, including 34 defaults. Guardian Angel, Mass Discombobulator, Loan Shark, Show of Hands, Booby Trap and Revolver are now available from the start. Cold Shower, Shortlist Stamp, Round-robin Bell and the old Hot Potato effect are benched. Majority Charter, Letter of Introduction, Cold Feet and Coalition Contract remain benched. Optional items only enter later runs after unlocking and can be disabled. Offers use Common 40%, Uncommon 30%, Epic 20% and Legendary 10%, excluding unavailable tiers. Rerolls stay in the same tier.
+This slice has 47 active items, including 35 defaults. Guardian Angel, Mass Discombobulator, Loan Shark, Show of Hands, Booby Trap, Revolver and Proposal Ring are now available from the start. Cold Shower, Shortlist Stamp, Round-robin Bell and the old Hot Potato effect are benched. Majority Charter, Letter of Introduction, Cold Feet and Coalition Contract remain benched. Optional items only enter later runs after unlocking and can be disabled. Offers use Common 40%, Uncommon 30%, Epic 20% and Legendary 10%, excluding unavailable tiers. Rerolls stay in the same tier.
 
 ## New toys
 
@@ -29,6 +29,8 @@ Pocket Dimension has one bank slot. Disabled rewards stay banked until an eligib
 - Show of Hands and Spare Paper are Uncommon. Divine Revelation, Hold My Beer, Listening Glass and (Un)Lucky Coin are Common. Stay of Execution and Love Potion are Epic. False Moustache unlocks by using Throw Voice as your still-living former body after Soul Transfusion.
 
 Borrowed Time's victim remembers a pleasant shared encounter and mild warmth. Witnesses retain what they actually saw. Guardian prevents the original attack normally. The delayed injury stays with the body through a swap; another real death ends the pending injury. Actual kill credit occurs when death occurs.
+
+Spin the Dagger visibly spins towards one living person, who silently picks it up and stabs themselves. The player is a possible target. These are public events, separate from spoken dialogue. Guardian interventions now produce a visible blinding flash. If Guardian prevents the dagger's death, the dagger disappears and there is no stab wound. During the night, the flash is remembered only by actual local witnesses. Stay of Execution does not produce this supernatural effect.
 
 ## Try these combinations
 
