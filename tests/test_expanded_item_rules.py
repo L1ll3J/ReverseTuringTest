@@ -5,6 +5,7 @@ import random
 import unittest
 
 from ai_context import MemoryRecord
+from forged_photo import CompiledPhotograph, scene_digest
 from game_rules import BodyState, DeathCause, ItemRuleError, ItemUseContext, NightMemoryView, PlayerItemRules
 from items import DraftState, Inventory, ITEM_CATALOGUE
 
@@ -72,6 +73,8 @@ class ExpandedItemRulesTests(unittest.TestCase):
                     kwargs["room_id"] = "Cellar"
                 if item_id in {"lucky_match", "deep_pockets", "loan_shark", "golden_handshake"}:
                     kwargs["drafts"] = DraftState("owner", tuple(ITEM_CATALOGUE))
+                if item_id == "deepfake_photo":
+                    kwargs["compiled_photograph"] = CompiledPhotograph("Jerry stands by the window.", ("Jerry",), (), scene_digest(kwargs["message"]))
                 if item_id == "pocket_dimension":
                     kwargs["target_instance_id"] = inventory.grant("banana").instance_id
                 events = rules.use_item(inventory.grant(item_id).instance_id, context, target, **kwargs)

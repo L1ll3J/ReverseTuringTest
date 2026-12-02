@@ -26,6 +26,7 @@ from openai import (
     RateLimitError,
 )
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, ValidationError, create_model, model_validator
+from forged_photo import CompiledPhotograph, public_references, render_photograph_scene, scene_digest
 from muffled import TONES, TONE_LABELS, response_bank
 from night_decisions import (NightPlan, NightReaction, NightSituation, render_night_plan,
                              render_night_situation, validate_rooms)
@@ -93,6 +94,22 @@ class AIRuntime:
         self._client_lock = Lock()
         default_root = getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)
         self.prompt_root = Path(prompt_root if prompt_root is not None else default_root)
+
+    def compile_photograph(self, scene: str, public_cast: tuple[str, ...], rooms: tuple[str, ...],
+                           *, trace_scope=None) -> CompiledPhotograph:
+        try:
+            cast, locations = public_references(public_cast), public_references(rooms)
+            payload = render_photograph_scene(scene, cast, locations)
+        except (TypeError, ValueError):
+            raise AIRequestError("The photograph requires a bounded scene and public references.") from None
+        description_type = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=800)]
+        people_type = list[_literal(cast)] if cast else Annotated[list[str], Field(max_length=0)]
+        rooms_type = list[_literal(locations)] if locations else Annotated[list[str], Field(max_length=0)]
+        schema = _schema("CompiledPhotograph", people=(people_type, ...), rooms=(rooms_type, ...),
+                         description=(description_type, ...))
+        result = self._request(self.config.speech_model, self._load_prompt("prompts/photograph.xml"),
+                               payload, schema, trace_scope=trace_scope, task="compile_photograph")
+        return CompiledPhotograph(result.description, tuple(result.people), tuple(result.rooms), scene_digest(scene))
 
     def transcribe(self, wav_audio: bytes) -> str:
         """Transcribe a bounded PCM WAV clip without dialogue context or persistence."""

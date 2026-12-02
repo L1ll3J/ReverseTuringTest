@@ -14,6 +14,12 @@ class CatalogueProgress:
         self._former_bodies = set()
         self._tea_nights = set()
         self._thunder_nights = set()
+        self._camera_victim_days = set()
+
+    def record_camera_victim(self, day):
+        if type(day) is not int or day < 1:
+            raise ValueError("A camera victim requires a positive night")
+        self._camera_victim_days.add(day)
 
     def _award(self, event_type):
         if event_type in self._awarded:
@@ -77,6 +83,8 @@ class CatalogueProgress:
             return ()
         self._survived_vote = True
         rewards = []
+        if any(day <= snapshot.day for day in self._camera_victim_days):
+            rewards.extend(self._award("survived_camera_victim_vote"))
         if result.counts.get(snapshot.owner_body_id, 0) == 0:
             rewards.extend(self._award("survived_zero_votes"))
         owner = next(body for body in snapshot.voter_bodies if body.body_id == snapshot.owner_body_id)

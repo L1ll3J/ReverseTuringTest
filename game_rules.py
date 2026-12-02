@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import Iterable, Literal, Mapping
 from uuid import uuid4
 
+from forged_photo import CompiledPhotograph, scene_digest
 from ai_context import MemoryRecord, SpeechProposal
 from items import ITEM_CATALOGUE, DraftState, Inventory, InventoryError
 
@@ -241,7 +242,8 @@ class VoteSnapshot:
         if (self.owner_body_id not in self.blocked_voters
                 and self.coalition_subject_id is not None and self.coalition_subject_id in result):
             target = result[self.coalition_subject_id]
-            result[self.owner_body_id] = "NONE" if target == self.owner_body_id else target
+            if not (self.compulsory_attendance and target in {self.owner_body_id, "NONE"}):
+                result[self.owner_body_id] = "NONE" if target == self.owner_body_id else target
         return MappingProxyType(result)
 
 
@@ -277,6 +279,7 @@ class DeferredDeath:
     actor_body_id: str
     actor_mind_id: str
     original_source_id: str | None
+    original_cause: DeathCause = DeathCause.ATTACK
 
 
 @dataclass(frozen=True)
@@ -535,12 +538,13 @@ class PlayerItemRules:
         drafts: DraftState | None = None,
         activation_id: str | None = None,
         target_instance_id: str | None = None,
+        compiled_photograph: CompiledPhotograph | None = None,
     ) -> tuple[ItemEvent, ...]:
         if activation_id is not None and (not isinstance(activation_id, str) or not activation_id):
             raise ItemRuleError("An activation identifier must be a nonempty string")
         identity = (instance_id, context.day, context.phase, context.owner_id,
                     context.actor_body_id, target_body_id, secondary_body_id, room_id, message,
-                    context.minute, context.body_rooms, tuple(context.known_target_body_ids), context.bank_slot_available, target_instance_id)
+                    context.minute, context.body_rooms, tuple(context.known_target_body_ids), context.bank_slot_available, target_instance_id, compiled_photograph)
         if activation_id is not None and activation_id in self._activation_receipts:
             original, _events = self._activation_receipts[activation_id]
             if original != identity:
@@ -711,6 +715,17 @@ class PlayerItemRules:
         if definition.reusable and activation_id is None:
             raise ItemRuleError("A reusable activation requires a stable identifier")
 
+        if entry.item_id == "deepfake_photo":
+            if not isinstance(compiled_photograph, CompiledPhotograph):
+                raise ItemRuleError("Compile the photograph scene before using this item")
+            if compiled_photograph.source_digest != scene_digest(message):
+                raise ItemRuleError("The compiled photograph describes a different scene")
+            names = {body.label for body in context.bodies} | {body.perceived_name for body in context.bodies}
+            if (not set(compiled_photograph.people) <= names
+                    or not set(compiled_photograph.rooms) <= set(context.available_rooms)):
+                raise ItemRuleError("The compiled photograph uses unknown public references")
+        elif compiled_photograph is not None:
+            raise ItemRuleError("This item does not take a compiled photograph")
         if not definition.reusable:
             self.inventory.consume(instance_id)
         values = {"item_id": entry.item_id, "actor_body_id": actor.body_id,
@@ -719,7 +734,9 @@ class PlayerItemRules:
                   "phase": context.phase, "minute": context.minute,
                   "actor_room": rooms.get(actor.body_id)}
         consequences = ()
-        if entry.item_id == "borrowed_time":
+        if entry.item_id == "deepfake_photo":
+            effect = self._event("photo_prepared", context.day, **values, message=compiled_photograph.description, due_day=context.day + 1)
+        elif entry.item_id == "borrowed_time":
             self._borrowed_time_actor = (actor.body_id, actor.mind_identity)
             effect = self._event("borrowed_time_armed", context.day, **values)
         elif entry.item_id == "pocket_dimension":
@@ -1294,8 +1311,8 @@ class PlayerItemRules:
         for pending in due:
             body = body_map[pending.target_body_id]
             decision = self.attempt_death("borrowed:" + pending.effect_id, body, day,
-                                          ownership.get(body.body_id), cause=DeathCause.CURSE,
-                                          source_id=pending.effect_id, caused_by_owner_id=self.owner_id,
+                                          ownership.get(body.body_id), cause=pending.original_cause,
+                                          source_id=pending.original_source_id, caused_by_owner_id=self.owner_id,
                                           phase="action")
             self._deferred_deaths.pop(body.body_id, None)
             decisions.append(decision)

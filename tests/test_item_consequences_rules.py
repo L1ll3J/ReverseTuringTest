@@ -53,6 +53,20 @@ class ConsequenceRulesTests(unittest.TestCase):
         result = self.rules.resolve_vote("v", {"p": "a", "b": "a"})
         self.assertEqual(result.counts, {"a": 2})
 
+    def test_compulsory_coalition_uses_legal_explicit_fallback(self):
+        self.use("compulsory_attendance")
+        self.use("coalition_contract", "a")
+        snapshot = self.rules.open_vote("v", self.bodies, "p", day=1)
+        effective = snapshot.effective_ballots({"p": "b", "a": "p", "b": "a"})
+        self.assertEqual(effective["p"], "b")
+        self.assertEqual(self.rules.resolve_vote("v", effective).outcome, "tie")
+
+    def test_compulsory_coalition_still_copies_legal_subject_target(self):
+        self.use("compulsory_attendance")
+        self.use("coalition_contract", "a")
+        snapshot = self.rules.open_vote("v", self.bodies, "p", day=1)
+        self.assertEqual(snapshot.effective_ballots({"a": "b", "b": "a"})["p"], "b")
+
     def test_loan_offer_isolated_from_room_progress_extra_pick_and_shared_rerolls(self):
         drafts = DraftState("owner", ("banana", "soul", "guardian_angel", "mass_discombobulator", "backwards_crown"), random.Random(4))
         drafts.arm_extra_pick()

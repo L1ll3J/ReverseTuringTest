@@ -14,7 +14,7 @@ class ContentMetadataTests(unittest.TestCase):
     def test_metadata_matches_every_implemented_item_without_unfinished_entries(self):
         items = {entry.content_id: entry for entry in CONTENT_CATALOGUE if entry.category == "item"}
         self.assertEqual(tuple(items), tuple(item_id for item_id, item in ITEM_CATALOGUE.items() if not item.retired))
-        self.assertEqual(len(items), 46)
+        self.assertEqual(len(items), 47)
         self.assertEqual(sum(entry.default for entry in items.values()), 28)
         self.assertTrue(items["love_potion"].default)
         self.assertTrue(items["soul"].default)
@@ -38,6 +38,7 @@ class ContentMetadataTests(unittest.TestCase):
             "proposal_ring": "cupid_used",
             "show_of_hands": "survived_proxy_paper_vote",
             "loan_shark": "three_item_types_used",
+            "deepfake_photo": "survived_camera_victim_vote",
             "long_stick": "own_placed_hazard_triggered",
             "borrowed_time": "tea_and_thunder_same_night",
             "pocket_dimension": "victory_three_unused_item_types",

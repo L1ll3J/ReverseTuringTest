@@ -29,6 +29,7 @@ UNLOCK_GOALS = {
 }
 
 ITEM_UNLOCK_RULES = {
+    "deepfake_photo": UnlockRule("survived_camera_victim_vote", 1),
     "borrowed_time": UnlockRule("tea_and_thunder_same_night", 1),
     "pocket_dimension": UnlockRule("victory_three_unused_item_types", 1),
     "long_stick": UnlockRule("own_placed_hazard_triggered", 1),
@@ -71,6 +72,7 @@ CONTENT_CATALOGUE = (
 )
 
 UNLOCK_GOALS.update({
+    "deepfake_photo": "Caught in 4K: survive an actual vote after a genuine Camera photographed you with someone you killed later that night.",
     "borrowed_time": "Have Tea Service and Bottled Thunder active in the same night.",
     "pocket_dimension": "Win a run holding at least three unused item types.",
     "proposal_ring": "Use Cupid's Dare.",

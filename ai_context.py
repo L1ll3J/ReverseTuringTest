@@ -202,7 +202,7 @@ def render_character_context(context: CharacterContext, *, include_dialogue: boo
         nominees = ET.SubElement(root, "vote_nominees")
         for name in context.vote_nominees:
             ET.SubElement(nominees, "person", {"reference": name})
-    if not context.abstention_allowed or context.vote_reversed:
+    if context.vote_nominees is not None or not context.abstention_allowed or context.vote_reversed:
         rules = ET.SubElement(root, "vote_rules", {
             "abstention_allowed": str(context.abstention_allowed).lower(),
             "fewest_votes_execute": str(context.vote_reversed).lower()})

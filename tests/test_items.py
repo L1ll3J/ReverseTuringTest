@@ -384,7 +384,7 @@ class RarityDraftTests(unittest.TestCase):
                   for tier in RARITY_WEIGHTS}
         expected["green"].update({"cold_shower", "dowsing_rod", "tin_can_chime", "tea_service"})
         expected["blue"].update({"proposal_ring", "banana_peel", "thunder_bottle", "long_stick", "hot_potato", "round_robin_bell"})
-        expected["purple"].update({"shortlist_stamp", "loan_shark", "false_moustache", "golden_handshake", "straw_poll", "compulsory_attendance"})
+        expected["purple"].update({"shortlist_stamp", "loan_shark", "false_moustache", "golden_handshake", "straw_poll", "compulsory_attendance", "deepfake_photo"})
         expected["blue"].add("show_of_hands")
         expected["green"].add("can_of_laughter")
         expected["gold"].update({"backwards_crown", "borrowed_time", "pocket_dimension"})
