@@ -191,6 +191,17 @@ class OutdoorNightWorldTests(unittest.TestCase):
         self.assertFalse(w._night_player_in_transit)
         self.assertEqual(len(w.night_journeys.journeys), 2)
 
+    def test_planned_traveller_hears_global_sounds_before_same_minute_room_entry(self):
+        from night_perceptions import SoundKind
+        w = self.opening()
+        first = w.night_arrivals.events[0]
+        self.wait_to(first.minute - 1)
+        self.assertEqual(w._night_planned_status[first.event_id], 'departed')
+        w.emit_night_sound('global-blast', 'Library', first.minute, SoundKind.EXPLOSION)
+        name = w.label_for_body(first.body_id)
+        self.assertIn(f'At {w.format_night_time(first.minute)}, you heard an explosion while moving through the house.',
+                      self.texts(name))
+
     def test_actual_departure_registers_once_and_publication_precedes_entry(self):
         w = self.opening()
         first = w.night_arrivals.events[0]

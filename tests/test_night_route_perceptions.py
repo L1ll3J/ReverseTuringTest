@@ -44,17 +44,19 @@ class RoutePerceptionTests(unittest.TestCase):
         args = ('depart-a', 'a', None, 'Attic', 1140, 1141)
         host.register_route_journey(*args)
         host.register_route_journey(*args)
-        host.remember_night_record.assert_called_once()
-        record = host.remember_night_record.call_args
+        self.assertEqual(host.remember_night_record.call_count, 2)
+        record = host.remember_night_record.call_args_list[0]
         self.assertEqual(record.args[0], 'mind-b')
         self.assertEqual(record.args[2],
             'At 19:00, you saw Hank enter the house through the front door.')
         self.assertNotIn('Attic', record.args[2])
-        host.register_route_journey('depart-cellar', 'a', None, 'Cellar', 1142, 1143)
         self.assertEqual(host.remember_night_record.call_args.args[2],
+            'At 19:00, you saw Dave outside the house.')
+        host.register_route_journey('depart-cellar', 'a', None, 'Cellar', 1142, 1143)
+        self.assertEqual(host.remember_night_record.call_args_list[-2].args[2],
             'At 19:02, you saw Hank go down the outside steps into the Cellar.')
         host.register_route_journey('return', 'a', 'Cellar', None, 1144, 1145)
-        self.assertEqual(host.remember_night_record.call_count, 2)
+        self.assertEqual(host.remember_night_record.call_count, 4)
 
     def test_retry_keeps_departure_identity_after_appearance_and_mind_change(self):
         host = Perceptions()
@@ -74,11 +76,11 @@ class RoutePerceptionTests(unittest.TestCase):
         host.publish_route_observations(Fraction(4561, 4), inclusive=False)
         host.remember_night_record.assert_not_called()
         host.publish_route_observations(Fraction(4561, 4))
-        host.remember_night_record.assert_called_once()
-        self.assertEqual(host.remember_night_record.call_args.args[2],
+        self.assertEqual(host.remember_night_record.call_count, 2)
+        self.assertEqual(host.remember_night_record.call_args_list[0].args[2],
             'At 19:00, you saw Hank enter the house through the front door.')
         host.publish_route_observations(1141)
-        self.assertEqual(host.remember_night_record.call_count, 1)
+        self.assertEqual(host.remember_night_record.call_count, 2)
 
     def test_reciprocal_local_encounter_is_permanent_frozen_and_replay_safe(self):
         host = Perceptions()

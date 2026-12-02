@@ -63,6 +63,12 @@ class NightRoutePerceptions:
             self._night_known_names.setdefault(mind, {})[trip.body_id] = trip.appearance_name
             self.notice_night_event(observer, receipt, int(minute), text,
                 persist=False, react=self.encounter_has_relevant_context(mind))
+            if minute >= self._route_recall_boundaries.get(trip.mind_id, Fraction(0)):
+                seen_name = self.perceived_name(observer)
+                own_text = f'At {time}, you saw {seen_name} outside the house.'
+                self.remember_night_record(trip.mind_id, receipt + ':waiting:' + observer,
+                    own_text, 'eyewitness', body_id=trip.body_id)
+                self._night_known_names.setdefault(trip.mind_id, {})[observer] = seen_name
 
     def mark_route_recall_boundary(self):
         if getattr(self, 'night_journeys', None) is None:

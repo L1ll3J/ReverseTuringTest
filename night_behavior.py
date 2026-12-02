@@ -660,7 +660,8 @@ class NightBehavior(NightRouteWorld):
             self.notice_night_event(observation.recipient_body_id, event_id, minute, observation.memory.text,
                 account=account, mind=observation.recipient_mind_id, source='hearing')
         if kind in (SoundKind.EXPLOSION, SoundKind.THUNDER):
-            in_transit = {transit.body_id: transit for transit in self.night_activity.travelling}
+            in_transit = ({transit.body_id for transit in self.night_activity.travelling}
+                          | {event.body_id for event in self._night_planned_travelling.values()})
             for body in self.body_states():
                 if not body.alive or body.body_id not in (set(in_transit) | self._night_outside):
                     continue
