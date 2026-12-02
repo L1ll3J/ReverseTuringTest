@@ -921,6 +921,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.item_activation_contexts[activation_id] = context
         if all(event.event_id in self.applied_item_events for event in events):
             return True
+        if self.phase == 'action':
+            self.dismiss_night_reply()
+            self._night_display_group = activation_id
         self.invalidate_prepared_turn("item_used", changed=True)
         self.request_serial += 1
         self.retry_action = None
@@ -1448,15 +1451,16 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.trace.record("memory_added", {"character": character, "kind": kind,
                                           "round": self.round_number, "text": text})
 
-    def make_display_record(self, text, *, kind="event", speaker=None, speaker_id=None):
+    def make_display_record(self, text, *, kind="event", speaker=None, speaker_id=None, group_id=None):
         self.display_sequence += 1
         return DisplayRecord(f"{self.run_id}:{self.display_sequence}", kind, text,
                              speaker=speaker, speaker_id=speaker_id,
-                             round_number=self.round_number, phase=self.phase)
+                             round_number=self.round_number, phase=self.phase,
+                             group_id=group_id)
 
-    def record_history(self, text, *, kind="event", speaker=None, speaker_id=None, display=False):
+    def record_history(self, text, *, kind="event", speaker=None, speaker_id=None, display=False, group_id=None):
         """Record player-visible history separately from NPC memory and live status."""
-        record = self.make_display_record(text, kind=kind, speaker=speaker, speaker_id=speaker_id)
+        record = self.make_display_record(text, kind=kind, speaker=speaker, speaker_id=speaker_id, group_id=group_id)
         self.history_records.append(record)
         self.history_record_added.emit(record)
         if display:
@@ -2484,13 +2488,18 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         in_sidebar = self.message_log.parentWidget() is self.house_timeline
         if compact and not in_sidebar:
             self.layout.removeWidget(self.message_log)
-            self.house_timeline_layout.addWidget(self.message_log, 1)
+            self.house_timeline_layout.insertWidget(1, self.message_log, 1)
         elif not compact and in_sidebar:
             self.house_timeline_layout.removeWidget(self.message_log)
             self.layout.insertWidget(self.layout.indexOf(self.conversation_stage) + 1,
                                      self.message_log, 1, Qt.AlignHCenter)
         self.house_timeline.setVisible(compact)
-        self.message_log.setMinimumHeight(220 if compact else 0)
+        self.message_log.set_event_grouping(compact)
+        self.message_log.setMinimumHeight((120 if self.height() < 720 else 220) if compact else 0)
+        if hasattr(self, 'night_decision_scroll'):
+            self.night_decision_scroll.setVisible(compact)
+        if not compact and self.phase == 'conversation':
+            self.inventory_button.show()
         self.message_log.setMaximumHeight(16777215)
         self.message_log.setVisible(visible)
         padding = 'padding-left: 0px; padding-right: 0px;' if compact else 'padding-left: 16px; padding-right: 24px;'
@@ -3179,7 +3188,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             return
         # Fit the composition to the proportional artwork instead of the monitor width.
         self.house_sidebar.setFixedWidth(max(280, min(320, int(self.width() * 0.16))))
-        self.house_timeline.setFixedWidth(max(200, min(420, int(self.width() * 0.20))))
+        self.house_timeline.setFixedWidth(max(240, min(420, int(self.width() * 0.22))))
+        if hasattr(self, 'night_decision_scroll'):
+            self.resize_night_decisions()
         height = max(1, self.room_buttons_widget.contentsRect().height() - 16)
         art_width = int(height * ARTWORK_SIZE[0] / ARTWORK_SIZE[1])
         row_width = (art_width + 16 + self.house_timeline.width() + self.house_sidebar.width()

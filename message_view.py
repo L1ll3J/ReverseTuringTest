@@ -22,6 +22,7 @@ class DisplayRecord:
     speaker_id: str | None = None
     round_number: int | None = None
     phase: str | None = None
+    group_id: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.record_id, str) or not self.record_id:
@@ -30,7 +31,7 @@ class DisplayRecord:
             raise ValueError("Unsupported display record kind")
         if not isinstance(self.text, str):
             raise TypeError("Display text must be a string")
-        for name in ("speaker", "speaker_id", "phase"):
+        for name in ("speaker", "speaker_id", "phase", "group_id"):
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or not value):
                 raise ValueError(f"{name} must be nonempty text when supplied")
@@ -107,6 +108,9 @@ class MessageLog(QWidget):
             self.speaker_font.setBold(True)
         self.name_format = name_format
         self._records = []
+        self._event_grouping = False
+        self._expanded_groups = set()
+        self._expand_all_groups = False
         self._by_id = {}
         self._unread_count = 0
         self._rendering = False
@@ -139,6 +143,15 @@ class MessageLog(QWidget):
         editor.document().setDocumentMargin(16)
         self._event_markers = _EventMarkers(editor)
         controls = QHBoxLayout()
+        self.details_button = QPushButton("Show all details", self)
+        self.details_button.setFont(self.body_font)
+        self.details_button.setMinimumHeight(30)
+        self.details_button.setAccessibleName("Show or hide grouped night observations")
+        self.details_button.setStyleSheet(f'QPushButton {{ font-family:"{self.body_font.family()}"; font-size:14px; color:#aaa; background:transparent; border:0; }} '
+                                         'QPushButton:hover { color:white; }')
+        self.details_button.clicked.connect(self.toggle_all_details)
+        self.details_button.hide()
+        controls.addWidget(self.details_button)
         controls.addStretch()
         self.latest_button = QPushButton("Latest", self)
         self.latest_button.setFont(self.body_font)
@@ -157,6 +170,93 @@ class MessageLog(QWidget):
         bar.valueChanged.connect(self._scroll_changed)
         bar.rangeChanged.connect(self._range_changed)
         editor.selectionChanged.connect(self._selection_changed)
+        self._editor_viewport = editor.viewport()
+        self._editor_viewport.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if watched is self._editor_viewport and event.type() == QEvent.MouseButtonRelease:
+            if event.button() == Qt.LeftButton:
+                anchor = self.editor.anchorAt(event.pos())
+                if anchor.startswith('night-details:'):
+                    key = anchor.removeprefix('night-details:')
+                    if key in self._by_id:
+                        if key in self._expanded_groups:
+                            self._expanded_groups.remove(key)
+                        else:
+                            self._expanded_groups.add(key)
+                        self._render_grouped_records()
+                    return True
+        return super().eventFilter(watched, event)
+
+    def set_event_grouping(self, enabled):
+        if type(enabled) is not bool:
+            raise TypeError("Event grouping requires a boolean setting")
+        if enabled == self._event_grouping:
+            return
+        self._event_grouping = enabled
+        self.details_button.setVisible(False)
+        self._expanded_groups.clear()
+        self._expand_all_groups = False
+        self.details_button.setText('Show all details')
+        if self._records:
+            self._render_grouped_records()
+
+    def toggle_all_details(self):
+        self._expand_all_groups = not self._expand_all_groups
+        self.details_button.setText('Hide details' if self._expand_all_groups else 'Show all details')
+        self._render_grouped_records()
+
+    def _render_grouped_records(self, *, animate_last=False):
+        self.finish_reveal()
+        body_range = None
+        has_groups = False
+        bar = self.editor.verticalScrollBar()
+        old_value, follow = bar.value(), self._follow_tail
+        self._rendering = True
+        try:
+            self.editor.clear()
+            cursor = QTextCursor(self.editor.document())
+            prepared = self._prepare(self._records, {})
+            index = 0
+            while index < len(prepared):
+                record, header = prepared[index]
+                end = index + 1
+                if self._event_grouping and record.kind == 'event' and record.group_id is not None:
+                    while (end < len(prepared) and prepared[end][0].kind == 'event'
+                           and prepared[end][0].group_id == record.group_id):
+                        end += 1
+                if end - index > 1:
+                    has_groups = True
+                    expanded = self._expand_all_groups or record.record_id in self._expanded_groups
+                    block = QTextBlockFormat()
+                    block.setTopMargin(8)
+                    block.setBottomMargin(4)
+                    fmt = QTextCharFormat()
+                    font = QFont(self.body_font)
+                    font.setPixelSize(14)
+                    fmt.setFont(font)
+                    fmt.setForeground(QColor('#aaaaaa'))
+                    fmt.setAnchor(True)
+                    fmt.setAnchorHref('night-details:' + record.record_id)
+                    if not cursor.document().isEmpty():
+                        cursor.insertBlock(block, fmt)
+                    else:
+                        cursor.setBlockFormat(block)
+                    caption = 'Hide details' if expanded else 'Show details'
+                    cursor.insertText(f'{end - index} observations - {caption}', fmt)
+                    for item, style in prepared[index:end] if expanded else prepared[end-1:end]:
+                        self._render_record(cursor, item, style)
+                else:
+                    body_range = self._render_record(cursor, record, header)
+                index = end
+            bar.setValue(bar.maximum() if follow else old_value)
+        finally:
+            self._rendering = False
+        self.details_button.setVisible(self._event_grouping and has_groups)
+        self._set_unread(0 if follow else self._unread_count)
+        if (animate_last and self._reveal_enabled and follow and self._records
+                and self._records[-1].kind == 'speech' and body_range is not None):
+            self._start_reveal(self._records[-1], *body_range)
 
     @property
     def revealing_record_id(self):
@@ -336,6 +436,12 @@ class MessageLog(QWidget):
         return len(pending)
 
     def _append_prepared(self, pending, *, animate=True):
+        if self._event_grouping and self._at_tail() and not self.editor.textCursor().hasSelection():
+            for record, _ in pending:
+                self._records.append(record)
+                self._by_id[record.record_id] = record
+            self._render_grouped_records(animate_last=animate and len(pending) == 1)
+            return
         self.finish_reveal()
         vertical = self.editor.verticalScrollBar()
         horizontal = self.editor.horizontalScrollBar()
@@ -425,6 +531,10 @@ class MessageLog(QWidget):
             self.editor.clear()
             self._records.clear()
             self._by_id.clear()
+            self._expanded_groups.clear()
+            self._expand_all_groups = False
+            self.details_button.setText('Show all details')
+            self.details_button.hide()
             self._set_follow_tail(True)
         finally:
             self._rendering = False
@@ -432,6 +542,8 @@ class MessageLog(QWidget):
 
     def jump_to_latest(self):
         self._set_follow_tail(True)
+        if self._event_grouping:
+            self._render_grouped_records()
         self._rendering = True
         try:
             bar = self.editor.verticalScrollBar()

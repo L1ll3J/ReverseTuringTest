@@ -92,7 +92,7 @@ class NightRoutePerceptions(NightEvidence):
             if observer == trip.body_id:
                 continue
             if minute >= self._route_recall_boundaries.get(mind, Fraction(0)):
-                self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer)
+                self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer, display_detail=True)
                 self._night_known_names.setdefault(mind, {})[trip.body_id] = trip.appearance_name
                 self.observe_night_blood(observer, trip.body_id, int(minute),
                     observer_mind=mind, subject_name=trip.appearance_name)
@@ -104,7 +104,7 @@ class NightRoutePerceptions(NightEvidence):
                 seen_name = self.perceived_name(observer)
                 own_text = f'At {time}, you saw {seen_name} outside the house.'
                 self.remember_night_record(trip.mind_id, receipt + ':waiting:' + observer,
-                    own_text, 'eyewitness', body_id=trip.body_id)
+                    own_text, 'eyewitness', body_id=trip.body_id, display_detail=True)
                 self._night_known_names.setdefault(trip.mind_id, {})[observer] = seen_name
                 self.observe_night_blood(trip.body_id, observer, int(minute),
                     observer_mind=trip.mind_id, subject_name=seen_name)
@@ -153,7 +153,7 @@ class NightRoutePerceptions(NightEvidence):
                     f'you saw {event.other_appearance_name} moving from '
                     f'{node_label(event.visible_origin_id)} towards {node_label(event.visible_destination_id)}.')
             self.remember_night_record(event.observer_mind_id, event.receipt_id, text, 'eyewitness',
-                                       body_id=event.observer_body_id)
+                                       body_id=event.observer_body_id, display_detail=True)
             self._night_known_names.setdefault(event.observer_mind_id, {})[
                 event.other_body_id] = event.other_appearance_name
             self.observe_night_blood(event.observer_body_id, event.other_body_id, minute,

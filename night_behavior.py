@@ -247,13 +247,14 @@ class NightBehavior(NightRouteWorld):
         self.initialize_outdoor_world()
         self.initialize_route_journal()
 
-    def remember_night_record(self, mind, event_id, text, source, *, body_id=None):
+    def remember_night_record(self, mind, event_id, text, source, *, body_id=None, display_detail=False):
         receipt = event_id, mind, source
         if receipt in self._night_observation_receipts:
             return False
         self._night_observation_receipts.add(receipt)
         if mind == self.player_owner_id:
-            self.record_history(text, display=True)
+            self.record_history(text, display=True,
+                group_id=getattr(self, '_night_display_group', None) if display_detail else None)
         elif mind in self.mind_data:
             self.mind_data[mind]['experiences'].append(MemoryRecord(self.round_number, 'experience', text, source))
             self.invalidate_prepared_turn('night_memory_added', changed=True)
