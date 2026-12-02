@@ -56,7 +56,7 @@ class NightGameplay:
         self.night_actions_panel = QWidget()
         layout = QVBoxLayout(self.night_actions_panel)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setSpacing(6)
         self.night_movement_label = QLabel()
         self.night_movement_label.setWordWrap(True)
         layout.addWidget(self.night_movement_label)
@@ -82,7 +82,7 @@ class NightGameplay:
         self.night_wait_choice = GameComboBox()
         self.night_wait_choice.setAccessibleName('Wait until')
         self.night_wait_choice.addItem('In 5 minutes', '5')
-        self.night_wait_choice.addItem('Next guest entering (outside)', 'next')
+        self.night_wait_choice.addItem('Next guest entering', 'next')
         self.night_wait_choice.addItem('In 15 minutes', '15')
         self.night_wait_choice.addItem('In 30 minutes', '30')
         self.night_wait_choice.addItem('In an hour', '60')
@@ -91,6 +91,13 @@ class NightGameplay:
         self.arrival_controls.layout().insertWidget(2, self.night_wait_choice)
         self.night_wait_choice.currentIndexChanged.connect(self.update_night_wait_control)
         body_family = self.interject_input.font().family().replace('"', '')
+        self.night_movement_label.setStyleSheet(
+            f'font-family:"{body_family}"; font-size:18px; color:#ddd; background:transparent;')
+        self.night_movement_cancel.setMinimumHeight(38)
+        self.night_movement_cancel.setStyleSheet(
+            f'QPushButton {{ font-family:"{body_family}"; font-size:17px; color:#ddd; '
+            'background:#101010; border:1px solid #333; padding:8px; } '
+            'QPushButton:hover { color:white; border-color:#777; background:#191919; }')
         for caption in (self.night_controlled_label, self.night_target_label, self.night_wait_label):
             caption.setWordWrap(True)
             caption.setStyleSheet(f'font-family:"{body_family}"; font-size:16px; color:#aaa; background:transparent;')
@@ -179,16 +186,15 @@ class NightGameplay:
         self.arrival_clock.setText(f'{self.night_arrivals.clock}   {clock.remaining}/6 steps')
         self.arrival_clock.show()
         self.arrival_status.setText(('Outside.' if clock.location is None else f'In the {clock.location}.')
-                                   + '\nMove or wait: 1 step.')
+                                   + '\nMove: 1 step. Waiting is free.')
         self.arrival_status.show()
         enabled = self.tactical_available()
         pending = self.night_movement_intents.pending
         self.night_movement_label.setText(f'Next: {pending.destination}' if pending else '')
         self.night_movement_label.setVisible(pending is not None)
         self.night_movement_cancel.setVisible(pending is not None)
-        self.night_wait_choice.setEnabled(enabled and clock.remaining > 0
-                                          and clock.minute < self.night_arrivals.deadline_minute)
-        self.loiter_button.setText('Wait outside - 1' if clock.location is None else 'Wait here - 1')
+        self.night_wait_choice.setEnabled(enabled and clock.minute < self.night_arrivals.deadline_minute)
+        self.loiter_button.setText('Wait outside - free' if clock.location is None else 'Wait here - free')
         self.loiter_button.show()
         self.loiter_button.setEnabled(enabled and clock.can_perform('wait'))
         try:

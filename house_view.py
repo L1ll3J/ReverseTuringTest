@@ -343,8 +343,9 @@ class HouseView(QWidget):
         self._refresh_route_preview()
 
     def _refresh_route_preview(self):
+        # Inspection stays available while movement activation is gated.
         hovered = next((room for room, button in self.buttons.items()
-                        if button.hovered and button.isEnabled()), None)
+                        if button.hovered), None)
         focused = next((room for room, button in self.buttons.items()
                         if button.hasFocus() and button.isEnabled()), None)
         target = hovered or focused

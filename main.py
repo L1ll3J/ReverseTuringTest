@@ -2393,7 +2393,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.weapon_action_panel.setLayout(QVBoxLayout())
         self.weapon_action_panel.layout().setContentsMargins(0, 0, 0, 0)
         self.weapon_action_panel.layout().setSpacing(0)
-        self.house_sidebar_layout.insertWidget(2, self.weapon_action_panel)
+        self.house_sidebar_layout.insertWidget(
+            self.house_sidebar_layout.indexOf(self.house_view.info_panel) + 1, self.weapon_action_panel)
         self.room_buttons_widget.installEventFilter(self)
         QTimer.singleShot(0, self.position_weapon_panel)
 

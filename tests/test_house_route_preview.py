@@ -70,12 +70,15 @@ class HouseRoutePreviewTests(unittest.TestCase):
         self.view.buttons["kitchen"].clearFocus()
         self.assertEqual(self.view.route_preview, ())
 
-    def test_reset_hide_and_unavailable_target_clear_preview(self):
+    def test_unavailable_target_remains_inspectable_and_reset_hide_clear_preview(self):
         self.enter("attic")
         records = tuple(replace(record, available=False) if record.room_id == "attic" else record
                         for record in unknown_observations())
         self.view.set_observations(records)
-        self.assertEqual(self.view.route_preview, ())
+        self.assertEqual(self.view.route_preview, canonical_route("outside", "attic"))
+        selected = QSignalSpy(self.view.room_selected)
+        self.view.buttons["attic"].click()
+        self.assertEqual(len(selected), 0)
         self.enter("library")
         self.view.reset_observations(unknown_observations())
         self.assertEqual(self.view.route_preview, ())
