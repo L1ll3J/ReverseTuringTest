@@ -9,6 +9,7 @@ from game_rules import NightMemoryView
 from item_ui import GameComboBox
 from room_speech_ui import MAX_ROOM_SPEECH, RoomSpeechPage
 from tactical_night import TacticalNight
+from night_intents import MovementIntentSlot
 from night_perceptions import SoundKind
 from night_time import format_night_time
 
@@ -45,6 +46,8 @@ class NightGameplay:
                             for event in self.night_arrivals.events}
         self._camera_checked = set()
         self._tactical_busy = False
+        self.night_movement_intents = MovementIntentSlot()
+        self.transcript_button.show()
         previous = getattr(self, 'night_actions_panel', None)
         if previous is not None:
             self.house_sidebar_layout.removeWidget(previous)
@@ -53,6 +56,12 @@ class NightGameplay:
         layout = QVBoxLayout(self.night_actions_panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
+        self.night_movement_label = QLabel()
+        self.night_movement_label.setWordWrap(True)
+        layout.addWidget(self.night_movement_label)
+        self.night_movement_cancel = QPushButton('Cancel queued move')
+        self.night_movement_cancel.clicked.connect(self.cancel_night_movement_intent)
+        layout.addWidget(self.night_movement_cancel)
         self.night_controlled_label = QLabel('Person to control')
         layout.addWidget(self.night_controlled_label)
         self.night_controlled = GameComboBox()
@@ -95,7 +104,7 @@ class NightGameplay:
                 f'QAbstractItemView {{ font-family:"{body_family}"; font-size:17px; color:#eee; '
                 'background:#141414; selection-background-color:#333; padding:6px; }')
         self.night_action_buttons = {}
-        for kind in ('room_speech', 'attack', 'bonus_attack', 'cleanup', 'plant', 'detonate', 'socialize', 'end'):
+        for kind in ('room_speech', 'attack', 'bonus_attack', 'cleanup', 'plant', 'detonate', 'socialize', 'go_outside', 'end'):
             button = QPushButton()
             button.setMinimumHeight(38)
             button.setCursor(Qt.PointingHandCursor)
@@ -112,7 +121,49 @@ class NightGameplay:
         return (self.phase == 'action' and not self.game_over and self.player_alive
                 and self.pending_room_action is None and not self._tactical_busy
                 and not getattr(self, '_night_work_busy', False) and not self.ai_busy
-                and not self.tactical_night.closed)
+                and not self.tactical_night.closed
+                and self.night_movement_intents.pending is None)
+
+    def night_movement_stamp(self):
+        clock = self.tactical_night
+        return (self.run_id, self.round_number, clock, self.body_id(self.player_name),
+                clock.minute, clock.remaining, clock.location)
+
+    def night_movement_legal(self, room):
+        clock = self.tactical_night
+        return (clock is not None and not clock.closed and room in (*self.night_rooms, 'Outside')
+                and room not in self.old_crime_scenes and clock.can_perform('move', room=room))
+
+    def can_queue_night_movement(self, room):
+        return (self.phase == 'action' and not self.game_over and self.player_alive
+                and self.pending_room_action is None and self._tactical_busy
+                and getattr(self, '_night_work_busy', False)
+                and not getattr(self, '_night_finalizing', False)
+                and self.night_movement_intents.pending is None
+                and self.night_movement_legal(room))
+
+    def cancel_night_movement_intent(self):
+        self.night_movement_intents.cancel()
+        if self.phase == 'action' and self.tactical_night is not None:
+            self.refresh_night_actions()
+
+    def drain_night_movement_intent(self):
+        slot = self.night_movement_intents
+        if slot.pending is None:
+            return
+        if (self.game_over or self.phase != 'action' or not self.player_alive
+                or self.tactical_night is None or self.tactical_night.closed
+                or slot.pending.stamp != self.night_movement_stamp()
+                or not self.night_movement_legal(slot.pending.destination)):
+            self.cancel_night_movement_intent()
+            return
+        if (self.ai_busy or self._tactical_busy or getattr(self, '_night_work_busy', False)
+                or self.retry_action is not None or self.pending_room_action is not None
+                or self.overlay_host.current_page is not None or self.separate_surface_open()):
+            return
+        intent = slot.take(self.night_movement_stamp())
+        if intent is not None:
+            self._commit_tactical_move(intent.destination)
 
     def tactical_weapon(self):
         weapon = (self.selected_weapon or {}).get('id', 'bare')
@@ -128,6 +179,10 @@ class NightGameplay:
                                    + '\nMove or wait: 1 step.')
         self.arrival_status.show()
         enabled = self.tactical_available()
+        pending = self.night_movement_intents.pending
+        self.night_movement_label.setText(f'Next: {pending.destination}' if pending else '')
+        self.night_movement_label.setVisible(pending is not None)
+        self.night_movement_cancel.setVisible(pending is not None)
         self.night_wait_choice.setEnabled(enabled and clock.remaining > 0
                                           and clock.minute < self.night_arrivals.deadline_minute)
         self.loiter_button.setText('Wait outside - 1' if clock.location is None else 'Wait here - 1')
@@ -170,13 +225,15 @@ class NightGameplay:
         labels = {'room_speech': 'Speak - 1 step', 'attack': 'Attack - 1' if weapon == 'knife' else 'Attack - ' + str(3 if weapon in ('stopwatch','voodoo') else 2),
                   'bonus_attack': 'Extra attack (Drive)', 'cleanup': 'Clean blood - 2',
                   'plant': 'Plant C4 - 2', 'detonate': 'Detonate C4 - 1',
-                  'socialize': 'Spend time - 2', 'end': 'End night'}
+                  'socialize': 'Spend time - 2', 'go_outside': 'Go outside - 1', 'end': 'End night'}
         if weapon == 'blackmagic':
             labels['attack'] = 'Compel - 2'
         for kind, button in self.night_action_buttons.items():
             button.setText(labels[kind])
             legal = (kind == 'end' or clock.can_perform(kind, weapon_id=weapon))
-            if kind == 'room_speech':
+            if kind == 'go_outside':
+                legal = self.night_movement_legal('Outside')
+            elif kind == 'room_speech':
                 legal = legal and bool(self.room_speech_audience()) and not self.player_is_muffled()
             elif kind == 'attack':
                 legal = legal and bool(occupants) and weapon not in ('love', 'c4')
@@ -191,18 +248,21 @@ class NightGameplay:
             elif kind == 'socialize':
                 legal = legal and bool(occupants)
             button.setVisible(legal or kind == 'end')
-            button.setEnabled(enabled and legal)
+            button.setEnabled((enabled or self.can_queue_night_movement('Outside')) and legal
+                              if kind == 'go_outside' else enabled and legal)
             try:
                 button.clicked.disconnect()
             except TypeError:
                 pass
-            button.clicked.connect(lambda _checked=False, action=kind, token=stamp: self.tactical_action(action, token))
+            button.clicked.connect(lambda _checked=False, action=kind, token=stamp:
+                self.tactical_move('Outside') if action == 'go_outside' else self.tactical_action(action, token))
         self.update_controlled_attack_choice()
 
         self.update_night_wait_control()
         self.night_actions_panel.show()
         for room, button in self.room_buttons.items():
-            button.setEnabled(enabled and room in self.night_rooms and clock.can_perform('move', room=room))
+            button.setEnabled(self.night_movement_legal(room)
+                              and (enabled or self.can_queue_night_movement(room)))
         self.update_room_button_states()
         self.update_inventory_button()
 
@@ -315,6 +375,14 @@ class NightGameplay:
         self.advance_reactive_world(until, continuation)
 
     def tactical_move(self, room):
+        if self.can_queue_night_movement(room):
+            self.night_movement_intents.offer(room, self.night_movement_stamp())
+            self.refresh_night_actions()
+            return
+        if self.overlay_host.current_page is None and not self.separate_surface_open():
+            self._commit_tactical_move(room)
+
+    def _commit_tactical_move(self, room):
         if not self.tactical_available() or room not in self.night_rooms:
             return
         clock = self.tactical_night
