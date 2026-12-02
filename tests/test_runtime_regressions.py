@@ -1129,7 +1129,13 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.window.item_drafts = None
         self.assertNotIn(1, self.window.npc_items._photos_by_night)
         self.window.choose_room('Kitchen')
+        self.assertEqual(self.window.tactical_night.time, '19:46')
+        self.assertNotIn(1, self.window.npc_items._photos_by_night)
+        self.window.night_wait_choice.addItem('One minute for camera deadline', '1')
+        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.count() - 1)
+        self.window.loiter_button.click()
         photo, = self.window.npc_items._photos_by_night[1]
+        self.assertEqual(photo.captured_at, '19:47')
         self.assertEqual(set(photo.occupants), {'Alex', 'Hank'})
         return photo
 

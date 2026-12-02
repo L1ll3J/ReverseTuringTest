@@ -148,6 +148,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.entered_player_name = self.preferences.last_player_name()
         self.show_room_allocations = True  # Track mode for room allocation display
         self.active_workers = []
+        self._preparation_pipelines = {}
         self.reset_run_state()
         self.trace = self.new_run_trace()
         self.development_trace_notice.connect(self.show_development_trace_notice)
@@ -1489,6 +1490,15 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                     history, experiences=history.experiences.forget_recollections(self.round_number))
         self.npc_recall_public_event_start = len(self.public_events)
         self.npc_recall_dialogue_start = len(self.public_dialogue)
+        if hasattr(self, '_night_local_dialogue'):
+            self._night_local_dialogue = {mind: lines for mind, lines in self._night_local_dialogue.items()
+                                          if mind == self.player_owner_id}
+            self._night_public_dialogue = ()
+            self._night_public_events = ()
+        activity = getattr(self, 'night_activity', None)
+        if activity is not None:
+            activity.forget_observations()
+        self.forget_night_recollections()
         self.night_memory_views = ()
         self.pending_direct_reply = None
         self.invalidate_prepared_turn("npc_recollections_cleared", changed=True)
@@ -3184,6 +3194,13 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if self.c4_cooldown_nights > 0:
             self.c4_cooldown_nights -= 1
 
+    def start_night_planning_worker(self, operation, ready, failed, finished):
+        worker = AIWorker(operation)
+        worker.result_ready.connect(ready)
+        worker.failed.connect(failed)
+        worker.finished.connect(finished)
+        self.start_worker(worker)
+
     def run_action_phase(self):
         if self.game_over:
             return
@@ -4090,10 +4107,12 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def group_turn_snapshot(self):
         self.ensure_body_ids()
-        eligible = self.round_robin_candidates(name for name, data in self.characters.items()
+        available = tuple(name for name, data in self.characters.items()
                          if data["alive"] and name != self.player_name
                          and not self.item_rules.is_muffled(self.body_id(name)))
-        contexts = tuple(self.build_character_context(name) for name in eligible)
+        eligible = self.round_robin_candidates(available)
+        all_contexts = tuple(self.build_character_context(name) for name in available)
+        contexts = tuple(context for context in all_contexts if context.character in eligible)
         overrides = ()
         effects = (self.item_rules.protection_armed, self.item_rules.pending_ballot_bonus,
                    self.item_rules.muffles, self.item_rules.affinities, self.inventory.entries,
@@ -4102,11 +4121,19 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         return GroupTurnSnapshot(self.conversation_revision, self.round_number, self.player_name,
                                  contexts, self.public_state(), self.recalled_public_events(),
                                  self.recalled_dialogue(), overrides, tuple(sorted(self.body_ids.items())),
-                                 effects, (id(runtime), runtime.config, str(runtime.prompt_root)))
+                                 effects, (id(runtime), runtime.config, str(runtime.prompt_root)),
+                                 all_contexts, tuple((name, self.perceived_actor(name))
+                                                     for name in self.living_actor_handles()),
+                                 self.public_history_order,
+                                 ((frozenset(self._round_robin_spoken),)
+                                  if self._round_robin_day == self.round_number else ()),
+                                 self.weapon_aftermath.turn)
 
     def invalidate_prepared_turn(self, reason, *, changed=False):
         if changed:
             self.conversation_revision += 1
+        if reason == "speech_committed" and getattr(self, "_committing_prepared_turn", False):
+            return
         active = self.turn_preparation.active
         had_preparation = active is not None or self.turn_preparation.ready is not None
         self.turn_preparation.invalidate()
@@ -4138,14 +4165,21 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
     def maybe_prepare_next_turn(self):
         if not self.can_prepare_next_turn():
             return
+        if any(manager is not self.turn_preparation for manager, _ticket in self._preparation_pipelines.values()):
+            return
         snapshot = self.group_turn_snapshot()
         if not snapshot.contexts:
             return
         state = self.turn_preparation
-        if ((state.ready is not None and state.ready.snapshot != snapshot)
-                or (state.failure is not None and state.failure.snapshot != snapshot)
-                or (state.active is not None and state.active.snapshot != snapshot)):
+        if not state.matches(snapshot):
             self.invalidate_prepared_turn("context_changed")
+        if state.tail is not None:
+            tail = state.tail
+            if (tail.following_snapshot is None
+                    or (tail.proposal.addressee in self.characters
+                        and self.item_rules.is_muffled(self.body_id(tail.proposal.addressee)))):
+                return
+            snapshot = tail.following_snapshot
         ticket = state.reserve(snapshot)
         if ticket is None:
             return
@@ -4195,7 +4229,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 if speaker not in proposals:
                     self.preparation_failed(ticket, "The conversation could not continue. Please retry.", selector_scope)
                     return
-                state.publish(ticket, snapshot, speaker, self.routed_ai_proposal(proposals[speaker], routes))
+                proposal = self.routed_ai_proposal(proposals[speaker], routes)
+                state.publish(ticket, snapshot, speaker, proposal, snapshot.after_selected(speaker, proposal))
                 self.trace.record("preparation_ready", {"ticket": ticket.identifier,
                                   "speaker": speaker, "proposal": proposals[speaker]}, scope=selector_scope)
                 if self.awaiting_preparation == ticket.identifier:
@@ -4208,12 +4243,13 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
     def preparation_is_current(self, ticket):
         return (self.phase == "conversation" and not self.game_over
                 and not self.player_reply_required() and self.interject_input.isHidden()
-                and self.ai_snapshot_is_current(ticket.snapshot)
-                and self.turn_preparation.current(ticket, ticket.snapshot))
+                and self.turn_preparation.current(ticket, ticket.snapshot)
+                and self.ai_snapshot_is_current(self.turn_preparation.anchor))
 
     def start_preparation_worker(self, ticket, operation, on_success, scope):
         preparation = self.turn_preparation
         preparation.worker_started(ticket)
+        self._preparation_pipelines[id(ticket)] = (preparation, ticket)
         worker = AIWorker(operation)
         worker.result_ready.connect(on_success)
         worker.failed.connect(lambda message: self.preparation_failed(ticket, message, scope))
@@ -4224,16 +4260,28 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def preparation_worker_finished(self, ticket, preparation):
         released = preparation.worker_finished(ticket)
+        if released:
+            self._preparation_pipelines.pop(id(ticket), None)
+            if self.awaiting_preparation == ticket.identifier and ticket.cancelled.is_set():
+                self.awaiting_preparation = None
+                self.ai_busy = False
+                self.interject_input.setEnabled(True)
+                self.run_multiple_responses()
+                return
         if released and self.turn_preparation is preparation:
             if (self.prepared_scope is not None and self.prepared_scope[0] == ticket.identifier
                     and self.turn_preparation.ready is None and self.turn_preparation.failure is None):
                 self.prepared_scope = None
+            self.maybe_prepare_next_turn()
+        elif released:
             self.maybe_prepare_next_turn()
 
     def discard_preparation(self, ticket, reason, scope):
         if scope is not None:
             scope.record("job_ignored", {"reason": reason, "ticket": ticket.identifier})
         if self.turn_preparation.active is not ticket:
+            return
+        if ticket.cancelled.is_set():
             return
         waiting = self.awaiting_preparation == ticket.identifier
         self.invalidate_prepared_turn(reason)
@@ -4289,20 +4337,23 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             return
         ticket = state.active
         if ticket is not None and state.current(ticket, snapshot):
-            self.awaiting_preparation = ticket.identifier
-            self.ai_busy = True
-            self.pass_button.setEnabled(False)
-            self.interject_button.setEnabled(False)
-            self.vote_button.setEnabled(False)
-            self.interject_input.setEnabled(False)
-            self.say_button.setEnabled(False)
-            self.secondary_output_area.setText("...")
-            self.secondary_output_area.show()
-            self.update_inventory_button()
-            self.trace.record("preparation_awaited", {"ticket": ticket.identifier})
+            self.await_preparation(ticket)
             return
         self.invalidate_prepared_turn("pass_without_current_preparation")
         self.run_multiple_responses()
+
+    def await_preparation(self, ticket):
+        self.awaiting_preparation = ticket.identifier
+        self.ai_busy = True
+        self.pass_button.setEnabled(False)
+        self.interject_button.setEnabled(False)
+        self.vote_button.setEnabled(False)
+        self.interject_input.setEnabled(False)
+        self.say_button.setEnabled(False)
+        self.secondary_output_area.setText("...")
+        self.secondary_output_area.show()
+        self.update_inventory_button()
+        self.trace.record("preparation_awaited", {"ticket": ticket.identifier})
 
     def consume_prepared_turn(self, snapshot):
         if (self.phase != "conversation" or self.game_over or self.player_reply_required()
@@ -4321,7 +4372,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.trace_callback_scope = scope
         try:
             self.trace.record("preparation_consumed", {"ticket": prepared.ticket_id}, scope=scope)
-            self.handle_best_response(prepared.proposal, prepared.speaker)
+            self.handle_best_response(prepared.proposal, prepared.speaker, prepared=prepared)
         finally:
             self.trace_callback_scope = previous
         self.update_inventory_button()
@@ -4803,6 +4854,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 if self.witness_body_ids & living_ids:
                     self.queue_progress("survived_witnessed_vote")
             if not self.check_victory():
+                self.prepare_next_night_plans()
                 self.add_continue_button()
 
         self.trace_action("vote_resolved", ballots=dict(self.votes), vote_id=self.vote_id,
@@ -5178,6 +5230,12 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if muffled is not None:
             self.run_single_response(muffled)
             return
+        ticket = next((ticket for manager, ticket in self._preparation_pipelines.values()
+                       if manager is not self.turn_preparation), self.turn_preparation.active)
+        if ticket is not None:
+            self.invalidate_prepared_turn("foreground_group_requested")
+            self.await_preparation(ticket)
+            return
         current = self.group_turn_snapshot()
         if snapshot is not None and snapshot != current:
             return
@@ -5222,7 +5280,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
     def cleanup_worker(self):
         self.active_workers = [worker for worker in self.active_workers if not worker.isFinished()]
 
-    def handle_best_response(self, best_response, speaker, *, reference_routes=None):
+    def handle_best_response(self, best_response, speaker, *, reference_routes=None, prepared=None):
         if (self.phase != "conversation" or self.game_over
                 or not self.characters.get(speaker, {}).get("alive", False)
                 or self.item_rules.is_muffled(self.body_id(speaker))):
@@ -5232,7 +5290,13 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if reference_routes is not None:
             best_response = self.routed_ai_proposal(best_response, reference_routes)
         self.commit_open_floor_speaker(speaker)
-        self.append_speech(speaker, best_response.speech, best_response.addressee)
+        self._committing_prepared_turn = prepared is not None
+        try:
+            self.append_speech(speaker, best_response.speech, best_response.addressee)
+        finally:
+            self._committing_prepared_turn = False
+        if prepared is not None and prepared.following_snapshot != self.group_turn_snapshot():
+            self.invalidate_prepared_turn("projected_commit_mismatch")
         self.run_conversation_loop()
 
 

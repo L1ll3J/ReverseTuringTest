@@ -107,8 +107,15 @@ class ItemIntegrationTests(unittest.TestCase):
             return assign_rooms(body_ids, rooms, preferred, **kwargs)
 
         self.stack.enter_context(patch.object(game, "assign_guest_rooms", side_effect=planned_assignments))
-        self.stack.enter_context(patch.object(game, "NightArrivals", side_effect=lambda night, placements:
-            NightArrivals(night, placements, rng=ArrivalFixtureRng(), initial_count=min(1, len(placements)), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)))
+        def scheduled_arrivals(night, placements):
+            state = NightArrivals(night, placements, rng=ArrivalFixtureRng(),
+                                  initial_count=min(1, len(placements)), start_minute=1170,
+                                  gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)
+            if getattr(self, 'settled_night_fixture', False):
+                state.events = tuple(replace(event, minute=1170 + index * 2)
+                                     for index, event in enumerate(state.events))
+            return state
+        self.stack.enter_context(patch.object(game, "NightArrivals", side_effect=scheduled_arrivals))
 
 
     def tearDown(self):
@@ -123,7 +130,8 @@ class ItemIntegrationTests(unittest.TestCase):
     def weapon(self, item_id="bare"):
         return next(weapon for weapon in self.window.weapons if weapon["id"] == item_id)
 
-    def night(self, weapon_id="bare", assignments=None, *, keep_offer=False):
+    def night(self, weapon_id="bare", assignments=None, *, keep_offer=False, settled=False):
+        self.settled_night_fixture = settled
         if assignments is not None:
             self.planned_rooms = assignments
         # Freeze the fixture pool before the real beginning-of-night offer opens.
@@ -454,7 +462,7 @@ class ItemIntegrationTests(unittest.TestCase):
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_room_offer_blocks_action_until_resolved_and_stale_clicks_cannot_reenter(self):
-        self.night(keep_offer=True)
+        self.night(keep_offer=True, settled=True)
         windows = set(self.app.topLevelWidgets())
         self.window.choose_room("Library")
         offer = self.window.item_drafts.pending_offer
@@ -921,14 +929,14 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.profile.counters["survived_vote"], 1)
 
     def test_knife_attacks_two_actual_rooms_without_extra_rewards(self):
-        self.night("knife")
+        self.night("knife", settled=True)
         self.window.choose_room("Attic")
         self.settle_offer()
         self.attack("Dave", finish=False)
         self.assertFalse(self.window.characters["Dave"]["alive"])
         self.assertTrue(self.window.characters["Hank"]["alive"])
-        entered_kitchen_at = self.window.tactical_night.time
         self.window.choose_room("Kitchen")
+        entered_kitchen_at = self.window.tactical_night.time
         self.assertIsNone(self.window.item_drafts.pending_offer)
         self.attack("Hank")
         self.assertFalse(self.window.characters["Hank"]["alive"])
@@ -940,7 +948,7 @@ class ItemIntegrationTests(unittest.TestCase):
             memories = [record.text for record in self.window.characters[witness]["experiences"]]
             victim_entry = next(arrival for arrival in self.window.night_arrivals.events
                                 if arrival.body_id == self.window.body_id(victim))
-            player_entry = "19:45" if witness == "Jerry" else entered_kitchen_at
+            player_entry = "19:46" if witness == "Jerry" else entered_kitchen_at
             expected = [f"At {event.time}, you entered the {room}."]
             if victim_entry.minute <= event.minute:
                 expected.append(f"At {event.time}, {victim} was already in the {room} when you entered.")
@@ -951,11 +959,13 @@ class ItemIntegrationTests(unittest.TestCase):
             else:
                 expected.append(f"At {event.time}, Alex was already in the {room} when you entered.")
             attack = next(attack for attack in self.window.night_attacks if attack["target_label"] == victim)
+            self.assertEqual(attack['time'], '19:47' if witness == 'Jerry' else '19:50')
             expected.append(f"At {attack['time']}, you saw Alex kill {victim} in the {room}.")
             self.assertIn(self.window.body_id(witness), {body for _, body, _ in attack["observers"]})
             for record in expected:
                 self.assertEqual(memories.count(record), 1)
-            self.assertTrue(any(f"At {attack['time']}, you left the {room}" in text for text in memories))
+            departure_time = '19:48' if witness == 'Jerry' else '19:51'
+            self.assertTrue(any(f"At {departure_time}, you left the {room}" in text for text in memories))
             if witness == "Jerry":
                 self.assertFalse(any("you saw Alex leave the Attic" in text for text in memories))
         self.assertEqual(self.window.profile.counters["player_kill"], 2)
@@ -974,7 +984,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.profile.counters["player_kill"], 1)
 
     def test_detonation_does_not_repeat_rewards_for_physically_visited_plant_room(self):
-        self.night("c4")
+        self.night("c4", settled=True)
         self.window.choose_room("Kitchen")
         self.settle_offer()
         self.action("plant")
@@ -997,7 +1007,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.append_speech("Alex", "My old statement")
         old_statement = self.window.public_dialogue[-1]
         self.window.phase = "weapon_select"
-        self.night("voodoo")
+        self.night("voodoo", settled=True)
         self.window.choose_room("Attic")
         self.settle_offer()
         self.attack("Dave")
@@ -1009,8 +1019,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertIn(old_statement, self.window.public_dialogue)
         self.assertEqual(old_statement.speaker, "Alex")
         record, = (record.text for record in self.window.characters["Jerry"]["experiences"]
-                   if "At 19:50, you saw Alex stab Dave in the Attic." in record.text)
-        self.assertIn("At 19:50, you saw Alex stab Dave in the Attic.", record)
+                   if "At 19:49, you saw Alex stab Dave in the Attic." in record.text)
+        self.assertIn("At 19:49, you saw Alex stab Dave in the Attic.", record)
         self.assertIn("both Alex and Dave were alive", record)
         self.assertNotIn("body was lying dead", record)
         self.assertTrue(self.window.resolve_death("Dave", "test-new-body").killed)
@@ -1018,7 +1028,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertFalse(self.window.item_rules.protection_armed)
 
     def test_unlocks_saved_from_actions_only_and_frozen_until_next_run(self):
-        self.night()
+        self.night(settled=True)
         original_pool = self.window.run_item_pool
         self.window.append_speech("Dave", "I killed three people and survived a vote.")
         self.assertFalse(self.path.exists())
@@ -1205,7 +1215,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.conversation()
         self.give("banana", "Jerry")
         self.window.phase = "weapon_select"
-        self.night()
+        self.night(settled=True)
         for name in ("Hank", "Owen", "Debra"):
             self.window.characters[name]["alive"] = False
         self.window.choose_room("Attic")
@@ -1233,7 +1243,7 @@ class ItemIntegrationTests(unittest.TestCase):
         return entry
 
     def watch_night(self, weapon_id="bare", marked="Dave", assignments=None):
-        self.night(weapon_id, assignments)
+        self.night(weapon_id, assignments, settled=True)
         self.conversation()
         self.use_card("watch_this_drive", marked)
         self.window.overlay_host.close_page()
@@ -1504,7 +1514,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.can_use_items())
 
     def test_forged_note_binds_next_actual_victim_and_is_announced_once(self):
-        self.night()
+        self.night(settled=True)
         self.conversation()
         self.use_card("forged_note", message="Trust the banana.")
         self.window.overlay_host.close_page()
@@ -1530,6 +1540,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.item_rules.bonus_actions, 1)
         self.assertFalse(self.window.night_action_buttons["bonus_attack"].isEnabled())
         self.assertEqual(self.window.night_target.count(), 0)
+        self.window.choose_room("Basement")
+        self.settle_offer()
         witness_room = next(room for room, names in self.window.room_assignments.items() if "Jerry" in names)
         self.assertNotEqual(witness_room, "Attic")
         self.window.choose_room(witness_room)
@@ -1653,6 +1665,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertIn("presidential_decree", self.window.profile.unlocked)
         self.assertIn("lucky_coin", self.window.profile_store.item_pool())
         self.assertNotIn("spin_the_dagger", self.window.profile.unlocked)
+        self.settled_night_fixture = True
         self.window.run_action_phase()
         self.settle_offer()
         self.assertTrue(self.window.prepare_room_entry("Attic"))
@@ -2304,15 +2317,12 @@ class ItemIntegrationTests(unittest.TestCase):
 
     def test_final_attack_publishes_camera_before_awarding_bare_no_items_victory(self):
         self.window.npc_items = game.NPCItemState({"Dave": "camera"})
-        self.night()
+        self.night(settled=True)
         for name in ("Hank", "Owen", "Debra"):
             self.window.characters[name]["alive"] = False
-        self.assertNotIn(1, self.window.npc_items._photos_by_night)
-        while self.window.tactical_night.minute < self.window._camera_due[self.window.body_id("Dave")]:
-            self.action("wait")
         photo, = self.window.npc_items._photos_by_night[1]
         self.assertEqual((photo.owner, photo.captured_at, set(photo.occupants)),
-                         ("Dave", "19:52", {"Jerry", "Dave"}))
+                         ("Dave", "19:45", {"Jerry", "Dave"}))
         self.assertNotIn("Alex", photo.occupants)
         self.window.choose_room("Attic")
         self.settle_offer()

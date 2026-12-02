@@ -44,8 +44,8 @@ def capture(output):
 
     def react_night(runtime, context, situation, *, trace_scope=None):
         if situation.must_leave:
-            return NightReaction("leave", situation.destinations[0], True)
-        return NightReaction("stay", None, False)
+            return NightReaction("leave", situation.destinations, None)
+        return NightReaction("stay", (), None)
 
     def immediate_night(window, operation, on_success, status, *, guard=None, trace_task="night_decision"):
         if guard is None or guard():
@@ -82,14 +82,15 @@ def capture(output):
                 window.start_game()
             save(window, "weapons-2560")
             knife = next(weapon for weapon in window.weapons if weapon["id"] == "knife")
-            with patch.object(game.random, "choice", side_effect=lambda choices: choices[0]):
+            with patch.object(game.random, "choice", side_effect=lambda choices: choices[0]), patch.object(
+                    game, "DraftState", return_value=DraftState(
+                        window.player_owner_id, ("banana", "muffle", "spare_paper"))):
                 window.select_weapon_and_start(knife)
-            save(window, "house-2560")
-            window.item_drafts = DraftState(window.player_owner_id, ("banana", "muffle", "spare_paper"))
-            window.choose_room("Attic")
-            save(window, "room-offer-2560")
+            save(window, "night-offer-2560")
             offer = window.item_drafts.pending_offer
             window.draft_page.take_buttons[offer.options.index("banana")].click()
+            window.choose_room("Attic")
+            save(window, "house-2560")
             for width, height in ((1280, 800), (1920, 1080), (2560, 1440)):
                 window.resize(width, height)
                 save(window, f"tactical-night-{width}")

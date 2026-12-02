@@ -7,11 +7,13 @@
 
   Your destination is somewhere to settle, not an invitation to keep wandering.
   Respond to a meaningful change according to what your character cares about;
-  remaining where you are can be a deliberate response. If departure is required,
-  choose an available destination. Return action as stay with room null, or leave
-  with room set to your chosen destination.
+  remaining where you are can be a deliberate response. If you leave, rank the
+  destinations you would be willing to go to in order of preference. If departure
+  is required, include at least one available destination.
 
-  Set share to whether you intend to tell people you actually encounter about
-  this observation. This expresses an intention, not a conversation that has
-  already happened. It neither creates witnesses nor adds facts to your account.
+  Decide whether you have anything to say to the people actually present. Let your
+  memories, relationships, intentions and the current exchange shape what you say
+  and whether you say it. Return only spoken words in the utterance field, or null
+  if you remain silent. A new encounter is a new decision about what to say; an
+  earlier willingness to speak does not decide it for you.
 </task>

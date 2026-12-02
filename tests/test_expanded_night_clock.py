@@ -32,14 +32,14 @@ class EveningClockTests(unittest.TestCase):
     def test_wait_elapsed_time_is_independent_from_action_allowance_and_retries(self):
         night = TacticalNight(1, start_minute=19 * 60, deadline_minute=25 * 60)
         move = night.perform('enter', 'move', room='Kitchen')
-        self.assertEqual(move.ended_minute - move.started_minute, 5)
+        self.assertEqual(move.ended_minute - move.started_minute, 1)
         wait = night.perform('midnight', 'wait', until=24 * 60)
         self.assertEqual((wait.cost, night.remaining, night.time), (1, 4, '00:00'))
         self.assertIs(night.perform('midnight', 'wait', until=24 * 60), wait)
         self.assertEqual(night.remaining, 4)
         attack = night.perform('attack', 'attack')
         self.assertEqual(attack.started_minute, 24 * 60)
-        self.assertEqual(night.time, '00:10')
+        self.assertEqual(night.time, '00:03')
         end = night.finish('end')
         self.assertEqual((end.ended_minute, night.time), (25 * 60, '01:00'))
         self.assertIs(night.finish('end'), end)
@@ -168,11 +168,11 @@ class EveningGameplayTests(unittest.TestCase):
         w.night_target.setCurrentIndex(w.night_target.findData(w.body_id('Hank')))
         w.night_action_buttons['attack'].click()
         attack, = w.night_attacks
-        self.assertEqual(attack['minute'], 1445)
-        self.assertEqual(attack['time'], '00:05')
+        self.assertEqual(attack['minute'], 1443)
+        self.assertEqual(attack['time'], '00:03')
         dave = w.characters['Dave']['experiences']
-        self.assertTrue(any('At 00:05, you saw Alex kill Hank' in record.text for record in dave))
-        self.assertTrue(any('At 00:05, you left the Kitchen' in record.text for record in dave))
+        self.assertTrue(any('At 00:03, you saw Alex kill Hank' in record.text for record in dave))
+        self.assertTrue(any('At 00:04, you left the Kitchen' in record.text for record in dave))
         self.assertFalse(any('24:' in record.text or '25:' in record.text for record in dave))
 
 

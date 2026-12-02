@@ -129,14 +129,17 @@ class NightActivity:
     a mind's outstanding work but preserves historical deduplication receipts.
     """
 
-    def __init__(self, night, max_moves=2, travel_minutes=2):
+    def __init__(self, night, max_moves=2, travel_minutes=2, departure_minutes=0):
         for name, value, minimum in (("night", night, 1), ("max_moves", max_moves, 0),
-                                     ("travel_minutes", travel_minutes, 1)):
+                                     ("travel_minutes", travel_minutes, 1),
+                                     ("departure_minutes", departure_minutes, 0)):
             if type(value) is not int or value < minimum:
                 raise ValueError(f"{name} must be an integer of at least {minimum}")
         self.night = night
         self.max_moves = max_moves
         self.travel_minutes = travel_minutes
+        self.departure_minutes = departure_minutes
+        self._departed = set()
         self._observed = {}
         self._facts = {}
         self._pending = {}
@@ -225,6 +228,14 @@ class NightActivity:
                 self._cancelled_transits.add(event_id)
                 del self._transits[event_id]
 
+    def forget_observations(self):
+        """Forget recalled causes and unsaid accounts while physical travel continues."""
+        self._observed.clear()
+        self._facts.clear()
+        self._pending.clear()
+        self._tickets.clear()
+        self._sharing.clear()
+
     def moves_used(self, mind_id) -> int:
         """Count departures already committed, including an extra emergency escape."""
         _identifier(mind_id)
@@ -271,7 +282,8 @@ class NightActivity:
             raise ValueError("This mind's movement allowance is exhausted")
         # Validate the entire transit before changing receipts, counts or sharing.
         transit = NightTransit(f"{ticket.ticket_id}:move", ticket.body_id, ticket.mind_id,
-                               source_room, destination, minute, minute + self.travel_minutes)
+                               source_room, destination, minute + self.departure_minutes,
+                               minute + self.departure_minutes + self.travel_minutes)
         if share:
             self.intend_share(ticket.mind_id, ticket.facts)
         self._transits[transit.event_id] = transit
@@ -285,6 +297,22 @@ class NightActivity:
     @property
     def transits(self):
         return tuple(sorted(self._transits.values(), key=lambda transit: (transit.arrival_minute, transit.event_id)))
+
+    @property
+    def departures(self):
+        return tuple(transit for transit in self.transits if transit.event_id not in self._departed)
+
+    @property
+    def travelling(self):
+        return tuple(transit for transit in self.transits if transit.event_id in self._departed)
+
+    def depart(self, event_id):
+        if event_id in self._departed or event_id in self._cancelled_transits:
+            return None
+        transit = self._transits.get(event_id)
+        if transit is not None:
+            self._departed.add(event_id)
+        return transit
 
     def arrive(self, event_id):
         _identifier(event_id)

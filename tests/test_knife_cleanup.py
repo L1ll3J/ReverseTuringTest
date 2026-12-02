@@ -10,6 +10,7 @@ import main as game
 import test_item_integration as fixtures
 from items import DraftState
 from night_arrivals import NightArrivals
+from night_decisions import NightReaction
 from npc_items import NPCItemState
 
 
@@ -26,7 +27,7 @@ class KnifeCleanupTests(unittest.TestCase):
         fixtures.ItemIntegrationTests.setUp(self, keep_weapons=False)
         self.window.npc_items = NPCItemState()
 
-    def start(self, *, normal=True):
+    def start(self, *, normal=True, plan_override=None):
         w = self.window
         w.show_room_allocations = normal
         if w.item_drafts is None:
@@ -34,6 +35,8 @@ class KnifeCleanupTests(unittest.TestCase):
         plan = {w.body_id(name): room for name, room in (
             ("Dave", "Attic"), ("Jerry", "Attic"), ("Hank", "Kitchen"),
             ("Owen", "Kitchen"), ("Debra", "Library")) if w.characters.get(name, {}).get("alive")}
+        if plan_override is not None:
+            plan = {w.body_id(name): room for name, room in plan_override.items()}
         with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(
                 game, "NightArrivals", side_effect=lambda day, assignments: NightArrivals(
                     day, assignments, rng=fixtures.ArrivalFixtureRng(), initial_count=min(3, len(assignments)), start_minute=1170, gap_minutes=(2, 7), player_start_minute=1185, deadline_minute=1230)), patch.object(
@@ -153,8 +156,8 @@ class KnifeCleanupTests(unittest.TestCase):
         before = tuple(self.window.rooms_visited)
         self.enter("Attic")
         self.assertEqual(tuple(self.window.rooms_visited), before)
-        entered_at = self.window.tactical_night.time
         self.enter("Kitchen", accept=False)
+        entered_at = self.window.tactical_night.time
         self.assertIsNone(self.window.item_drafts.pending_offer)
         self.assertIsNone(self.window.draft_page)
         self.action("attack", "Hank")
@@ -276,15 +279,23 @@ class KnifeCleanupTests(unittest.TestCase):
     def test_two_knife_attacks_then_watch_bonus_allow_ditch_in_actual_final_room(self):
         self.conversation()
         self.give("watch_this_drive", "Dave")
-        self.start()
+        self.start(plan_override={"Dave":"Attic", "Jerry":"Attic", "Hank":"Kitchen",
+                                  "Owen":"Kitchen", "Debra":"Cellar"})
+        # Keep the empty-room detour independent of the witness escape destination.
+        def react(context, situation, **kwargs):
+            if situation.must_leave:
+                destinations = ('Basement',) if context.character == 'Jerry' else situation.destinations
+                return NightReaction('leave', destinations, None)
+            return NightReaction('stay', (), None)
+        self.stack.enter_context(patch.object(self.window.ai_runtime, 'react_night', side_effect=react))
         self.first_kill()
         self.enter("Kitchen")
         self.action("attack", "Hank")
-        self.enter("Attic")
+        self.enter("Library")
         self.assertIsNone(self.window.draft_page)
         self.assertEqual(self.window.night_target.count(), 0)
         witness_room = next(room for room, names in self.window.room_assignments.items() if "Jerry" in names)
-        self.assertNotEqual(witness_room, "Attic")
+        self.assertNotEqual(witness_room, "Library")
         self.enter(witness_room)
         self.action("bonus_attack", "Jerry")
         self.assertEqual([attack["weapon_id"] for attack in self.window.night_attacks], ["knife", "knife", "bare"])

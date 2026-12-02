@@ -26,7 +26,7 @@ from items import DraftState
 from night_decisions import NightPlan, NightReaction
 from progression import ProgressEvent
 
-NEW_ITEMS = ('cold_shower', 'proposal_ring', 'shortlist_stamp', 'show_of_hands', 'dowsing_rod', 'tin_can_chime', 'banana_peel', 'thunder_bottle', 'tea_service', 'long_stick', 'loan_shark', 'hot_potato', 'round_robin_bell', 'false_moustache')
+NEW_ITEMS = ('proposal_ring', 'show_of_hands', 'dowsing_rod', 'tin_can_chime', 'banana_peel', 'thunder_bottle', 'tea_service', 'long_stick', 'loan_shark', 'false_moustache')
 SIZES = ((1280, 720), (1920, 1080), (2560, 1440))
 
 
@@ -80,7 +80,7 @@ def capture(output):
         stack.enter_context(patch.object(game.AIRuntime,"plan_night",side_effect=lambda context,rooms,reserved_room=None,**kw:
             NightPlan((reserved_room,) if reserved_room else tuple(rooms))))
         stack.enter_context(patch.object(game.AIRuntime,"react_night",side_effect=lambda context,situation,**kw:
-            NightReaction("leave",situation.destinations[0],True) if situation.must_leave else NightReaction("stay",None,False)))
+            NightReaction("leave",situation.destinations,None) if situation.must_leave else NightReaction("stay",(),None)))
         window = game.GameWindow()
         try:
             window.showNormal()
@@ -134,7 +134,7 @@ def capture(output):
                 page=window.inventory_page
                 if page is None or window.overlay_host.current_page is not page:
                     raise AssertionError("The real inventory did not open")
-                for item in ("proposal_ring","shortlist_stamp"):
+                for item in ("proposal_ring",):
                     entry=next(entry for entry in window.inventory.entries if entry.item_id == item)
                     page.scroll.ensureWidgetVisible(page.use_buttons[entry.instance_id])
                     save(window.overlay_host,f"inventory-{item}-{width}x{height}")

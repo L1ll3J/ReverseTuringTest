@@ -238,6 +238,7 @@ class TacticalWeaponContracts(unittest.TestCase):
     def test_camera_owner_killed_before_capture_cannot_take_a_posthumous_picture(self):
         self.window.npc_items = NPCItemState({"Jerry": "camera"})
         self.open_night("knife", initial=2)
+        self.action("wait")
         self.enter("Attic")
         self.action("attack", "Jerry")
         self.action("wait")
@@ -249,6 +250,7 @@ class TacticalWeaponContracts(unittest.TestCase):
         self.open_night("knife", initial=1, late_dave=True)
         self.enter("Kitchen")
         self.action("attack", "Hank")
+        self.action("wait")
         self.action("wait")
         self.action("wait")
         self.action("wait")

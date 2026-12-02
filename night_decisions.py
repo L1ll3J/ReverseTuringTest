@@ -32,17 +32,20 @@ class NightPlan:
 @dataclass(frozen=True)
 class NightReaction:
     action: str
-    room: str | None
-    share: bool
+    room_order: tuple[str, ...]
+    utterance: str | None
 
     def __post_init__(self):
-        if (not isinstance(self.action, str) or self.action not in ("stay", "leave")
-                or type(self.share) is not bool):
-            raise ValueError("A night reaction requires a known action and sharing decision")
-        if self.action == "stay" and self.room is not None:
-            raise ValueError("Staying cannot select a destination")
-        if self.action == "leave":
-            validate_rooms((self.room,), outside=True)
+        if self.action not in ("stay", "leave"):
+            raise ValueError("A night reaction requires a known action")
+        rooms = validate_rooms(self.room_order, outside=True, allow_empty=True)
+        object.__setattr__(self, "room_order", rooms)
+        if (self.action == "stay" and rooms) or (self.action == "leave" and not rooms):
+            raise ValueError("Only departure selects ranked destinations")
+        if self.utterance is not None and (
+                not isinstance(self.utterance, str) or not self.utterance.strip()
+                or len(self.utterance) > 1200):
+            raise ValueError("Speech requires nonempty spoken words of at most 1200 characters")
 
 
 @dataclass(frozen=True)

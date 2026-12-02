@@ -77,33 +77,40 @@ class NightDecisionTests(unittest.TestCase):
         self.client.responses.parse.assert_not_called()
 
     def test_reaction_accepts_stay_and_legal_escape(self):
-        for action, room in (("stay", None), ("leave", "Kitchen"), ("leave", "Outside")):
-            for share in (True, False):
-                self.response({"action": action, "room": room, "share": share})
+        for action, rooms in (("stay", ()), ("leave", ("Kitchen",)), ("leave", ("Outside", "Kitchen"))):
+            for utterance in (None, "I think the house is safe."):
+                self.response({"action": action, "room_order": list(rooms), "utterance": utterance})
                 self.assertEqual(self.runtime.react_night(self.context, self.situation),
-                                 NightReaction(action, room, share))
+                                 NightReaction(action, rooms, utterance))
+        schema = self.client.responses.parse.call_args.kwargs['text_format'].model_json_schema()
+        self.assertEqual(list(schema['properties']), ['action', 'room_order', 'utterance'])
+        self.assertFalse(schema['additionalProperties'])
+        self.assertEqual(schema['properties']['room_order']['items']['enum'], ['Kitchen', 'Outside'])
 
     def test_reaction_rejects_semantic_mismatch_and_non_strict_fields(self):
-        invalid = ({"action": "stay", "room": "Kitchen", "share": True},
-                   {"action": "leave", "room": None, "share": False},
-                   {"action": "leave", "room": "Attic", "share": False},
-                   {"action": "leave", "room": "Cellar", "share": False},
-                   {"action": "attack", "room": None, "share": False},
-                   {"action": "stay", "room": None, "share": "true"},
-                   {"action": "stay", "room": None, "share": 1},
-                   {"action": "stay", "room": None, "share": False, "speech": "Invented"})
+        invalid = ({"action": "stay", "room_order": ["Kitchen"], "utterance": None},
+                   {"action": "leave", "room_order": [], "utterance": None},
+                   {"action": "leave", "room_order": ["Attic"], "utterance": None},
+                   {"action": "leave", "room_order": ["Cellar"], "utterance": None},
+                   {"action": "leave", "room_order": ["Kitchen", "Kitchen"], "utterance": None},
+                   {"action": "leave", "room_order": "Kitchen", "utterance": None},
+                   {"action": "attack", "room_order": [], "utterance": None},
+                   {"action": "stay", "room_order": [], "utterance": True},
+                   {"action": "stay", "room_order": [], "utterance": " "},
+                   {"action": "stay", "room_order": [], "utterance": "x" * 1201},
+                   {"action": "stay", "room_order": [], "utterance": None, "share": True})
         for payload in invalid:
             self.response(payload)
             with self.subTest(payload=payload), self.assertRaises(AIRequestError):
                 self.runtime.react_night(self.context, self.situation)
 
     def test_mandatory_departure_rejects_staying_and_no_destinations_permits_only_stay(self):
-        self.response({"action": "stay", "room": None, "share": False})
+        self.response({"action": "stay", "room_order": [], "utterance": None})
         with self.assertRaises(AIRequestError):
             self.runtime.react_night(self.context, replace(self.situation, must_leave=True))
         self.assertEqual(self.runtime.react_night(self.context, replace(self.situation, destinations=())).action,
                          "stay")
-        self.response({"action": "leave", "room": "Kitchen", "share": False})
+        self.response({"action": "leave", "room_order": ["Kitchen"], "utterance": None})
         with self.assertRaises(AIRequestError):
             self.runtime.react_night(self.context, replace(self.situation, destinations=()))
 
@@ -126,7 +133,7 @@ class NightDecisionTests(unittest.TestCase):
         for call, payload, tag in ((lambda: self.runtime.plan_night(context, ("Attic",)),
                                    {"room_order": ["Attic"]}, "night_plan_context"),
                                   (lambda: self.runtime.react_night(context, self.situation),
-                                   {"action": "stay", "room": None, "share": True}, "night_situation")):
+                                   {"action": "stay", "room_order": [], "utterance": "It is quiet."}, "night_situation")):
             self.response(payload)
             call()
             request = self.client.responses.parse.call_args.kwargs
@@ -159,13 +166,13 @@ class NightDecisionTests(unittest.TestCase):
         self.assertIn("request_failed", records)
         self.assertNotIn("request_completed", records)
         scope.reset_mock()
-        self.response({"action": "leave", "room": "Outside", "share": True})
+        self.response({"action": "leave", "room_order": ["Outside"], "utterance": "I am leaving."})
         self.runtime.react_night(self.context, self.situation, trace_scope=scope)
         records = {call.args[0]: call.args[1] for call in scope.record.call_args_list}
         self.assertEqual(records["request_started"]["task"], "night_reaction")
         self.assertEqual(records["request_started"]["input"], self.client.responses.parse.call_args.kwargs["input"])
         self.assertEqual(records["request_completed"]["result"],
-                         {"action": "leave", "room": "Outside", "share": True})
+                         {"action": "leave", "room_order": ["Outside"], "utterance": "I am leaving."})
 
     def test_network_errors_are_sanitized_through_existing_request_path(self):
         request = httpx.Request("POST", "https://example.invalid")
@@ -192,7 +199,10 @@ class NightDecisionTests(unittest.TestCase):
         for rooms in ((), ("Roof",), ("Attic", "Attic")):
             with self.assertRaises(ValueError):
                 NightPlan(rooms)
-        for values in (("stay", "Attic", False), ("leave", None, False), ("stay", None, 1)):
+        reaction = NightReaction("leave", ["Kitchen", "Outside"], "Please wait.")
+        self.assertEqual(reaction.room_order, ("Kitchen", "Outside"))
+        for values in (("stay", ("Attic",), None), ("leave", (), None), ("stay", (), 1),
+                       ("leave", "Attic", None), ("stay", (), " ")):
             with self.assertRaises(ValueError):
                 NightReaction(*values)
         for kwargs in ({"minute": True}, {"minute": 2880}, {"room": "Roof"},

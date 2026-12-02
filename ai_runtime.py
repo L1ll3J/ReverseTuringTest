@@ -242,23 +242,23 @@ class AIRuntime:
             raise AIRequestError("Night reactions require a valid personal situation.") from None
         actions = ("leave",) if situation.must_leave else (
             ("stay", "leave") if situation.destinations else ("stay",))
-        room_type = _literal(situation.destinations) | None if situation.destinations else type(None)
+        room_type = list[_literal(situation.destinations)] if situation.destinations else list[str]
 
         def consistent_action(result):
-            NightReaction(result.action, result.room, result.share)
+            NightReaction(result.action, tuple(result.room_order), result.utterance)
             return result
 
         schema = create_model(
             "CharacterNightReaction", __config__=ConfigDict(extra="forbid", strict=True),
             __validators__={"consistent_action": model_validator(mode="after")(consistent_action)},
-            action=(_literal(actions), ...), room=(room_type, ...), share=(bool, ...))
+            action=(_literal(actions), ...), room_order=(room_type, ...), utterance=(str | None, ...))
         messages = render_character_messages(context)
         messages.append({"role": "user", "content": scene})
         result = self._request(
             self.config.speech_model, self._character_instructions("night_reaction", context),
             messages[0]["content"], schema, messages=messages,
             trace_scope=trace_scope, task="night_reaction", actor=context.character)
-        return NightReaction(result.action, result.room, result.share)
+        return NightReaction(result.action, tuple(result.room_order), result.utterance)
 
     def select_reply(
         self,

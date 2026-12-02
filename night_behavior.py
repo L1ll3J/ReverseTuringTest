@@ -2,11 +2,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
-from ai_context import MemoryRecord, PublicState
+from ai_context import DialogueLine, MemoryRecord, PublicState
 from ai_runtime import AIRequestError
 from game_rules import DeathCause
 from dev_trace import call_with_trace
 from night_activity import NightActivity, NightFact, NightTrigger
+from night_planning import booking_text, make_batch, make_plan_context, project_next_night
 from night_decisions import NightPlan, NightReaction, NightSituation
 from night_perceptions import SoundEvent, SoundKind, SoundObserver, project_sound
 from night_time import EVENING_START, format_night_time, clock_time_in_night
@@ -25,7 +26,6 @@ class NightBehavior:
         self._night_public_dialogue = self.recalled_dialogue()
 
     def build_night_context(self, character):
-        context = self.build_character_context(character)
         mind = self.mind_id(character)
         dead = self._night_personal_dead.get(mind, set())
         names = self._night_known_names.get(mind, {})
@@ -33,13 +33,91 @@ class NightBehavior:
         for body, (name, was_alive) in self._night_public_roster.items():
             (alive_names if was_alive and body not in dead else dead_names).append(names.get(body, name))
         state = PublicState(self.round_number, tuple(alive_names), tuple(dead_names), self.night_rooms)
-        return replace(context, state=state, public_events=self._night_public_events,
-                       dialogue=self._night_public_dialogue)
+        body = next(body for body in self.body_states() if body.label == character)
+        context = make_plan_context(body, self.mind_data[mind], self.identity_state, state,
+                                    self._night_public_events, self._night_public_dialogue)
+        return replace(context,
+            dialogue=(*context.dialogue, *getattr(self, '_night_local_dialogue', {}).get(mind, ())),
+            experiences=tuple(record for record in context.experiences
+                if not (record.round_number == self.round_number and record.source == 'room_speech')))
+
+    def night_runtime_key(self):
+        runtime = self.ai_runtime
+        return id(runtime), runtime.config, str(runtime.prompt_root)
+
+    def night_planning_batch(self, bodies, rooms, reservations):
+        requests = tuple((body.body_id, self.build_night_context(body.label),
+                          reservations.get(body.body_id)) for body in bodies)
+        return make_batch(self.run_id, self.round_number, self.night_runtime_key(), self.identity_state,
+                          self.body_states(), rooms, reservations, requests, self.item_rules)
+
+    @staticmethod
+    def request_night_plans(runtime, batch, scope=None):
+        if not batch.requests:
+            return {}
+        with ThreadPoolExecutor(max_workers=len(batch.requests)) as executor:
+            futures = {body: executor.submit(call_with_trace, runtime.plan_night, context,
+                       batch.rooms, booking, trace_scope=scope) for body, context, booking in batch.requests}
+            plans = {body: future.result() for body, future in futures.items()}
+        if any(not isinstance(plan, NightPlan) or any(room not in batch.rooms for room in plan.room_order)
+               for plan in plans.values()):
+            raise AIRequestError('A guest could not choose a valid room. Please retry.')
+        return plans
+
+    def prepare_next_night_plans(self):
+        # One physical batch at a time, even across resets and cancellation.
+        previous = getattr(self, '_night_plan_prefetch', None)
+        if previous is not None:
+            if not previous['running'] and (previous['batch'].run_id != self.run_id
+                    or previous['batch'].runtime_key != self.night_runtime_key()):
+                self._night_plan_prefetch = None
+            else:
+                return
+        if self.game_over or self.phase != 'voting' or not self.voting_resolved:
+            return
+        batch = project_next_night(run_id=self.run_id, day=self.round_number,
+            runtime_key=self.night_runtime_key(), identity=self.identity_state,
+            originals=getattr(self, '_temporary_appearances', {}), bodies=self.body_states(),
+            minds=self.mind_data, rooms=self.rooms, closed_rooms=self.old_crime_scenes,
+            rules=self.item_rules, public_events=self.recalled_public_events(), dialogue=self.recalled_dialogue())
+        if batch is None:
+            return
+        entry = {'batch': batch, 'done': False, 'plans': None, 'error': None,
+                 'consumer': None, 'after_drain': None, 'running': True}
+        self._night_plan_prefetch = entry
+        runtime = self.ai_runtime
+        scope = self.trace.new_job('night_plan', metadata={'round': batch.day, 'speculative': True})
+
+        def ready(plans):
+            entry.update(done=True, plans=plans)
+            if entry['consumer'] is not None:
+                entry['consumer'](plans, None)
+
+        def failed(message):
+            entry.update(done=True, error=message)
+            if entry['consumer'] is not None:
+                entry['consumer'](None, message)
+
+        def finished():
+            entry['running'] = False
+            after = entry['after_drain']
+            if after is not None:
+                if getattr(self, '_night_plan_prefetch', None) is entry:
+                    self._night_plan_prefetch = None
+                after()
+            elif batch.run_id != self.run_id or batch.runtime_key != self.night_runtime_key() or self.game_over:
+                if getattr(self, '_night_plan_prefetch', None) is entry:
+                    self._night_plan_prefetch = None
+
+        self.start_night_planning_worker(lambda: self.request_night_plans(runtime, batch, scope),
+                                         ready, failed, finished)
 
     def prepare_night_choices(self, bodies, available_rooms, reservations):
         self.phase = "night_planning"
         self._night_work_busy = True
         self._night_observation_receipts = set()
+        self._night_local_dialogue = {}
+        self._night_reacted_at = {}
         self._night_personal_dead = {mind: set() for mind in self.mind_data}
         self._night_known_names = {mind: {} for mind in self.mind_data}
         self._night_bad_rooms = {mind: set() for mind in self.mind_data}
@@ -57,44 +135,100 @@ class NightBehavior:
             button.setEnabled(False)
         self.house_view.reset_observations(tuple(replace(record, known_names=(), unknown_remainder=True,
             available=False, observed_at=None) for record in self.house_view.observations.values()))
-        requests = {}
         for body in bodies:
             booking = reservations.get(body.body_id)
             if booking:
                 self.remember_night_record(self.mind_id(body.label), f'booking:{self.round_number}:{body.body_id}',
-                    f'Your room for tonight has been reserved in the {booking}.', 'booking')
-            requests[body.body_id] = (self.build_night_context(body.label), booking)
-        runtime, run, day, identity = self.ai_runtime, self.run_id, self.round_number, self.identity_state
+                                          booking_text(booking), 'booking')
+        runtime = self.ai_runtime
+        batch = self.night_planning_batch(bodies, available_rooms, reservations)
+
         def operation(scope=None):
-            if not requests:
-                return {}
-            with ThreadPoolExecutor(max_workers=len(requests)) as executor:
-                futures = {body: executor.submit(call_with_trace, runtime.plan_night, context,
-                    tuple(available_rooms), booking, trace_scope=scope)
-                    for body, (context, booking) in requests.items()}
-                plans = {body: future.result() for body, future in futures.items()}
-            if any(not isinstance(plan, NightPlan) or any(room not in available_rooms for room in plan.room_order)
-                   for plan in plans.values()):
-                raise AIRequestError('A guest could not choose a valid room. Please retry.')
-            return plans
+            return self.request_night_plans(runtime, batch, scope)
+
         def current():
-            return (self.run_id == run and self.round_number == day and self.phase == 'night_planning'
-                    and not self.game_over and self.identity_state == identity)
+            return (self.run_id == batch.run_id and self.round_number == batch.day
+                    and self.phase == 'night_planning' and not self.game_over
+                    and self.identity_state == batch.identity and self.night_runtime_key() == batch.runtime_key
+                    and self.night_planning_batch(bodies, available_rooms, reservations) == batch)
+
         def ready(plans):
-            self._night_plans = dict(plans)
+            self._night_plans = dict(plans or {})
             # The established allocator remains the single reservation/capacity boundary.
             assignments = self.assign_night_plans(tuple(body.body_id for body in bodies),
                                                   available_rooms, reservations, plans)
             self.trace_action('night_plans_committed', plans=plans, assignments=assignments)
             self.install_night_schedule(assignments)
-        self.submit_night_decision(operation, ready, 'The house is settling for the night.',
-                                   guard=current, trace_task='night_plan')
+
+        def foreground():
+            if current():
+                pending = getattr(self, '_night_plan_prefetch', None)
+                if pending is not None and pending['running']:
+                    pending['consumer'] = None
+                    pending['after_drain'] = foreground
+                    self.ai_busy = True
+                    return
+                self.ai_busy = False
+                self.submit_night_decision(operation, ready, 'The house is settling for the night.',
+                                           guard=current, trace_task='night_plan')
+
+        # Fresh NPCs have no history to interpret. Preserve the existing first-night
+        # allocator's single-pair rule, reservations and capacity boundary.
+        if self.round_number == 1:
+            ready(None)
+            return
+        entry = getattr(self, '_night_plan_prefetch', None)
+        if entry is None:
+            foreground()
+            return
+        if entry['batch'] != batch:
+            entry['consumer'] = None
+            if entry['running']:
+                self.ai_busy = True
+                entry['after_drain'] = foreground
+            else:
+                self._night_plan_prefetch = None
+                foreground()
+            return
+
+        def consume(plans, error):
+            if not current():
+                entry['consumer'] = None
+                entry['after_drain'] = lambda: None
+                if (self.phase == 'night_planning' and self.run_id == batch.run_id
+                        and self.round_number == batch.day):
+                    self.ai_busy = False
+                return
+            self.ai_busy = False
+            self.secondary_output_area.clear()
+            if entry['running']:
+                entry['after_drain'] = lambda: None
+            elif getattr(self, '_night_plan_prefetch', None) is entry:
+                self._night_plan_prefetch = None
+            if error is None:
+                ready(plans)
+            else:
+                self.secondary_output_area.setText(error)
+                self.secondary_output_area.show()
+                self.retry_action = foreground
+                self.retry_button.show()
+            self.update_inventory_button()
+
+        entry['consumer'] = consume
+        if entry['done']:
+            consume(entry['plans'], entry['error'])
+        else:
+            self.ai_busy = True
+            self.secondary_output_area.setText('...')
+            self.secondary_output_area.show()
 
     def assign_night_plans(self, body_ids, rooms, reservations, plans):
         return self.resolve_night_placements(body_ids, rooms, reservations, plans)
 
     def begin_night_activity(self):
-        self.night_activity = NightActivity(self.round_number)
+        self.night_activity = NightActivity(self.round_number, travel_minutes=1, departure_minutes=1)
+        self._night_player_in_transit = False
+        self._night_impacts = {}
         self._night_work_busy = True
         self._night_world_minute = self.night_arrivals.start_minute
         self.night_arrivals.cursor = 0
@@ -146,6 +280,7 @@ class NightBehavior:
             result = [(body.body_id, self.identity_state.mind_for_body(body.body_id), self.perceived_name(body.body_id))
                       for body in self.body_states() if body.alive and body.body_id in self._night_outside]
             if (self.player_alive and self.night_arrivals.committed_room is None
+                    and not getattr(self, "_night_player_in_transit", False)
                     and self._night_world_minute >= self.night_arrivals.player_start_minute):
                 result.append((self.body_id(self.player_name), self.player_owner_id, self.perceived_actor(self.player_name)))
             return tuple(result)
@@ -196,7 +331,6 @@ class NightBehavior:
                                     react=self.encounter_has_relevant_context(mind))
             if body != entrant:
                 self._night_known_names.setdefault(entrant_mind, {})[body] = name
-        self.deliver_room_reports(room, minute)
 
     @staticmethod
     def format_night_time(minute):
@@ -205,7 +339,8 @@ class NightBehavior:
     def player_observes_night_room(self, room, minute):
         if minute < self.night_arrivals.player_start_minute:
             return self.show_room_allocations
-        return self.player_alive and self.night_arrivals.committed_room == room
+        return (self.player_alive and not getattr(self, "_night_player_in_transit", False)
+                and self.night_arrivals.committed_room == room)
 
     def resolve_guest_entry(self, event, *, observed=False, outside=False):
         if event.event_id in self._arrival_entry_events:
@@ -245,7 +380,7 @@ class NightBehavior:
         self.update_room_button_states()
         return False
 
-    def discover_night_corpses(self, body, room, minute, event_id):
+    def discover_night_corpses(self, body, room, minute, event_id, *, entering=True):
         if room is None:
             return
         for corpse, name in self.night_corpses(room).items():
@@ -254,7 +389,7 @@ class NightBehavior:
             time = self.format_night_time(minute)
             torn_apart = any(record.body_id == corpse and record.day == self.round_number
                              and record.cause == DeathCause.TRAP for record in self.item_deaths.values())
-            if torn_apart:
+            if torn_apart and entering:
                 text = (f'At {time}, you stepped into the {room}. Blood and scattered remains lay across the floor. '
                         f'Among them, you recognised {name}; their body had been torn apart.')
                 account = f"At {time}, I found {name}'s body torn apart in the {room}, with blood and scattered remains across the floor."
@@ -265,21 +400,71 @@ class NightBehavior:
             self.notice_night_event(body, f'{event_id}:corpse:{corpse}', minute, text,
                 account=account, must_leave=True, dead_body=corpse)
 
-    def deliver_room_reports(self, room, minute):
-        people = self.night_people(room)
-        for body, mind, name in people:
-            if self.item_rules.is_muffled(body):
+    def forget_night_recollections(self):
+        """Remove learned knowledge, then perceive only the current physical scene."""
+        for field in ('_night_personal_dead', '_night_known_names', '_night_bad_rooms'):
+            previous = getattr(self, field, {})
+            setattr(self, field, {mind: value for mind, value in previous.items()
+                                 if mind == self.player_owner_id})
+        if self.phase != 'action' or getattr(self, 'night_activity', None) is None:
+            return
+        minute = self._night_world_minute
+        event_id = f'{self.run_id}:wipe:{self.public_history_order}:{minute}'
+        travelling = {transit.mind_id for transit in self.night_activity.travelling}
+        for body in self.body_states():
+            mind = self.identity_state.mind_for_body(body.body_id)
+            if not body.alive or mind == self.player_owner_id or mind in travelling:
                 continue
-            recipients = tuple((other_body, other_mind) for other_body, other_mind, _ in people if other_body != body)
-            for delivery in self.night_activity.deliver(mind, name, recipients, minute):
-                self.remember_night_record(delivery.mind_id, delivery.event_id, delivery.memory.text,
-                                           'hearsay', body_id=delivery.body_id)
-                self.notice_night_event(delivery.body_id, delivery.event_id, minute,
-                                        delivery.memory.text, persist=False)
-                listener = self.perceived_name(delivery.body_id)
-                self.remember_night_record(mind, delivery.event_id + ':speaker',
-                    f'At {self.format_night_time(minute)}, you told {listener} your account: ' +
-                    delivery.memory.text.split(': ', 1)[-1], 'self', body_id=body)
+            room = self.night_location(body.body_id)
+            people = self.night_people(room)
+            if not any(other == body.body_id for other, _, _ in people):
+                continue
+            self._night_known_names[mind] = {other: name for other, _, name in people}
+            self.discover_night_corpses(body.body_id, room, minute, event_id, entering=False)
+
+    def commit_room_speech(self, body, utterance, event_id, minute):
+        """Commit one person's spoken claim only to the minds actually within earshot."""
+        if not isinstance(utterance, str) or not utterance.strip() or len(utterance) > 1200:
+            raise ValueError('A room utterance requires spoken words')
+        mind = self.identity_state.mind_for_body(body)
+        if self.item_rules.is_muffled(body):
+            return False
+        room = self.night_location(body)
+        people = self.night_people(room)
+        if mind is None or not any(person == body for person, _, _ in people):
+            return False
+        receipt = (event_id, mind, 'room_speech')
+        if receipt in self._night_observation_receipts:
+            return False
+        utterance = utterance.strip()
+        name = self.perceived_name(body)
+        time = self.format_night_time(minute)
+        place = room or 'outside of the house'
+        self.public_history_order += 1
+        line = DialogueLine(self.round_number, name, utterance, speaker_mind_id=mind,
+                            public_order=self.public_history_order, minute=minute, room=room or "Outside")
+        local = getattr(self, '_night_local_dialogue', None)
+        if local is None:
+            self._night_local_dialogue = local = {}
+        heard_by_player = False
+        for listener_body, listener_mind, _ in people:
+            text = (f'At {time}, you said in the {place}: "{utterance}"' if listener_mind == mind
+                    else f'At {time}, {name} said in the {place}: "{utterance}"')
+            # Player history is speech, not a duplicate prose memory plus speech.
+            if listener_mind == self.player_owner_id:
+                self._night_observation_receipts.add((event_id, listener_mind, 'room_speech'))
+                heard_by_player = True
+            else:
+                self.remember_night_record(listener_mind, event_id, text, 'room_speech', body_id=listener_body)
+            local.setdefault(listener_mind, []).append(line)
+            if listener_mind != mind:
+                self.notice_night_event(listener_body, event_id + ':heard', minute, text, persist=False)
+        if heard_by_player:
+            self.record_history(utterance, kind='speech', speaker=name, speaker_id=body, display=True)
+        self.trace_action('night_speech_committed', event_id=event_id, speaker_body_id=body,
+                          speaker_mind_id=mind, minute=minute, room=room,
+                          audience_mind_ids=tuple(listener_mind for _, listener_mind, _ in people))
+        return True
 
     def reaction_destinations(self, ticket):
         current = self.night_location(ticket.body_id)
@@ -308,14 +493,15 @@ class NightBehavior:
                     or self.identity_state.mind_for_body(ticket.body_id) != ticket.mind_id):
                 self.night_activity.cancel(ticket.mind_id)
                 continue
-            if ticket.mind_id not in travelling:
+            if (ticket.mind_id not in travelling
+                    and getattr(self, "_night_reacted_at", {}).get(ticket.mind_id) != self._night_world_minute):
                 pending.append(ticket)
         if not pending:
             return False
         contexts = {}
         for ticket in pending:
             room = self.night_location(ticket.body_id)
-            situation = NightSituation(self._night_world_minute, room, self.reaction_destinations(ticket),
+            situation = NightSituation(self._night_world_minute, room, self.unoccupied_night_destinations(ticket),
                 tuple(name for body, _, name in self.night_people(room) if body != ticket.body_id),
                 '\n'.join(trigger.text for trigger in ticket.triggers),
                 ticket.must_leave and room is not None)
@@ -323,13 +509,13 @@ class NightBehavior:
         runtime, activity, identity = self.ai_runtime, self.night_activity, self.identity_state
         run, day, minute = self.run_id, self.round_number, self._night_world_minute
         def operation(scope=None):
-            with ThreadPoolExecutor(max_workers=len(contexts)) as executor:
+            with ThreadPoolExecutor(max_workers=min(4, len(contexts))) as executor:
                 futures = {key: executor.submit(call_with_trace, runtime.react_night, context, situation,
                     trace_scope=scope) for key, (context, situation) in contexts.items()}
                 reactions = {key: future.result() for key, future in futures.items()}
             for key, result in reactions.items():
                 situation = contexts[key][1]
-                if (not isinstance(result, NightReaction) or result.action == 'leave' and result.room not in situation.destinations
+                if (not isinstance(result, NightReaction) or any(room not in situation.destinations for room in result.room_order)
                         or result.action == 'stay' and situation.must_leave):
                     raise AIRequestError('A guest could not complete their response. Please retry.')
             return reactions
@@ -338,29 +524,39 @@ class NightBehavior:
                     and not self.game_over and self.night_activity is activity and self.identity_state == identity
                     and self._night_world_minute == minute)
         def ready(reactions):
+            committed = []
             for ticket in pending:
                 reaction = reactions[ticket.ticket_id]
-                if reaction.share:
-                    activity.intend_share(ticket.mind_id, ticket.facts)
                 if reaction.action == 'leave':
                     destinations = self.unoccupied_night_destinations(ticket)
-                    desired = reaction.room
-                    if desired not in destinations:
-                        plan = self._night_plans.get(ticket.body_id)
-                        ranked = plan.room_order if plan is not None else ()
-                        desired = next((room for room in ranked if room in destinations),
-                                       destinations[0] if destinations else None)
-                    if desired is not None:
-                        source = self.night_location(ticket.body_id)
-                        transit = activity.queue_move(ticket, source, desired, minute, share=reaction.share)
-                        self.depart_night_guest(transit)
+                    desired = next((room for room in reaction.room_order if room in destinations), None)
+                    if desired is None:
+                        # Another simultaneous decision reserved the remaining space.
+                        # Keep this decision pending and ask against refreshed legal choices.
+                        continue
+                    source = self.night_location(ticket.body_id)
+                    activity.queue_move(ticket, source, desired, minute)
+                    self.night_arrivals.destinations[ticket.body_id] = desired
+                committed.append(ticket)
                 activity.acknowledge(ticket)
-                self.deliver_room_reports(self.night_location(ticket.body_id), minute)
+                self._night_reacted_at[ticket.mind_id] = minute
+            # New speech belongs after the committed frozen tickets are acknowledged.
+            for ticket in committed:
+                reaction = reactions[ticket.ticket_id]
+                if reaction.utterance is not None and not self.item_rules.is_muffled(ticket.body_id):
+                    self.commit_room_speech(ticket.body_id, reaction.utterance, ticket.ticket_id + ':speech', minute)
             self._process_night_events()
         self.submit_night_decision(operation, ready, 'Movement in the house.', guard=current, trace_task='night_reaction')
         return True
 
     def depart_night_guest(self, transit):
+        if self.night_activity.depart(transit.event_id) is None:
+            return
+        label = self.label_for_body(transit.body_id)
+        if (not self.characters.get(label, {}).get("alive")
+                or self.identity_state.mind_for_body(transit.body_id) != transit.mind_id):
+            self.night_activity.cancel(transit.mind_id)
+            return
         self.close_tea_interval(transit.depart_minute, leaving_body=transit.body_id)
         name = self.label_for_body(transit.body_id)
         appearance = self.perceived_name(transit.body_id)
@@ -398,7 +594,8 @@ class NightBehavior:
             self._night_outside.add(transit.body_id)
             self.remember_night_record(transit.mind_id, transit.event_id + ':outside',
                 f'At {time}, you reached the outside of the house and stayed there.', 'self', body_id=transit.body_id)
-            if minute >= self.night_arrivals.player_start_minute and self.night_arrivals.committed_room is None:
+            if (minute >= self.night_arrivals.player_start_minute
+                    and self.night_arrivals.committed_room is None and not self._night_player_in_transit):
                 self.record_history(f'At {time}, {self.perceived_name(transit.body_id)} came outside.', display=True)
             people = self.night_people(None)
             for observer, mind, _ in people:
@@ -407,7 +604,6 @@ class NightBehavior:
                         self.notice_night_event(observer, transit.event_id + ':outside:' + other, minute,
                             f'At {time}, you saw {appearance} outside the house.',
                             react=self.encounter_has_relevant_context(mind))
-            self.deliver_room_reports(None, minute)
             return
         from night_arrivals import Arrival, ARRIVAL_ROUTES
         event = Arrival(transit.event_id + ':entry', transit.body_id, destination, minute, ARRIVAL_ROUTES[destination])
@@ -428,14 +624,18 @@ class NightBehavior:
         if self.game_over or self.phase != 'action' or self._night_until is None:
             return
         while not self.game_over:
-            if self.process_night_reactions():
+            if (self._night_world_minute < self._night_until or self._night_finalizing) and self.process_night_reactions():
                 return
-            events = [(event.minute, 0, event.event_id, event)
+            events = [(event.minute, 3, event.event_id, event)
                       for event in self.night_arrivals.events[self.night_arrivals.cursor:]]
-            events += [(transit.arrival_minute, 1, transit.event_id, transit)
+            events += [(transit.arrival_minute, 4, transit.event_id, transit)
                        for transit in self.night_activity.transits]
-            events += [(minute, 2, body, body) for body, minute in self._camera_due.items()
+            events += [(minute, 5, body, body) for body, minute in self._camera_due.items()
                        if body not in self._camera_checked]
+            events += [(transit.depart_minute, 1, transit.event_id, transit)
+                       for transit in self.night_activity.departures]
+            events += [(minute, priority, receipt, callback) for receipt, (minute, priority, callback)
+                       in self._night_impacts.items()]
             next_event = min(events, default=None, key=lambda item: (item[0], item[1], item[2]))
             if next_event is None:
                 break
@@ -448,13 +648,20 @@ class NightBehavior:
             minute, kind, _, event = next_event
             self._night_world_minute = minute
             self.night_arrivals.set_clock(minute)
-            if kind == 0:
+            if kind in (0, 2):
+                self._night_impacts.pop(next_event[2], None)
+                event()
+            elif kind == 1:
+                self.depart_night_guest(event)
+            elif kind == 3:
                 self.night_arrivals.cursor += 1
-                outside = minute >= self.night_arrivals.player_start_minute and self.night_arrivals.committed_room is None
+                outside = (minute >= self.night_arrivals.player_start_minute
+                           and self.night_arrivals.committed_room is None
+                           and not self._night_player_in_transit)
                 visible = outside or self.player_observes_night_room(event.room, minute)
                 if self.resolve_guest_entry(event, observed=visible, outside=outside):
                     return
-            elif kind == 1:
+            elif kind == 4:
                 self.arrive_night_guest(event)
             else:
                 self.capture_reactive_photo(event, minute)
@@ -507,7 +714,7 @@ class NightBehavior:
             self.notice_night_event(observation.recipient_body_id, event_id, minute, observation.memory.text,
                 account=account, mind=observation.recipient_mind_id, source='hearing')
         if kind in (SoundKind.EXPLOSION, SoundKind.THUNDER):
-            in_transit = {transit.body_id: transit for transit in self.night_activity.transits}
+            in_transit = {transit.body_id: transit for transit in self.night_activity.travelling}
             for body in self.body_states():
                 if not body.alive or body.body_id not in (set(in_transit) | self._night_outside):
                     continue
