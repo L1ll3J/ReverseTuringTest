@@ -7,6 +7,7 @@ from PyQt5.QtWidgets import QWidget, QVBoxLayout, QPushButton, QLabel, QSizePoli
 from ai_context import MemoryRecord
 from game_rules import NightMemoryView
 from item_ui import GameComboBox
+from room_speech_ui import MAX_ROOM_SPEECH, RoomSpeechPage
 from tactical_night import TacticalNight
 from night_perceptions import SoundKind
 from night_time import format_night_time
@@ -94,7 +95,7 @@ class NightGameplay:
                 f'QAbstractItemView {{ font-family:"{body_family}"; font-size:17px; color:#eee; '
                 'background:#141414; selection-background-color:#333; padding:6px; }')
         self.night_action_buttons = {}
-        for kind in ('attack', 'bonus_attack', 'cleanup', 'plant', 'detonate', 'socialize', 'end'):
+        for kind in ('room_speech', 'attack', 'bonus_attack', 'cleanup', 'plant', 'detonate', 'socialize', 'end'):
             button = QPushButton()
             button.setMinimumHeight(38)
             button.setCursor(Qt.PointingHandCursor)
@@ -166,7 +167,7 @@ class NightGameplay:
         self.night_target_label.setVisible(bool(occupants) and weapon == 'blackmagic')
         self.night_controlled.setVisible(weapon == 'blackmagic' and bool(occupants))
         self.night_controlled_label.setVisible(weapon == 'blackmagic' and bool(occupants))
-        labels = {'attack': 'Attack - 1' if weapon == 'knife' else 'Attack - ' + str(3 if weapon in ('stopwatch','voodoo') else 2),
+        labels = {'room_speech': 'Speak - 1 step', 'attack': 'Attack - 1' if weapon == 'knife' else 'Attack - ' + str(3 if weapon in ('stopwatch','voodoo') else 2),
                   'bonus_attack': 'Extra attack (Drive)', 'cleanup': 'Clean blood - 2',
                   'plant': 'Plant C4 - 2', 'detonate': 'Detonate C4 - 1',
                   'socialize': 'Spend time - 2', 'end': 'End night'}
@@ -175,7 +176,9 @@ class NightGameplay:
         for kind, button in self.night_action_buttons.items():
             button.setText(labels[kind])
             legal = (kind == 'end' or clock.can_perform(kind, weapon_id=weapon))
-            if kind == 'attack':
+            if kind == 'room_speech':
+                legal = legal and bool(self.room_speech_audience())
+            elif kind == 'attack':
                 legal = legal and bool(occupants) and weapon not in ('love', 'c4')
                 if weapon == 'blackmagic':
                     legal = legal and len(occupants) >= 2
@@ -202,6 +205,62 @@ class NightGameplay:
             button.setEnabled(enabled and room in self.night_rooms and clock.can_perform('move', room=room))
         self.update_room_button_states()
         self.update_inventory_button()
+
+    def room_speech_audience(self):
+        clock = self.tactical_night
+        if (clock is None or clock.location is None or self.night_arrivals.committed_room != clock.location
+                or getattr(self, '_night_player_in_transit', False)):
+            return ()
+        return tuple(sorted(body for body, mind, _ in self.night_people(clock.location)
+                            if body != self.body_id(self.player_name)))
+
+    def open_room_speech(self):
+        clock = self.tactical_night
+        audience = self.room_speech_audience()
+        if not self.tactical_available() or not audience or not clock.can_perform('room_speech'):
+            return
+        room = clock.location
+        stamp = (self.run_id, self.round_number, clock, clock.remaining, clock.minute,
+                 room, self.body_id(self.player_name), audience)
+        page = RoomSpeechPage(room, tuple(self.perceived_name(body) for body in audience),
+                              body_font=self.message_log.body_font, title_font=self.speaker_font)
+        page.cancelled.connect(lambda: self.overlay_host.close_page()
+                               if self.overlay_host.current_page is page else None)
+        page.submitted.connect(lambda words: self.submit_room_speech(page, stamp, words))
+        if self.open_overlay_page(page, f'Speak in the {room}'):
+            self.room_speech_page = page
+
+    def submit_room_speech(self, page, stamp, words):
+        if self.overlay_host.current_page is not page:
+            return
+        clock = self.tactical_night
+        if clock is None:
+            self.overlay_host.close_page()
+            return
+        if not isinstance(words, str) or not words.strip() or len(words) > MAX_ROOM_SPEECH:
+            return
+        current = (self.run_id, self.round_number, clock, clock.remaining, clock.minute,
+                   clock.location, self.body_id(self.player_name), self.room_speech_audience())
+        if (stamp != current or not self.tactical_available() or not current[-1]
+                or not clock.can_perform('room_speech')):
+            self.overlay_host.close_page()
+            self.refresh_night_actions()
+            return
+        self._tactical_busy = True
+        action = clock.perform(uuid4().hex, 'room_speech')
+        self.overlay_host.close_page()
+        self._night_world_minute = action.started_minute
+        self.night_arrivals.set_clock(action.started_minute)
+        self.commit_room_speech(self.body_id(self.player_name), words.strip(),
+                                action.receipt_id, action.started_minute)
+        self.trace_action('night_step', step=action)
+        run, day, activity = self.run_id, self.round_number, self.night_activity
+        def finished():
+            if (self.run_id == run and self.round_number == day and self.tactical_night is clock
+                    and self.night_activity is activity):
+                self.finish_tactical_action()
+        if not self.game_over and self.phase == 'action':
+            self.advance_night_world(action.ended_minute, finished)
 
     def update_controlled_attack_choice(self, *_):
         clock = getattr(self, 'tactical_night', None)
@@ -335,6 +394,8 @@ class NightGameplay:
             return
         if kind == 'end':
             return self.end_tactical_night()
+        if kind == 'room_speech':
+            return self.open_room_speech()
         weapon = self.tactical_weapon()
         target_body = self.night_target.currentData()
         target = self.label_for_body(target_body) if target_body is not None else None
