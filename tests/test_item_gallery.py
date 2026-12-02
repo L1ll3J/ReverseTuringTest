@@ -87,7 +87,7 @@ class ItemGalleryTests(unittest.TestCase):
     def test_inventory_and_inline_effects_with_flavour_remain_reachable_at_both_sizes(self):
         entries = tuple(InventoryEntry(item_id, item_id) for item_id in ITEM_CATALOGUE)
         inventory = InventoryPage(entries, ITEM_CATALOGUE, (), lambda *_: None)
-        offer = DraftOffer("preview-test", "Kitchen", ("love_potion", "lucky_coin", "watch_this_drive"))
+        offer = DraftOffer("preview-test", "", ("love_potion", "lucky_coin", "watch_this_drive"), night_number=1)
         draft = InlineItemDraftPage(offer, ITEM_CATALOGUE, lambda *_: None, lambda *_: None,
                                    lambda *_: None, reroll_count=1, can_reroll=True)
         try:

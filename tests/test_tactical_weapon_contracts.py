@@ -39,7 +39,8 @@ class TacticalWeaponContracts(unittest.TestCase):
         with patch.object(game, "assign_guest_rooms", return_value=plan), patch.object(game, "NightArrivals", side_effect=schedule), patch.object(
                 w.profile_store, "read", return_value=replace(w.profile, unlocked=frozenset(weapon["id"] for weapon in w.weapons))):
             w.select_weapon_and_start(self.weapon(weapon))
-        w.item_drafts = DraftState(w.player_owner_id, ("banana", "muffle", "spare_paper"))
+        if w.item_drafts is not None and w.item_drafts.pending_offer is not None:
+            w.skip_item_offer(w.item_drafts.pending_offer.offer_id)
         w.show()
         self.app.processEvents()
 

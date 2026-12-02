@@ -108,7 +108,7 @@ ITEM_CATALOGUE = MappingProxyType({
         flavour="Perhaps the next disappointment will suit you better.",
     ),
     "deep_pockets": ItemDefinition(
-        "deep_pockets", "Deep Pockets", "Take up to three different items from your next room offer.", "self", True,
+        "deep_pockets", "Deep Pockets", "Take up to three different items from your next nightly offer.", "self", True,
         flavour="Greed is easier with room for everything.",
     ),
     "pocket_gavel": ItemDefinition(
@@ -217,7 +217,7 @@ _new_items = (
     ItemDefinition("thunder_bottle", "Bottled Thunder", "Mask the remote sounds of one ordinary attack this night, or next night if used during discussion.", "self", True, rarity="blue", phases=("conversation", "action"), flavour="An entirely natural explanation for that dreadful noise."),
     ItemDefinition("tea_service", "Tea Service", "Spend a night step having tea with someone in your room. Both of you remember the shared time.", "living_npc", True, phases=("action",), requires_copresence=True, flavour="Finally, something you can honestly say you were doing."),
     ItemDefinition("long_stick", "Long Stick", "Ready your current body to disarm the next real trap at a doorway before entering. Harmless doorways do not spend it.", "self", False, rarity="blue", phases=("conversation", "action"), flavour="Keep your enemies close. Suspicious floorboards rather further away."),
-    ItemDefinition("loan_shark", "Loan Shark", "Choose from up to three eligible Legendary items. Accepting forfeits your next two new-room item offers; skipping creates no debt.", "self", True, rarity="purple", phases=("conversation", "action"), flavour="Nothing to pay today. That's how they get you."),
+    ItemDefinition("loan_shark", "Loan Shark", "Choose from up to three eligible Legendary items. Accepting forfeits your next two nightly item offers; skipping creates no debt.", "self", True, rarity="purple", phases=("conversation", "action"), flavour="Nothing to pay today. That's how they get you."),
     ItemDefinition("hot_potato", "Hot Potato", "When required to reply, hand the question to another living suspect instead.", "living_npc", False, rarity="blue", flavour="A very interesting question. For somebody else."),
     ItemDefinition("round_robin_bell", "Round-robin Bell", "Give each eligible suspect an open-floor turn before anyone takes a second.", "self", True, rarity="blue", flavour="Some of you have been enjoying the sound of your own voice."),
     ItemDefinition("false_moustache", "False Moustache", "Copy another living person's appearance for this discussion. Past events keep their original identities.", "living_body", False, rarity="purple", flavour="A thoroughly convincing new suspect."),
@@ -327,7 +327,8 @@ class DraftOffer:
     options: tuple[str, ...]
     picks_remaining: int = 1
     picked_item_ids: tuple[str, ...] = ()
-    source_kind: str = "room"
+    source_kind: str = "night"
+    night_number: int | None = None
 
 
 class DraftState:
@@ -339,7 +340,7 @@ class DraftState:
         self._eligible_item_ids = pool
         self._rng = rng if rng is not None else random.Random()
         self._pending_offer: DraftOffer | None = None
-        self._seen_rooms: set[str] = set()
+        self._seen_nights: set[int] = set()
         self._rerolls_remaining = 1
         self._extra_pick_armed = False
         self._reward_debt = 0
@@ -350,7 +351,7 @@ class DraftState:
 
     def add_reward_debt(self, count: int) -> None:
         if type(count) is not int or count < 1:
-            raise InventoryError("Reward debt requires a positive number of room offers")
+            raise InventoryError("Reward debt requires a positive number of nightly offers")
         self._reward_debt += count
 
     @property
@@ -366,8 +367,8 @@ class DraftState:
         return self._pending_offer
 
     @property
-    def seen_rooms(self) -> frozenset[str]:
-        return frozenset(self._seen_rooms)
+    def seen_nights(self) -> frozenset[int]:
+        return frozenset(self._seen_nights)
 
     @property
     def rerolls_remaining(self) -> int:
@@ -384,7 +385,7 @@ class DraftState:
 
     def arm_extra_pick(self) -> None:
         if self._extra_pick_armed:
-            raise InventoryError("An extra room choice is already armed")
+            raise InventoryError("An extra nightly choice is already armed")
         if len(self.eligible_item_ids) < 2:
             raise InventoryError("The item pool has no second distinct choice")
         self._extra_pick_armed = True
@@ -396,29 +397,29 @@ class DraftState:
             raise InventoryError("This item offer belongs to another player")
         return inventory.item_ids
 
-    def enter_room(self, room_id: str, inventory: InventorySnapshot) -> DraftOffer | None:
+    def begin_night(self, night_number: int, inventory: InventorySnapshot) -> DraftOffer | None:
         owned = self._owned_types(inventory)
-        if not room_id:
-            raise InventoryError("A room identifier is required")
+        if type(night_number) is not int or night_number < 1:
+            raise InventoryError("A positive night number is required")
         if self._pending_offer is not None:
-            if self._pending_offer.source_kind == "room" and self._pending_offer.room_id == room_id:
+            if self._pending_offer.source_kind == "night" and self._pending_offer.night_number == night_number:
                 offer = self._pending_offer
                 options = tuple(item_id for item_id in offer.options if item_id not in owned)
                 if options != offer.options:
                     self._pending_offer = (
-                        DraftOffer(uuid4().hex, room_id, options, min(offer.picks_remaining, len(options)),
-                                   offer.picked_item_ids) if options else None
+                        DraftOffer(uuid4().hex, "", options, min(offer.picks_remaining, len(options)),
+                                   offer.picked_item_ids, "night", night_number) if options else None
                     )
                 return self._pending_offer
             raise InventoryError("Choose or skip the current item offer first")
-        if room_id in self._seen_rooms:
+        if night_number in self._seen_nights:
             return None
         if self._reward_debt:
-            self._seen_rooms.add(room_id)
+            self._seen_nights.add(night_number)
             self._reward_debt -= 1
             return None
         eligible = tuple(item_id for item_id in self.eligible_item_ids if item_id not in owned)
-        self._seen_rooms.add(room_id)
+        self._seen_nights.add(night_number)
         if not eligible:
             return None
         remaining = list(eligible)
@@ -440,7 +441,7 @@ class DraftState:
                     break
         options = tuple(selected)
         picks = min(3 if self._extra_pick_armed else 1, len(options))
-        offer = DraftOffer(uuid4().hex, room_id, options, picks)
+        offer = DraftOffer(uuid4().hex, "", options, picks, night_number=night_number)
         self._pending_offer = offer
         self._extra_pick_armed = False
         return offer
@@ -493,7 +494,7 @@ class DraftState:
         options[slot_index] = self._rng.choice(alternatives)
         options = tuple(item_id for item_id in options if item_id not in inventory.item_ids)
         updated = DraftOffer(uuid4().hex, offer.room_id, options,
-                             min(offer.picks_remaining, len(options)), offer.picked_item_ids, offer.source_kind)
+                             min(offer.picks_remaining, len(options)), offer.picked_item_ids, offer.source_kind, offer.night_number)
         self._pending_offer = updated
         self._rerolls_remaining -= 1
         return updated
@@ -512,7 +513,7 @@ class DraftState:
         remaining = tuple(item_id for item_id in offer.options if item_id not in owned)
         self._pending_offer = (
             DraftOffer(uuid4().hex, offer.room_id, remaining, min(offer.picks_remaining - 1, len(remaining)),
-                       (*offer.picked_item_ids, entry.item_id), offer.source_kind)
+                       (*offer.picked_item_ids, entry.item_id), offer.source_kind, offer.night_number)
             if offer.picks_remaining > 1 and remaining else None
         )
         return entry

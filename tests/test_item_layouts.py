@@ -17,11 +17,10 @@ class ItemLayoutIntegrationTests(unittest.TestCase):
     weapon = fixtures.ItemIntegrationTests.weapon
     night = fixtures.ItemIntegrationTests.night
 
-    def test_first_visit_rewards_use_generous_height_without_normal_screen_scrollbars(self):
+    def test_nightly_rewards_use_generous_height_without_normal_screen_scrollbars(self):
         self.window.showNormal()
         self.window.resize(1920, 1080)
-        self.night()
-        self.window.choose_room("Basement")
+        self.night(keep_offer=True)
         self.app.processEvents()
         page = self.window.draft_page
         self.assertGreaterEqual(page.height(), 600)
@@ -45,7 +44,7 @@ class ItemLayoutIntegrationTests(unittest.TestCase):
         self.night()
         self.window.item_drafts = DraftState(self.window.player_owner_id,
             ("blood_capsule", "spite_powder", "majority_charter"))
-        self.window.choose_room("Basement")
+        self.window.offer_night_item(self.window.resume_tactical_night)
         self.app.processEvents()
         page = self.window.draft_page
         self.assertEqual((self.window.width(), self.window.height()), (1280, 720))

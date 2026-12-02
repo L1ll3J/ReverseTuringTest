@@ -30,11 +30,13 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         fixtures.ItemIntegrationTests.setUp(self)
         self.window.npc_items = NPCItemState()
 
-    def open_night(self, *, initial_count=1, normal=True, plan=None, actual_assignment=False):
+    def open_night(self, *, initial_count=1, normal=True, plan=None, actual_assignment=False, keep_offer=False):
         self.window.show_room_allocations = normal
         plan = plan or {'Hank':'Kitchen', 'Dave':'Kitchen', 'Jerry':'Attic', 'Debra':'Library', 'Owen':'Cellar'}
         placements = {self.window.body_id(name): room for name, room in plan.items()}
         self.window.selected_weapon = self.weapon()
+        if self.window.item_drafts is None:
+            self.window.item_drafts = DraftState(self.window.player_owner_id, ('banana', 'muffle', 'spare_paper'))
         assignment_patch = ({'wraps': game.assign_guest_rooms} if actual_assignment else {'return_value': placements})
         with patch.object(game, 'assign_guest_rooms', **assignment_patch), patch.object(
                 game, 'NightArrivals', side_effect=lambda night, assigned: NightArrivals(
@@ -44,7 +46,8 @@ class NightArrivalIntegrationTests(unittest.TestCase):
             else:
                 self.window.weapon_scroll.hide()
                 self.window.run_action_phase()
-        self.window.item_drafts = DraftState(self.window.player_owner_id, ('banana','muffle','spare_paper'))
+        if not keep_offer and self.window.item_drafts.pending_offer is not None:
+            self.window.skip_item_offer(self.window.item_drafts.pending_offer.offer_id)
         self.window.show()
         self.app.processEvents()
         return self.window.night_arrivals
@@ -125,20 +128,20 @@ class NightArrivalIntegrationTests(unittest.TestCase):
                     self.assertEqual([record.text for record in self.window.mind_data[mind]['experiences']
                                       if record.round_number == state.night], expected)
 
-    def test_room_commits_before_rewards_without_attacking_or_finishing_all_arrivals(self):
+    def test_room_entry_has_no_reward_and_does_not_attack_or_finish_all_arrivals(self):
         state = self.open_night(normal=False)
         self.enter('Kitchen', settle=False)
         self.assertEqual(state.committed_room, 'Kitchen')
         self.assertEqual(self.window.tactical_night.location, 'Kitchen')
         self.assertFalse(state.complete)
-        self.assertIsNotNone(self.window.pending_room_action)
+        self.assertIsNone(self.window.pending_room_action)
         self.assertEqual(self.window.night_attacks, [])
         self.assertTrue(self.window.characters['Hank']['alive'])
         self.assertTrue(self.window.characters['Dave']['alive'])
         self.assertTrue(self.window.house_view.observations['attic'].unknown_remainder)
         self.assertFalse(self.window.house_view.observations['attic'].known_names)
         self.assertNotIn('Jerry entered', '\n'.join(self.history()))
-        self.window.draft_page.leave_button.click()
+        self.assertIsNone(self.window.draft_page)
         self.assertEqual(self.window.phase, 'action')
         self.assertEqual(self.window.night_attacks, [])
 
@@ -288,7 +291,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertEqual(self.history().count(expected), 1)
         self.assertLess(self.history().index(expected), self.history().index(f'At {late.time}, Dave entered the Kitchen.'))
         self.window.choose_room('Kitchen')
-        self.window.draft_page.leave_button.click()
+        self.assertIsNone(self.window.draft_page)
         self.window.choose_room('Kitchen')
         self.assertEqual(self.history().count(expected), 1)
         self.assertEqual(self.window.tactical_night.remaining, 5)
@@ -401,14 +404,14 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertEqual(len(self.window.item_deaths), 1)
         self.assertTrue(any('found Dave' in text for text in self.history()))
 
-    def test_knife_second_physical_room_has_one_attack_reward_and_actual_blood(self):
+    def test_knife_second_physical_room_has_no_reward_and_actual_blood(self):
         self.open_night(normal=False)
         self.equip('knife')
         self.enter('Attic')
         self.act('attack', 'Jerry')
         self.enter('Kitchen', settle=False)
-        self.assertEqual(self.window.item_drafts.pending_offer.room_id, 'Kitchen')
-        self.window.draft_page.leave_button.click()
+        self.assertIsNone(self.window.item_drafts.pending_offer)
+        self.assertEqual(self.window.item_drafts.seen_nights, {self.window.round_number})
         self.act('attack', 'Hank')
         self.assertEqual([attack['target_label'] for attack in self.window.night_attacks], ['Jerry','Hank'])
         self.assertTrue(self.window.characters['Dave']['alive'])
@@ -425,7 +428,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertFalse(self.window.characters['Dave']['alive'])
         self.assertNotIn('Dave', self.window.night_weapon_targets())
 
-    def test_bonus_new_room_offers_first_reward_without_restarting_arrivals_or_photos(self):
+    def test_bonus_new_room_has_no_reward_or_restarted_arrivals_or_photos(self):
         self.conversation()
         self.arm_optional('watch_this_drive', target='Hank')
         self.window.npc_items = NPCItemState({'Jerry':'camera'})
@@ -436,10 +439,8 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         cursor, events = state.cursor, state.events
         photo, = self.window.npc_items._photos_by_night[state.night]
         self.enter('Attic', settle=False)
-        offer = self.window.item_drafts.pending_offer
-        self.assertIsNotNone(offer)
-        self.assertEqual(offer.room_id, 'Attic')
-        self.window.draft_page.leave_button.click()
+        self.assertIsNone(self.window.item_drafts.pending_offer)
+        self.assertIsNone(self.window.draft_page)
         self.act('bonus_attack', 'Jerry')
         self.assertEqual(self.window.item_rules.bonus_actions, 0)
         self.assertEqual(self.window.night_attacks[-1]['weapon_id'], 'bare')

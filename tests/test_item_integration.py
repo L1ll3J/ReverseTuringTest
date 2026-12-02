@@ -123,16 +123,21 @@ class ItemIntegrationTests(unittest.TestCase):
     def weapon(self, item_id="bare"):
         return next(weapon for weapon in self.window.weapons if weapon["id"] == item_id)
 
-    def night(self, weapon_id="bare", assignments=None):
+    def night(self, weapon_id="bare", assignments=None, *, keep_offer=False):
         if assignments is not None:
             self.planned_rooms = assignments
-        self.window.select_weapon_and_start(self.weapon())
+        # Freeze the fixture pool before the real beginning-of-night offer opens.
+        drafts = DraftState(self.window.player_owner_id, ("banana", "muffle", "spare_paper"))
+        with patch.object(game, "DraftState", return_value=drafts):
+            self.window.select_weapon_and_start(self.weapon())
         self.window.selected_weapon = self.weapon(weapon_id)
-        # Item choices are fixed while arrivals stay on the real production path.
-        self.window.item_drafts = DraftState(self.window.player_owner_id, ("banana", "muffle", "spare_paper"))
+        if not keep_offer and self.window.item_drafts.pending_offer is not None:
+            self.window.skip_item_offer(self.window.item_drafts.pending_offer.offer_id)
 
     def settle_offer(self, item_id=None):
         offer = self.window.item_drafts.pending_offer
+        if offer is None and item_id is None:
+            return
         self.assertIsNotNone(offer)
         if item_id is None:
             self.window.draft_page.leave_button.click()
@@ -208,7 +213,7 @@ class ItemIntegrationTests(unittest.TestCase):
             self.assertEqual(details.goal.text(), "Unlock: " + game.UNLOCK_GOALS[weapon["id"]])
             for label in (details.description, details.goal):
                 self.assertNotEqual(QFontInfo(label.font()).family(), self.window.pixel_font_family)
-        self.night()
+        self.night(keep_offer=True)
         self.window.choose_room("Basement")
         self.app.processEvents()
         page = self.window.draft_page
@@ -254,6 +259,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.selected_weapon = self.weapon()
         self.window.show_room_allocations = False
         self.window.run_action_phase()
+        self.settle_offer()
         self.assertIn("Jerry", self.window.room_assignments["Kitchen"])
         self.assertTrue(all(len(occupants) <= 2 for occupants in self.window.room_assignments.values()))
         self.assertFalse(self.window.room_assignments["Attic"])
@@ -274,6 +280,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.exchange_player_mind(dave_body)
         self.window.selected_weapon = self.weapon()
         self.window.run_action_phase()
+        self.settle_offer()
         self.wait_for_room_arrivals("Kitchen")
         self.assertEqual(self.window.mind_id("Alex"), dave_mind)
         self.assertIn("Alex", self.window.room_assignments["Kitchen"])
@@ -316,6 +323,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.use_inventory_item(entry.instance_id, target_body, room_id="Kitchen"))
         self.window.selected_weapon = self.weapon("voodoo")
         self.window.run_action_phase()
+        self.settle_offer()
         self.wait_for_room_arrivals("Kitchen")
         self.assertTrue(self.window.commit_attack("Dave", "Kitchen"))
         attack, = self.window.night_attacks
@@ -340,6 +348,7 @@ class ItemIntegrationTests(unittest.TestCase):
         }
         self.window.selected_weapon = self.weapon()
         self.window.run_action_phase()
+        self.settle_offer()
         self.wait_for_room_arrivals("Attic")
         self.assertFalse(self.window.characters["Dave"]["alive"])
         record, = (record for record in self.window.item_deaths.values() if record.body_id == target_body)
@@ -358,6 +367,7 @@ class ItemIntegrationTests(unittest.TestCase):
             reservation.instance_id, self.window.body_id(living), room_id="Attic"))
         self.assertIn(reservation, self.window.inventory.entries)
         self.window.run_action_phase()
+        self.settle_offer()
         self.assertEqual(self.window.room_assignments["Attic"], [])
         self.assertNotIn("Attic", self.window.night_rooms)
         self.assertFalse(self.window.room_buttons["Attic"].isEnabled())
@@ -373,6 +383,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.selected_weapon = self.weapon()
         with patch.object(game.random, "choice", side_effect=lambda choices: choices[-1]):
             self.window.run_action_phase()
+        self.settle_offer()
         self.assertEqual(self.window.room_assignments["Attic"], [])
         self.assertFalse(self.window.resolve_room_entry_items(
             "shielded-player-entry", "Attic", {self.window.body_id("Alex")}))
@@ -383,6 +394,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertNotIn("Attic", self.window.old_crime_scenes)
         self.assertIn("Attic", self.window.item_use_context().available_rooms)
         self.window.run_action_phase()
+        self.settle_offer()
         self.assertIn("Attic", self.window.night_rooms)
         self.assertTrue(self.window.room_buttons["Attic"].isEnabled())
 
@@ -416,21 +428,25 @@ class ItemIntegrationTests(unittest.TestCase):
         try:
             next_window.player_name_input.setText("Alex")
             next_window.start_game()
-            next_window.select_weapon_and_start(next(weapon for weapon in next_window.weapons
-                                                     if weapon["id"] == "bare"))
+            def prefer_earned_reward(candidates):
+                return next((item for item in ("presidential_decree", "revolver") if item in candidates), candidates[0])
+            begin_night = DraftState.begin_night
+            def preferred_offer(drafts, night, inventory):
+                with patch.object(drafts._rng, "random", return_value=.75), patch.object(
+                        drafts._rng, "choice", side_effect=prefer_earned_reward):
+                    return begin_night(drafts, night, inventory)
+            with patch.object(DraftState, "begin_night", preferred_offer):
+                next_window.select_weapon_and_start(next(weapon for weapon in next_window.weapons
+                                                         if weapon["id"] == "bare"))
             self.assertIn("revolver", next_window.run_item_pool)
             self.assertNotIn("occult_ritual", next_window.run_item_pool)
             self.assertIn("presidential_decree", next_window.run_item_pool)
             self.assertEqual(next_window.item_drafts.eligible_item_ids, next_window.run_item_pool)
-            def prefer_earned_reward(candidates):
-                return next((item for item in ("presidential_decree", "revolver") if item in candidates), candidates[0])
-            with patch.object(next_window.item_drafts._rng, "random", return_value=.75), patch.object(
-                    next_window.item_drafts._rng, "choice", side_effect=prefer_earned_reward):
-                next_window.choose_room("Attic")
             offer = next_window.item_drafts.pending_offer
             self.assertIsNotNone(offer)
             self.assertIn("presidential_decree", offer.options)
             self.assertIn("revolver", offer.options)
+            self.assertNotIn("occult_ritual", offer.options)
             self.assertEqual(store.read(), earned)
         finally:
             next_window.close()
@@ -438,7 +454,7 @@ class ItemIntegrationTests(unittest.TestCase):
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_room_offer_blocks_action_until_resolved_and_stale_clicks_cannot_reenter(self):
-        self.night()
+        self.night(keep_offer=True)
         windows = set(self.app.topLevelWidgets())
         self.window.choose_room("Library")
         offer = self.window.item_drafts.pending_offer
@@ -464,9 +480,10 @@ class ItemIntegrationTests(unittest.TestCase):
                           self.window.open_c4_dialog):
             configure()
         self.assertTrue(all(surface is None for surface in self.window._weapon_windows.values()))
-        self.assertEqual(self.window.rooms_visited, ["Library"])
+        self.assertEqual(self.window.rooms_visited, [])
         self.assertEqual(self.window.item_drafts.pending_offer, offer)
         self.settle_offer("banana")
+        self.window.choose_room("Library")
         self.assertTrue(self.window.characters["Debra"]["alive"])
         self.action("wait")
         self.attack("Debra")
@@ -476,7 +493,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(len(self.window.inventory.entries), 1)
 
     def test_leave_button_skips_permanently_and_continues_accepted_action_once(self):
-        self.night()
+        self.night(keep_offer=True)
         self.window.choose_room("Basement")
         page = self.window.draft_page
         page.leave_button.click()
@@ -484,12 +501,12 @@ class ItemIntegrationTests(unittest.TestCase):
         page.take_buttons[0].click()
         self.assertIsNone(self.window.item_drafts.pending_offer)
         self.assertIsNone(self.window.draft_page)
-        self.assertEqual(self.window.rooms_visited, ["Basement"])
-        self.assertIsNone(self.window.item_drafts.enter_room("Basement", self.window.inventory.snapshot()))
+        self.assertEqual(self.window.rooms_visited, [])
+        self.assertIsNone(self.window.item_drafts.begin_night(self.window.round_number, self.window.inventory.snapshot()))
         self.assertFalse(self.window.inventory.entries)
         self.assertFalse(self.window.room_buttons_widget.isHidden())
         self.assertFalse(self.window.weapon_action_panel.isHidden())
-        self.assertFalse(self.window.room_buttons["Basement"].isEnabled())
+        self.assertTrue(self.window.room_buttons["Basement"].isEnabled())
         self.assertTrue(self.window.room_buttons["Cellar"].isEnabled())
         self.assertEqual(sum(record.text == "You left the items behind."
                              for record in self.window.history_records), 1)
@@ -526,8 +543,8 @@ class ItemIntegrationTests(unittest.TestCase):
                 before = configuration()
                 QTest.mouseClick(self.window.room_buttons["Basement"], Qt.LeftButton)
                 offer = self.window.item_drafts.pending_offer
-                self.assertIsNotNone(offer)
-                self.assertIsNotNone(self.window.pending_room_action)
+                self.assertIsNone(offer)
+                self.assertIsNone(self.window.pending_room_action)
                 history = tuple(self.window.history_records)
                 save.click()
                 self.assertEqual(configuration(), before)
@@ -535,10 +552,9 @@ class ItemIntegrationTests(unittest.TestCase):
                 self.assertIs(self.window.item_drafts.pending_offer, offer)
                 self.assertTrue(editor.isHidden())
                 self.assertIsNone(self.window._weapon_windows[weapon_id])
-                self.assertTrue(self.window.weapon_action_panel.isHidden())
-                self.assertTrue(all(not button.isEnabled() for button in self.window.room_buttons.values()))
+                self.assertIsNone(self.window.draft_page)
                 self.window.build_weapon_action_panel()
-                self.assertTrue(self.window.weapon_action_panel.isHidden())
+                self.assertIsNone(self.window.draft_page)
                 self.settle_offer()
                 resolved = configuration()
                 history = tuple(self.window.history_records)
@@ -591,8 +607,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.night("pen")
         self.window.pending_pen_note_text = "Accepted note"
         self.window.apply_weapon_gating()
-        previous = self.window.item_drafts.enter_room("Basement", self.window.inventory.snapshot())
-        self.window.item_drafts.skip(previous.offer_id)
+        self.assertIsNone(self.window.item_drafts.begin_night(self.window.round_number, self.window.inventory.snapshot()))
         self.window.open_pen_editor()
         editor = self.window._weapon_windows["pen"]
         editor.findChild(QTextEdit).setPlainText("Stale replacement")
@@ -606,7 +621,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.pending_pen_note_text, "Accepted note")
 
     def test_offer_reroll_invalidates_old_buttons_and_only_spends_with_alternative(self):
-        self.night()
+        self.night(keep_offer=True)
         self.window.choose_room("Basement")
         offer = self.window.item_drafts.pending_offer
         self.assertFalse(self.window.draft_page.reroll_buttons[0].isEnabled())
@@ -616,7 +631,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.settle_offer()
         self.window.item_drafts = DraftState("player", tuple(game.ITEM_CATALOGUE))
         continuation = Mock()
-        self.window.offer_room_item("Cellar", continuation)
+        self.window.offer_night_item(continuation)
         old = self.window.item_drafts.pending_offer
         old_page = self.window.draft_page
         old_page.reroll_buttons[1].click()
@@ -635,7 +650,7 @@ class ItemIntegrationTests(unittest.TestCase):
         continuation.assert_called_once_with()
 
     def test_help_transcript_pause_and_escape_preserve_pending_inline_offer(self):
-        self.night()
+        self.night(keep_offer=True)
         self.window.choose_room("Basement")
         page = self.window.draft_page
         offer = self.window.item_drafts.pending_offer
@@ -659,15 +674,15 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertIsNone(self.window.overlay_host.current_page)
         self.assertIs(self.window.draft_page, page)
         self.assertIs(self.window.item_drafts.pending_offer, offer)
-        self.assertEqual(self.window.rooms_visited, ["Basement"])
+        self.assertEqual(self.window.rooms_visited, [])
         self.assertEqual(self.window.inventory.entries, ())
         self.assertFalse(any(record.text == "You left the items behind."
                              for record in self.window.history_records))
 
     def test_stale_phase_callbacks_cannot_mutate_offer_or_resume_room(self):
-        self.night()
+        self.night(keep_offer=True)
         continuation = Mock()
-        self.window.offer_room_item("Basement", continuation)
+        self.window.pending_room_action = continuation
         offer = self.window.item_drafts.pending_offer
         page = self.window.draft_page
         history = tuple(self.window.history_records)
@@ -686,15 +701,19 @@ class ItemIntegrationTests(unittest.TestCase):
                            lambda: self.window.end_game_screen(0)):
             with self.subTest(transition=transition):
                 self.window.show_weapon_select_screen()
-                self.night()
+                self.night(keep_offer=True)
                 continuation = Mock()
-                self.window.offer_room_item("Basement", continuation)
+                self.window.pending_room_action = continuation
                 page = self.window.draft_page
                 offer = self.window.item_drafts.pending_offer
                 transition()
-                self.assertIsNone(self.window.pending_room_action)
-                self.assertIsNone(self.window.item_drafts.pending_offer)
-                self.assertIsNone(self.window.draft_page)
+                if self.window.phase == "action":
+                    self.assertNotEqual(self.window.item_drafts.pending_offer.offer_id, offer.offer_id)
+                    self.assertIsNot(self.window.draft_page, page)
+                else:
+                    self.assertIsNone(self.window.pending_room_action)
+                    self.assertIsNone(self.window.item_drafts.pending_offer)
+                    self.assertIsNone(self.window.draft_page)
                 self.assertTrue(page.isHidden())
                 self.window.choose_item_offer(offer.offer_id, 0)
                 self.window.skip_item_offer(offer.offer_id)
@@ -705,9 +724,9 @@ class ItemIntegrationTests(unittest.TestCase):
                 self.assertTrue(sip.isdeleted(page))
 
     def test_close_cancels_inline_offer_and_old_callbacks_without_accepting_action(self):
-        self.night()
+        self.night(keep_offer=True)
         continuation = Mock()
-        self.window.offer_room_item("Basement", continuation)
+        self.window.pending_room_action = continuation
         page = self.window.draft_page
         offer = self.window.item_drafts.pending_offer
         self.window.close()
@@ -724,7 +743,7 @@ class ItemIntegrationTests(unittest.TestCase):
 
     def test_laptop_offer_scrolls_below_corner_controls_and_leave_works_by_keyboard(self):
         self.window.showNormal()
-        self.night()
+        self.night(keep_offer=True)
         self.window.transcript_button.show()
         self.window.choose_room("Basement")
         page = self.window.draft_page
@@ -745,12 +764,12 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertLessEqual(position.y() + page.leave_button.height(), viewport.height())
         QTest.keyClick(page.leave_button, Qt.Key_Space)
         self.assertIsNone(self.window.draft_page)
-        self.assertEqual(self.window.rooms_visited, ["Basement"])
+        self.assertEqual(self.window.rooms_visited, [])
 
     def test_restart_retires_old_offer_in_same_window_and_rejects_late_actions(self):
-        self.night()
+        self.night(keep_offer=True)
         continuation = Mock()
-        self.window.offer_room_item("Basement", continuation)
+        self.window.pending_room_action = continuation
         page = self.window.draft_page
         drafts = self.window.item_drafts
         offer = drafts.pending_offer
@@ -775,8 +794,9 @@ class ItemIntegrationTests(unittest.TestCase):
         self.night()
         self.window.inventory.grant("banana")
         self.window.inventory.grant("muffle")
+        self.window.item_drafts = DraftState(self.window.player_owner_id, ("banana", "muffle", "spare_paper"))
         continuation = Mock()
-        self.window.offer_room_item("Basement", continuation)
+        self.window.offer_night_item(continuation)
         offer = self.window.item_drafts.pending_offer
         self.assertEqual(offer.options, ("spare_paper",))
         buttons = list(self.window.draft_page.reroll_buttons.values())
@@ -785,16 +805,17 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.choose_item_offer(offer.offer_id, 0)
         continuation.assert_called_once_with()
         exhausted = Mock()
-        self.window.offer_room_item("Cellar", exhausted)
+        self.window.offer_night_item(exhausted)
         exhausted.assert_called_once_with()
         self.assertIsNone(self.window.pending_room_action)
         self.assertIsNone(self.window.item_drafts.pending_offer)
         self.assertIsNone(self.window.draft_page)
 
     def test_inventory_preserves_composing_draft_when_used(self):
-        self.night()
+        self.night(keep_offer=True)
         self.window.choose_room("Library")
         self.settle_offer("banana")
+        self.window.choose_room("Library")
         self.end_night()
         self.window.interject_input.setText("A half-written alibi")
         entry = self.window.inventory.entries[0]
@@ -847,6 +868,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.conversation()
         self.give("muffle", "Dave")
         self.window.run_action_phase()
+        self.settle_offer()
         # The first real night starts at round 2 from this round-1 decision point.
         self.assertEqual(self.window.round_number, 2)
         self.assertIsNone(self.window.item_rules.speech_override(self.window.body_id("Dave")))
@@ -898,7 +920,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.game_over)
         self.assertEqual(self.window.profile.counters["survived_vote"], 1)
 
-    def test_knife_attacks_two_actual_rooms_and_rewards_second_physical_entry(self):
+    def test_knife_attacks_two_actual_rooms_without_extra_rewards(self):
         self.night("knife")
         self.window.choose_room("Attic")
         self.settle_offer()
@@ -907,8 +929,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.characters["Hank"]["alive"])
         entered_kitchen_at = self.window.tactical_night.time
         self.window.choose_room("Kitchen")
-        self.assertEqual(self.window.item_drafts.pending_offer.room_id, "Kitchen")
-        self.settle_offer("muffle")
+        self.assertIsNone(self.window.item_drafts.pending_offer)
         self.attack("Hank")
         self.assertFalse(self.window.characters["Hank"]["alive"])
         self.assertEqual([(attack["target_label"], attack["room"]) for attack in self.window.night_attacks],
@@ -938,8 +959,8 @@ class ItemIntegrationTests(unittest.TestCase):
             if witness == "Jerry":
                 self.assertFalse(any("you saw Alex leave the Attic" in text for text in memories))
         self.assertEqual(self.window.profile.counters["player_kill"], 2)
-        self.assertEqual(self.window.item_drafts.seen_rooms, {"Attic", "Kitchen"})
-        self.assertEqual(len(self.window.inventory.entries), 1)
+        self.assertEqual(self.window.item_drafts.seen_nights, {1})
+        self.assertEqual(len(self.window.inventory.entries), 0)
 
     def test_knife_does_not_kill_primary_twice(self):
         self.night("knife")
@@ -960,8 +981,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.choose_room("Basement")
         self.settle_offer()
         self.action("detonate")
-        # Physical planting grants its normal first-visit reward. Detonation adds none.
-        self.assertEqual(self.window.item_drafts.seen_rooms, {"Kitchen", "Basement"})
+        # Movement, planting and detonation never add another nightly offer.
+        self.assertEqual(self.window.item_drafts.seen_nights, {1})
         self.assertIsNone(self.window.item_drafts.pending_offer)
         self.assertEqual({attack["target_label"] for attack in self.window.night_attacks}, {"Hank", "Owen"})
         self.assertFalse(self.window.characters["Hank"]["alive"])
@@ -1107,14 +1128,14 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertNotIn("survived_witnessed_vote", self.window.profile.counters)
 
     def test_unused_inventory_is_retained_across_multiple_nights(self):
-        self.night()
+        self.night(keep_offer=True)
         self.window.choose_room("Library")
         self.settle_offer("muffle")
         entry = self.window.inventory.entries[0]
         self.window.run_action_phase()
         self.assertIn(entry, self.window.inventory.entries)
         self.assertEqual(self.window.round_number, 2)
-        self.assertIsNone(self.window.item_drafts.enter_room("Library", self.window.inventory.snapshot()))
+        self.assertEqual(self.window.item_drafts.pending_offer.night_number, 2)
 
     def test_dead_witness_does_not_unlock_stopwatch(self):
         self.night()
@@ -1217,6 +1238,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.use_card("watch_this_drive", marked)
         self.window.overlay_host.close_page()
         self.window.run_action_phase()
+        self.settle_offer()
 
     def test_projected_voice_preserves_required_answer_and_direct_cap(self):
         self.conversation()
@@ -1487,6 +1509,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.use_card("forged_note", message="Trust the banana.")
         self.window.overlay_host.close_page()
         self.window.run_action_phase()
+        self.settle_offer()
         self.window.choose_room("Attic")
         self.settle_offer()
         self.attack("Dave")
@@ -1549,7 +1572,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.end_game_screen(0)
         self.assertTrue(self.window.npc_equipment_label.isHidden())
 
-    def test_watch_bonus_new_room_gets_first_reward_and_basic_attack(self):
+    def test_watch_bonus_new_room_gets_no_reward_and_basic_attack(self):
         self.watch_night("stopwatch")
         self.window.choose_room("Attic")
         self.settle_offer()
@@ -1558,8 +1581,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.phase, "action")
         self.assertFalse(self.window._night_memories_written)
         self.window.choose_room("Kitchen")
-        self.assertIsNotNone(self.window.draft_page)
-        self.window.draft_page.take_buttons[0].click()
+        self.assertIsNone(self.window.draft_page)
         self.attack("Hank", bonus=True)
         self.assertEqual([attack["weapon_id"] for attack in self.window.night_attacks], ["stopwatch", "bare"])
         self.assertEqual(self.window.item_rules.bonus_actions, 0)
@@ -1632,6 +1654,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertIn("lucky_coin", self.window.profile_store.item_pool())
         self.assertNotIn("spin_the_dagger", self.window.profile.unlocked)
         self.window.run_action_phase()
+        self.settle_offer()
         self.assertTrue(self.window.prepare_room_entry("Attic"))
         for name in ("Dave", "Jerry", "Hank", "Owen"):
             room = next(room for room, occupants in self.window.room_assignments.items() if name in occupants)
@@ -2236,6 +2259,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.window.round_number = 2
         self.window.selected_weapon = self.weapon()
         self.window.run_action_phase()
+        self.settle_offer()
         self.assertFalse(self.window.characters["Dave"]["alive"])
         self.assertFalse(any("Dave" in names for names in self.window.room_assignments.values()))
         self.assertEqual(self.window.run_player_kills, 1)

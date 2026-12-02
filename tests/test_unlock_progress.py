@@ -151,7 +151,8 @@ class UnlockProgressTests(unittest.TestCase):
         self.window.phase = "action"
         self.window.item_drafts = DraftState(self.window.player_owner_id, ("banana", "muffle", "spare_paper"))
         continued = []
-        self.window.offer_room_item("Kitchen", lambda: continued.append(True))
+        self.window.round_number = 1
+        self.window.offer_night_item(lambda: continued.append(True))
         draft = self.window.draft_page
         self.assertTrue(self.save(self.event(1, "player_kill")))
         self.assertIsNone(self.window.overlay_host.current_page)

@@ -105,9 +105,9 @@ def capture(output):
             with patch.object(game.NPCItemState,"allocate",return_value=game.NPCItemState()):
                 window.start_game()
             bare = next(weapon for weapon in window.weapons if weapon["id"] == "bare")
-            window.select_weapon_and_start(bare)
-            window.item_drafts=DraftState(window.player_owner_id,("shortlist_stamp","thunder_bottle","soul"),random.Random(0))
-            window.choose_room("Attic")
+            with patch.object(game, "DraftState", return_value=DraftState(
+                    window.player_owner_id, ("blood_capsule", "thunder_bottle", "soul"), random.Random(0))):
+                window.select_weapon_and_start(bare)
             for width,height in SIZES:
                 window.resize(width,height)
                 save(window,f"reward-playstyles-{width}x{height}")

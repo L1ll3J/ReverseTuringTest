@@ -2,6 +2,8 @@
 
 This slice has 47 active items, including 35 defaults. Guardian Angel, Mass Discombobulator, Loan Shark, Show of Hands, Booby Trap, Revolver and Proposal Ring are now available from the start. Cold Shower, Shortlist Stamp, Round-robin Bell and the old Hot Potato effect are benched. Majority Charter, Letter of Introduction, Cold Feet and Coalition Contract remain benched. Optional items only enter later runs after unlocking and can be disabled. Offers use Common 40%, Uncommon 30%, Epic 20% and Legendary 10%, excluding unavailable tiers. Rerolls stay in the same tier.
 
+Each night starts with one three-item offer before player actions. Room entry never grants an item. Deep Pockets upgrades your next nightly offer to take all three; Loan Shark debt skips your next two nightly offers. Choice does not advance time.
+
 ## New toys
 
 | Item | Tier | Effect | Unlock |
@@ -15,7 +17,7 @@ This slice has 47 active items, including 35 defaults. Guardian Angel, Mass Disc
 | Pocket Dimension | Legendary | Remove one unused item from your inventory and bank it. Winning delivers it in your next eligible run; losing forfeits it. | Win holding three unused item types |
 | Deepfake | Epic | Write a scene. A compiler turns it into a still-photograph description, presented the next morning without changing actual history. | Caught in 4K: a genuine Camera photographs you and a future victim together, you kill them later that night, and survive the next actual vote |
 
-Loan Shark now offers up to three enabled, unlocked, unheld Legendaries from your frozen run pool. Accepting adds a debt of two fresh room rewards. Declining consumes Loan Shark without debt. Its rerolls share your run's reroll balance. Golden Handshake uses the same eligibility boundary. Neither can bypass disabled or locked items.
+Loan Shark now offers up to three enabled, unlocked, unheld Legendaries from your frozen run pool. Accepting adds a debt of two nightly rewards. Declining consumes Loan Shark without debt. Its rerolls share your run's reroll balance. Golden Handshake uses the same eligibility boundary. Neither can bypass disabled or locked items.
 
 Pocket Dimension has one bank slot. Disabled rewards stay banked until an eligible future run; they are not silently lost. Delivery is recorded once even if saving or retrying fails. The bank cannot duplicate items or unlock content. Banking and delivery errors use the existing profile retry flow.
 

@@ -239,9 +239,9 @@ class PresentationIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.npc_equipment_label.isHidden())
         empty = "Cellar"
         self.assertNotIn(empty, self.window.night_arrivals.destinations.values())
+        self.window.draft_page.leave_button.click()
         self.window.choose_room(empty)
         self.assertFalse(self.window.npc_equipment_label.isVisible())
-        self.window.draft_page.leave_button.click()
         self.assertTrue(self.window.npc_equipment_label.isHidden())
         self.assertIn("empty", self.window.output_area.toPlainText())
         self.window.victims_last_night = ["Earlier victim"]

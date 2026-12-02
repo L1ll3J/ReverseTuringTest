@@ -96,7 +96,7 @@ class RarityPresentationTests(unittest.TestCase):
         for item_id, name in self.cases:
             with self.subTest(item=item_id):
                 options = (item_id, "muffle", "spare_paper")
-                page = InlineItemDraftPage(DraftOffer("offer-" + item_id, "Kitchen", options),
+                page = InlineItemDraftPage(DraftOffer("offer-" + item_id, "", options, night_number=1),
                     ITEM_CATALOGUE, Mock(), Mock(), Mock(), reroll_count=1, can_reroll=True,
                     body_font=self.body, title_font=self.title)
                 self.widgets.append(page)

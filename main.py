@@ -627,11 +627,16 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.progress_notice.hide()
         return self.profile
 
-    def offer_room_item(self, room, continuation):
-        # Only an explicit item choice or Leave resumes the accepted room action.
+    def offer_night_item(self, continuation):
+        # Only an explicit item choice or Leave starts player decisions for this night.
         if self.phase != "action" or self.game_over or self.pending_room_action is not None:
             return
-        offer = self.item_drafts.enter_room(room, self.inventory.snapshot()) if self.item_drafts else None
+        debt_before = self.item_drafts.reward_debt if self.item_drafts else 0
+        offer = self.item_drafts.begin_night(self.round_number, self.inventory.snapshot()) if self.item_drafts else None
+        if self.item_drafts and self.item_drafts.reward_debt < debt_before:
+            self.record_history(
+                f"Loan Shark collected tonight's item offer. Nightly offers still owed: {self.item_drafts.reward_debt}.",
+                display=True)
         self.retire_weapon_editors()
         if offer is None:
             continuation()
@@ -683,7 +688,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             page.deleteLater()
 
     def cancel_item_offer(self):
-        """Invalidate an obsolete phase's offer without accepting its room action."""
+        """Invalidate an obsolete phase's offer without resuming that night."""
         self.pending_room_action = None
         self.cancel_loan_offer()
         self._draft_room_selection_visible = False
@@ -727,7 +732,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         except InventoryError:
             return
         self.trace_action("item_offer_rerolled", offer=offer, slot=slot)
-        self.record_history(f"You rerolled an item in the {offer.room_id}.")
+        self.record_history(f"You rerolled an item for night {offer.night_number}.")
         self.show_item_offer(offer)
 
     def finish_item_offer(self):
@@ -1326,7 +1331,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             "ballot_bonus": self.item_rules.pending_ballot_bonus,
             "muffles": self.item_rules.muffles, "affinities": self.item_rules.affinities,
             "offer": self.item_drafts.pending_offer if self.item_drafts else None,
-            "seen_rooms": sorted(self.item_drafts.seen_rooms) if self.item_drafts else [],
+            "rewarded_nights": sorted(self.item_drafts.seen_nights) if self.item_drafts else [],
             "rerolls_remaining": self.item_drafts.rerolls_remaining if self.item_drafts else 0,
             "attacks": self.night_attacks, "witness_body_ids": sorted(self.witness_body_ids),
             "item_deaths": self.item_deaths,
@@ -3252,7 +3257,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.trace_action("night_arrivals_started", arrivals=self.night_arrivals.events,
                           initial_count=self.night_arrivals.initial_count)
         self.room_buttons_widget.show()
-        self.advance_reactive_world(self.tactical_night.minute, self.finish_night_setup)
+        self.advance_reactive_world(self.tactical_night.minute,
+                                    lambda: self.offer_night_item(self.finish_night_setup))
 
     def finish_night_setup(self):
         if self.phase != "action" or self.game_over:
@@ -3446,7 +3452,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 self.knife_stage = "attack"
             if not self.prepare_room_entry(selected_room):
                 return
-            self.offer_room_item(selected_room, lambda: self.finish_room_choice(selected_room))
+            self.retire_weapon_editors()
+            self.finish_room_choice(selected_room)
         finally:
             self._room_choice_in_progress = False
 
@@ -5772,7 +5779,7 @@ class HowToPlayPage(QWidget):
             "You are the killer. Survive the group's suspicions until only one other suspect remains."
             '\n\n'
             'Before your run\nChoose a weapon. Locked weapons show exactly how to unlock them. New unlocks become '
-            'available on your next run. Your room-item pool always includes Banana of Friendship, Muffle and '
+            'available on your next run. Your item pool always includes Banana of Friendship, Muffle and '
             'Spare Paper. Open Items on the main menu to view the catalogue and switch unlocked optional items '
             'off before your next run.'
             '\n\n'
@@ -5783,10 +5790,10 @@ class HowToPlayPage(QWidget):
             'departures and events they actually see. Normal reveals initial arrivals; Hard keeps them hidden. '
             'End night when ready, including if you choose not to kill. Crime scenes close on later nights.'
             '\n\n'
-            'Room finds and inventory\nThe first time you enter each room during a run, choose one of three items '
+            'Nightly items and inventory\nAt the beginning of each night, choose one of three items '
             'or leave them all behind. Choosing or leaving is permanent. If your pool contains an alternative, '
             'you start with one slot reroll per run. Rerolls stay in the same tier. Keep your items for as long as you like, including the final '
-            "discussion. Move to a room to search it; returning does not give a second offer."
+            "discussion. Moving between rooms does not grant more items."
             '\n\n'
             'During discussion\nListen, pass, or interject with your own alibi. When someone directly addresses '
             'you, reply before passing or calling a vote. Choose To: Group or a living suspect; you can also '

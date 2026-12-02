@@ -40,7 +40,7 @@ class ItemRewardGameplayTests(unittest.TestCase):
         self.assertNotIn(held.item_id, offer.options)
         self.assertTrue(set(offer.options) <= set(pool))
         self.assertEqual(window.item_drafts.reward_debt, 0)
-        self.assertEqual(window.item_drafts.seen_rooms, frozenset())
+        self.assertEqual(window.item_drafts.seen_nights, frozenset())
         self.assertFalse(window.can_use_items())
         self.assertEqual(window.overlay_host.current_title, "Loan Shark")
         old_button = window._loan_page.take_buttons[0]

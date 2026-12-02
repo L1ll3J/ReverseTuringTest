@@ -29,6 +29,8 @@ class KnifeCleanupTests(unittest.TestCase):
     def start(self, *, normal=True):
         w = self.window
         w.show_room_allocations = normal
+        if w.item_drafts is None:
+            w.item_drafts = DraftState(w.player_owner_id, ("banana", "muffle", "spare_paper"))
         plan = {w.body_id(name): room for name, room in (
             ("Dave", "Attic"), ("Jerry", "Attic"), ("Hank", "Kitchen"),
             ("Owen", "Kitchen"), ("Debra", "Library")) if w.characters.get(name, {}).get("alive")}
@@ -41,7 +43,8 @@ class KnifeCleanupTests(unittest.TestCase):
             else:
                 w.selected_weapon = self.weapon("knife")
                 w.run_action_phase()
-        w.item_drafts = DraftState(w.player_owner_id, ("banana", "muffle", "spare_paper"))
+        if w.item_drafts is not None and w.item_drafts.pending_offer is not None:
+            w.skip_item_offer(w.item_drafts.pending_offer.offer_id)
         w.show()
         self.app.processEvents()
 
@@ -152,8 +155,8 @@ class KnifeCleanupTests(unittest.TestCase):
         self.assertEqual(tuple(self.window.rooms_visited), before)
         entered_at = self.window.tactical_night.time
         self.enter("Kitchen", accept=False)
-        self.assertEqual(self.window.item_drafts.pending_offer.room_id, "Kitchen")
-        self.window.draft_page.leave_button.click()
+        self.assertIsNone(self.window.item_drafts.pending_offer)
+        self.assertIsNone(self.window.draft_page)
         self.action("attack", "Hank")
         self.assertEqual([attack["target_label"] for attack in self.window.night_attacks], ["Dave", "Hank"])
         self.assertTrue(self.window.characters["Owen"]["alive"])
@@ -188,7 +191,7 @@ class KnifeCleanupTests(unittest.TestCase):
         self.assertFalse(self.window.player_alive)
         self.assertTrue(self.window.game_over)
         self.assertIsNone(self.window.draft_page)
-        self.assertNotIn("Cellar", self.window.item_drafts.seen_rooms)
+        self.assertEqual(self.window.item_drafts.seen_nights, {self.window.round_number})
         self.assertEqual(len(self.window.night_attacks), 1)
         self.assertIsNone(self.window.knife_choice_panel)
 
@@ -201,8 +204,7 @@ class KnifeCleanupTests(unittest.TestCase):
         self.enter("Cellar", accept=False)
         self.assertTrue(self.window.player_alive)
         self.assertFalse(self.window.item_rules.protection_armed)
-        self.assertIsNotNone(self.window.draft_page)
-        self.window.draft_page.leave_button.click()
+        self.assertIsNone(self.window.draft_page)
         self.assertEqual(len(self.window.night_attacks), 1)
         self.assertTrue(self.window.knife_used_bloodlust)
         self.assertIsNone(self.window.weapon_aftermath_panel)

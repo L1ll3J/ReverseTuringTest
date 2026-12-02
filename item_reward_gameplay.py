@@ -62,12 +62,12 @@ class ItemRewardGameplay:
                 for slot in range(len(offer.options))},
             body_font=self.interject_input.font(), title_font=self.speaker_font,
             heading="Choose a Legendary",
-            status_text=f"Accept one and forfeit two new-room rewards. Rerolls: {self.item_drafts.rerolls_remaining}.",
+            status_text=f"Accept one and forfeit two nightly rewards. Rerolls: {self.item_drafts.rerolls_remaining}.",
             leave_text="Decline the loan")
         page.help_button.hide()
         self._loan_page = page
         help_text = ("Only enabled, unlocked Legendaries in this run's frozen pool are offered. "
-                     "Accepting one forfeits your next two first-visit room rewards. "
+                     "Accepting one forfeits your next two nightly rewards. "
                      "Declining consumes Loan Shark but creates no debt.")
         host = self.overlay_host
         if host.current_page is None:
@@ -93,7 +93,7 @@ class ItemRewardGameplay:
             return
         self.record_history(
             f"You borrowed {ITEM_CATALOGUE[entry.item_id].name}. "
-            "Your next two new-room rewards repay the loan.", display=True)
+            "Your next two nightly rewards repay the loan.", display=True)
         self.trace_action("legendary_loan_accepted", offer_id=offer_id, entry=entry)
         self.queue_progress("legendary_loan_accepted")
         self.finish_loan_offer()

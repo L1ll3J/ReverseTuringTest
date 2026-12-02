@@ -201,6 +201,7 @@ class NightGameplay:
         clock = self.tactical_night
         if not clock.can_perform('move', room=room):
             return
+        self.retire_weapon_editors()
         self._tactical_busy = True
         action = clock.perform(uuid4().hex, 'move', room=room)
         old_room = self.night_arrivals.committed_room
@@ -250,7 +251,7 @@ class NightGameplay:
             fact = 'held no living guests' if has_corpse else 'was empty'
             self.record_history(f'At {clock.time}, the {room} {fact}.', display=True)
         self.trace_action('night_step', step=action)
-        self.offer_room_item(room, self.resume_tactical_night)
+        self.resume_tactical_night()
 
     def resume_tactical_night(self):
         if self.phase != 'action' or self.game_over:

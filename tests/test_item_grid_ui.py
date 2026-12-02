@@ -102,7 +102,7 @@ class ItemGridTests(unittest.TestCase):
 
     def test_room_card_and_reroll_actions_are_separate_native_keyboard_controls(self):
         take, reroll, leave = Mock(), Mock(), Mock()
-        page = InlineItemDraftPage(DraftOffer('receipt', 'Kitchen', ('banana', 'muffle', 'love_potion')),
+        page = InlineItemDraftPage(DraftOffer('receipt', '', ('banana', 'muffle', 'love_potion'), night_number=1),
                                    ITEM_CATALOGUE, take, reroll, leave, reroll_count=1,
                                    can_reroll={0: True, 1: False, 2: True}, picks_remaining=3)
         self.pages.append(page)
@@ -132,11 +132,11 @@ class ItemGridTests(unittest.TestCase):
         self.assertFalse(any(button.text() == 'Take' for button in page.take_buttons.values()))
 
     def test_reward_heading_uses_caller_text_without_changing_room_default(self):
-        for heading, expected in ((None, "Found in the Kitchen"), ("Choose a Legendary", "Choose a Legendary")):
+        for heading, expected in ((None, "Night 1: choose an item"), ("Choose a Legendary", "Choose a Legendary")):
             with self.subTest(heading=heading):
-                page = InlineItemDraftPage(DraftOffer("offer", "Kitchen", ("soul",)),
+                page = InlineItemDraftPage(DraftOffer("offer", "", ("soul",), night_number=1),
                                            ITEM_CATALOGUE, Mock(), Mock(), Mock(),
                                            reroll_count=0, can_reroll=False, heading=heading)
                 self.pages.append(page)
                 self.assertEqual(page.findChild(QLabel, "inlineItemHeading").text(), expected)
-                self.assertEqual(page.accessibleName(), heading or "Items found in Kitchen")
+                self.assertEqual(page.accessibleName(), heading or "Night 1 item offer")

@@ -190,7 +190,7 @@ class ItemDraftDialog(QDialog):
         self._skip = skip
         self._resolved = False
         layout = QVBoxLayout(self)
-        heading = QLabel(f"Your first visit to the {offer.room_id}")
+        heading = QLabel(f"Night {offer.night_number}: choose an item")
         heading.setWordWrap(True)
         layout.addWidget(heading)
         intro = QLabel("Take one item to keep for a later discussion, or leave them behind.")
@@ -487,7 +487,7 @@ class InventoryPage(QWidget):
 
 
 class InlineItemDraftPage(QWidget):
-    """Room reward content for an existing layout, with caller-owned draft rules.
+    """Night reward content for an existing layout, with caller-owned draft rules.
 
     Each page represents one immutable offer snapshot. Callbacks receive that
     exact offer ID and, for item actions, its slot index. The caller applies the
@@ -500,10 +500,10 @@ class InlineItemDraftPage(QWidget):
                  leave_text="Leave these behind"):
         super().__init__(parent)
         if not all(callable(callback) for callback in (on_take, on_reroll, on_leave)):
-            raise TypeError("Room rewards require take, reroll and leave callbacks")
+            raise TypeError("Item rewards require take, reroll and leave callbacks")
         self.setObjectName("inlineItemDraftPage")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setAccessibleName(heading or f"Items found in {offer.room_id}")
+        self.setAccessibleName(heading or f"Night {offer.night_number} item offer")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self._body_font = QFont(body_font if body_font is not None else
                                 QFontDatabase.systemFont(QFontDatabase.GeneralFont))
@@ -545,7 +545,7 @@ class InlineItemDraftPage(QWidget):
         rows.setSpacing(12)
         rows.addStretch()
         heading_row = QHBoxLayout()
-        title = self._label(heading or f"Found in the {offer.room_id}", self._title_font)
+        title = self._label(heading or f"Night {offer.night_number}: choose an item", self._title_font)
         title.setObjectName("inlineItemHeading")
         heading_font = QFont(self._title_font)
         if heading_font.pixelSize() > 0:
@@ -554,7 +554,7 @@ class InlineItemDraftPage(QWidget):
             heading_font.setPointSizeF(heading_font.pointSizeF() + 3)
         InventoryPage._font(title, heading_font)
         heading_row.addWidget(title, 1)
-        self.help_button = self._button("?", "inlineItemHelpToggle", "Help with room items")
+        self.help_button = self._button("?", "inlineItemHelpToggle", "Help with nightly items")
         self.help_button.setCheckable(True)
         heading_row.addWidget(self.help_button, 0, Qt.AlignTop)
         rows.addLayout(heading_row)
