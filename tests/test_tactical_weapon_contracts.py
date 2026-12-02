@@ -85,11 +85,11 @@ class TacticalWeaponContracts(unittest.TestCase):
     def texts(self, name, section="experiences"):
         return [record.text for record in self.window.characters[name][section]]
 
-    def test_bare_attack_costs_two_steps_and_cannot_repeat(self):
+    def test_bare_attack_costs_one_step_and_cannot_repeat(self):
         self.open_night()
         self.enter("Kitchen")
         self.action("attack", "Hank")
-        self.assertEqual(self.window.tactical_night.remaining, 3)
+        self.assertEqual(self.window.tactical_night.remaining, 4)
         self.assertFalse(self.window.characters["Hank"]["alive"])
         self.assertTrue(self.window.characters["Dave"]["alive"])
         self.assertFalse(self.window.night_action_buttons["attack"].isEnabled())
@@ -99,10 +99,10 @@ class TacticalWeaponContracts(unittest.TestCase):
         self.open_night("knife")
         self.enter("Kitchen")
         self.action("attack", "Hank")
-        self.assertEqual(self.window.tactical_night.remaining, 4)
+        self.assertEqual(self.window.tactical_night.remaining, 5)
         self.assertTrue(self.window.knife_used_bloodlust)
         self.action("cleanup")
-        self.assertEqual(self.window.tactical_night.remaining, 2)
+        self.assertEqual(self.window.tactical_night.remaining, 3)
         self.finish()
         self.assertFalse(self.window.knife_used_bloodlust)
         self.assertTrue(any("Alex kill Hank" in text for text in self.texts("Dave")))
@@ -119,9 +119,9 @@ class TacticalWeaponContracts(unittest.TestCase):
         self.enter(destination)
         self.action("attack", "Dave")
         self.assertEqual(self.window.tactical_night.attacks, 2)
-        self.assertEqual(self.window.tactical_night.remaining, 0)
+        self.assertEqual(self.window.tactical_night.remaining, 2)
         self.assertTrue(self.window.knife_used_bloodlust)
-        self.assertFalse(self.window.night_action_buttons["cleanup"].isEnabled())
+        self.assertTrue(self.window.night_action_buttons["cleanup"].isEnabled())
         self.finish()
         self.assertTrue(any("covered in blood" in event.text for event in self.window.public_events))
 
@@ -136,11 +136,11 @@ class TacticalWeaponContracts(unittest.TestCase):
         self.assertTrue(any("The library holds the answer." in event.text and "Hank" in event.text
                             for event in self.window.public_events))
 
-    def test_stopwatch_costs_three_steps_and_blurs_only_actual_witness(self):
+    def test_stopwatch_costs_two_steps_and_blurs_only_actual_witness(self):
         self.open_night("stopwatch")
         self.enter("Kitchen")
         self.action("attack", "Hank")
-        self.assertEqual(self.window.tactical_night.remaining, 2)
+        self.assertEqual(self.window.tactical_night.remaining, 3)
         self.assertTrue(any("details are blurred" in text for text in self.texts("Dave")))
         self.assertTrue(any("vouch for Alex" in text for text in self.texts("Dave", "dispositions")))
         self.assertFalse(any("vouch for Alex" in text for text in self.texts("Jerry", "dispositions")))

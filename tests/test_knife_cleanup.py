@@ -84,7 +84,7 @@ class KnifeCleanupTests(unittest.TestCase):
         self.action("attack", "Dave")
         self.assertTrue(self.window.knife_used_bloodlust)
         self.assertEqual(self.window.tactical_night.attacks, 1)
-        self.assertEqual(self.window.tactical_night.remaining, 4)
+        self.assertEqual(self.window.tactical_night.remaining, 5)
 
     def protect(self, name):
         self.conversation()
@@ -141,7 +141,7 @@ class KnifeCleanupTests(unittest.TestCase):
         self.first_kill()
         cleanup_at = self.window.tactical_night.time
         self.action("cleanup")
-        self.assertEqual(self.window.tactical_night.remaining, 2)
+        self.assertEqual(self.window.tactical_night.remaining, 3)
         self.assertFalse(self.window.knife_used_bloodlust)
         self.assertEqual(len(self.window.night_attacks), 1)
         self.finish()
@@ -180,7 +180,7 @@ class KnifeCleanupTests(unittest.TestCase):
         self.start(normal=False)
         self.first_kill()
         self.enter("Cellar")
-        self.assertEqual(self.window.tactical_night.remaining, 3)
+        self.assertEqual(self.window.tactical_night.remaining, 4)
         self.assertEqual(len(self.window.night_attacks), 1)
         self.assertEqual(self.window.rooms_visited, ["Attic", "Cellar"])
         self.assertTrue(self.window.room_buttons_widget.isVisible())
@@ -243,10 +243,10 @@ class KnifeCleanupTests(unittest.TestCase):
         self.assertTrue(self.window.characters["Dave"]["alive"])
         self.assertEqual([attack["killed"] for attack in self.window.night_attacks], [False, True])
         self.assertTrue(self.window.knife_used_bloodlust)
-        self.assertEqual(self.window.tactical_night.remaining, 2)
+        self.assertEqual(self.window.tactical_night.remaining, 4)
         self.action("cleanup")
         self.assertFalse(self.window.knife_used_bloodlust)
-        self.assertEqual(self.window.tactical_night.remaining, 0)
+        self.assertEqual(self.window.tactical_night.remaining, 2)
         self.finish()
 
     def test_guardian_prevented_second_attack_keeps_first_blood_and_consumes_allowance(self):
