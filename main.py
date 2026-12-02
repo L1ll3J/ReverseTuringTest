@@ -240,6 +240,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.minimum_to_call_vote = vote_conversation_minimum()
         self.public_events = []
         self.public_dialogue = []
+        self.public_history_order = 0
         self.npc_recall_public_event_start = 0
         self.npc_recall_dialogue_start = 0
         self.night_rooms = tuple(self.rooms)
@@ -1414,7 +1415,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def add_public_event(self, text, source="Detective", display=True):
         self.invalidate_prepared_turn("public_event", changed=True)
-        self.public_events.append(MemoryRecord(self.round_number, "public_event", text, source))
+        self.public_history_order += 1
+        self.public_events.append(MemoryRecord(
+            self.round_number, "public_event", text, source, self.public_history_order))
         self.trace.record("public_event", {"source": source, "round": self.round_number, "text": text})
         record = self.record_history(text, speaker="Detective" if source in ("Detective", "Photograph") else None)
         self.public_event_display_records.append(record)
@@ -1540,10 +1543,11 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         display_speaker = (self.display_actor(speaker) if perceived_speaker is None
                            or self.perceived_actor(speaker) == perceived_speaker else perceived_speaker)
         author = self.mind_id(speaker) if origin == "ordinary" and speaker in self.body_ids else None
-        line = DialogueLine(self.round_number, speaker, speech, addressee, author)
+        self.public_history_order += 1
+        line = DialogueLine(self.round_number, speaker, speech, addressee, author, self.public_history_order)
         self.public_dialogue.append(line)
         perception = DialogueLine(self.round_number, canonical_speaker, speech,
-                                  self.perceived_actor(addressee), author)
+                                  self.perceived_actor(addressee), author, self.public_history_order)
         self.dialogue_perceptions[id(line)] = (line, perception)
         self.last_speech_origin = (line, origin)
         if origin == "ordinary":
