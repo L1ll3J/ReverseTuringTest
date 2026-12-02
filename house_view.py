@@ -3,12 +3,27 @@
 from dataclasses import dataclass
 from typing import Iterable
 
+from house_routes import NODE_LABELS, canonical_route, route_edges
+
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion, QTransform
 from PyQt5.QtWidgets import QAbstractButton, QLabel, QVBoxLayout, QWidget
 
 
 ARTWORK_SIZE = (1122, 1402)
+# Artwork coordinates trace the front entrance, central stair and exterior steps.
+# These polylines illustrate the canonical tree; they do not define connectivity.
+ROUTE_EDGE_POINTS = {
+    ("outside", "entrance_hall"): ((520, 1220), (520, 1090)),
+    ("outside", "cellar"): ((520, 1220), (720, 1220), (1050, 1195),
+                            (1050, 1130), (1015, 1060), (930, 1095), (820, 1095)),
+    ("entrance_hall", "basement"): ((520, 1090), (350, 1090)),
+    ("entrance_hall", "upstairs_landing"): ((520, 1090), (520, 870)),
+    ("upstairs_landing", "kitchen"): ((520, 870), (350, 870)),
+    ("upstairs_landing", "library"): ((520, 870), (700, 870)),
+    ("upstairs_landing", "attic_stairs"): ((520, 870), (465, 835), (465, 800), (575, 690)),
+    ("attic_stairs", "attic"): ((575, 690), (575, 580)),
+}
 ROOM_LABELS = {
     "attic": "Attic", "kitchen": "Kitchen", "library": "Library",
     "basement": "Basement", "cellar": "Cellar",
@@ -155,20 +170,24 @@ class RoomButton(QAbstractButton):
     def enterEvent(self, event):
         self.hovered = True
         self.owner._show_observation(self.room_id)
+        self.owner._refresh_route_preview()
         self.update()
         super().enterEvent(event)
 
     def leaveEvent(self, event):
         self.hovered = False
+        self.owner._refresh_route_preview()
         self.update()
         super().leaveEvent(event)
 
     def focusInEvent(self, event):
         self.owner._show_observation(self.room_id)
+        self.owner._refresh_route_preview()
         self.update()
         super().focusInEvent(event)
 
     def focusOutEvent(self, event):
+        self.owner._refresh_route_preview()
         self.update()
         super().focusOutEvent(event)
 
@@ -248,6 +267,8 @@ class HouseView(QWidget):
         self.observations = {record.room_id: record for record in unknown_observations()}
         self.selected_room = None
         self.info_room = None
+        self.current_location = None
+        self.route_preview = ()
         self.image_rect = QRectF()
         self.image_transform = QTransform()
         self.buttons = {room_id: RoomButton(room_id, self) for room_id in ROOM_LABELS}
@@ -273,6 +294,13 @@ class HouseView(QWidget):
         self.info_body.setStyleSheet(_font_style(body_font) + "color:#bcbcbc; background:#000;")
         layout.addWidget(self.info_title)
         layout.addWidget(self.info_body)
+        self.route_caption = QLabel()
+        self.route_caption.setTextFormat(Qt.PlainText)
+        self.route_caption.setWordWrap(True)
+        self.route_caption.setFont(body_font)
+        self.route_caption.setStyleSheet(_font_style(body_font) + "color:#ddd; background:#000;")
+        self.route_caption.hide()
+        layout.addWidget(self.route_caption)
         self.set_observations(unknown_observations())
 
     def set_observations(self, records: Iterable[RoomObservation]):
@@ -290,15 +318,57 @@ class HouseView(QWidget):
             button.update()
         if self.info_room is not None:
             self._show_observation(self.info_room)
+        self._refresh_route_preview()
         self._layout_scene()
 
     def reset_observations(self, records):
         """Discard the previous night's selection and detail before projecting."""
         self.selected_room = None
         self.info_room = None
+        for button in self.buttons.values():
+            button.hovered = False
+            button.clearFocus()
+        self.route_preview = ()
+        self.route_caption.clear()
+        self.route_caption.hide()
         self.info_title.setText("ROOMS")
         self.info_body.setText("Point at a room\nor use Tab and the arrows.")
         self.set_observations(records)
+
+    def set_current_location(self, node_id: str | None):
+        """Accept only a caller-supplied public location, without applying a move."""
+        if node_id is not None and node_id not in NODE_LABELS:
+            raise ValueError("Unknown house location")
+        self.current_location = node_id
+        self._refresh_route_preview()
+
+    def _refresh_route_preview(self):
+        hovered = next((room for room, button in self.buttons.items()
+                        if button.hovered and button.isEnabled()), None)
+        focused = next((room for room, button in self.buttons.items()
+                        if button.hasFocus() and button.isEnabled()), None)
+        target = hovered or focused
+        if target is not None and target != self.info_room:
+            self._show_observation(target)
+        self.route_preview = (canonical_route(self.current_location, target)
+                              if target and self.current_location is not None else ())
+        if self.route_preview:
+            caption = "You are here." if len(self.route_preview) == 1 else (
+                "Route: " + " > ".join(NODE_LABELS[node] for node in self.route_preview))
+            self.route_caption.setText(caption)
+            self.route_caption.show()
+        else:
+            self.route_caption.clear()
+            self.route_caption.hide()
+        self._place_info()
+        self.update()
+
+    def hideEvent(self, event):
+        for button in self.buttons.values():
+            button.hovered = False
+            button.clearFocus()
+        self._refresh_route_preview()
+        super().hideEvent(event)
 
     def _show_observation(self, room_id):
         self.info_room = room_id
@@ -378,3 +448,17 @@ class HouseView(QWidget):
         p.fillRect(self.rect(), Qt.black)
         p.setRenderHint(QPainter.SmoothPixmapTransform, False)
         p.drawPixmap(self.image_rect, self.artwork, QRectF(self.artwork.rect()))
+        if len(self.route_preview) > 1:
+            path = QPainterPath()
+            for edge in route_edges(self.route_preview):
+                points = ROUTE_EDGE_POINTS.get(edge)
+                if points is None:
+                    points = tuple(reversed(ROUTE_EDGE_POINTS[edge[::-1]]))
+                path.moveTo(self.image_transform.map(QPointF(*points[0])))
+                for point in points[1:]:
+                    path.lineTo(self.image_transform.map(QPointF(*point)))
+            # A dark underlay keeps the restrained monochrome route legible on stone.
+            p.setPen(QPen(QColor(0, 0, 0, 170), 5, Qt.SolidLine, Qt.SquareCap))
+            p.drawPath(path)
+            p.setPen(QPen(QColor(255, 255, 255, 115), 2, Qt.SolidLine, Qt.SquareCap))
+            p.drawPath(path)
