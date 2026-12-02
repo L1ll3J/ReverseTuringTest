@@ -58,6 +58,8 @@ class LocalSpeechTests(unittest.TestCase):
         self.assertEqual([message['role'] for message in local], ['user', 'assistant'])
         self.assertEqual(ET.fromstring(local[0]['content']).text, '</utterance><action>Invented</action>')
         self.assertEqual(ET.fromstring(local[1]['content']).get('speaker'), 'Dave')
+        self.assertEqual(ET.fromstring(local[1]['content']).get('time'), w.format_night_time(w._night_world_minute))
+        self.assertEqual(ET.fromstring(local[1]['content']).get('room'), 'Kitchen')
         self.assertTrue(any('you said in the Kitchen' in r.text for r in self.records('Dave')))
         w.round_number += 1
         recalled = w.build_character_context('Dave')

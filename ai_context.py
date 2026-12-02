@@ -5,6 +5,8 @@ from enum import Enum
 from typing import Mapping
 from xml.etree import ElementTree as ET
 
+from night_time import format_night_time, validate_night_minute
+
 
 @dataclass(frozen=True)
 class MemoryRecord:
@@ -44,9 +46,15 @@ class DialogueLine:
     addressee: str | None = None
     speaker_mind_id: str | None = None
     public_order: int | None = None
+    minute: int | None = None
+    room: str | None = None
 
     def __post_init__(self):
         _validate_public_order(self.public_order)
+        if self.minute is not None:
+            validate_night_minute(self.minute)
+        if self.room is not None and (not isinstance(self.room, str) or not self.room.strip()):
+            raise ValueError("A dialogue location requires a nonempty name")
         if self.speaker_mind_id is not None and (
                 not isinstance(self.speaker_mind_id, str) or not self.speaker_mind_id.strip()):
             raise ValueError("A dialogue author requires a nonempty mind identifier")
@@ -186,6 +194,10 @@ def _utterance(line: DialogueLine) -> ET.Element:
     attributes = {"round": str(line.round_number), "speaker": line.speaker}
     if line.addressee is not None:
         attributes["addressee"] = line.addressee
+    if line.minute is not None:
+        attributes["time"] = format_night_time(line.minute)
+    if line.room is not None:
+        attributes["room"] = line.room
     element = ET.Element("utterance", attributes)
     element.text = line.text
     return element

@@ -416,7 +416,7 @@ class NightBehavior:
         place = room or 'outside of the house'
         self.public_history_order += 1
         line = DialogueLine(self.round_number, name, utterance, speaker_mind_id=mind,
-                            public_order=self.public_history_order)
+                            public_order=self.public_history_order, minute=minute, room=room or "Outside")
         local = getattr(self, '_night_local_dialogue', None)
         if local is None:
             self._night_local_dialogue = local = {}
