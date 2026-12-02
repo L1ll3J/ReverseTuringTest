@@ -11,12 +11,12 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PyQt5.QtCore import QCoreApplication, QEvent, Qt
-from PyQt5.QtGui import QFont
+from PyQt5.QtGui import QColor, QFont, QPalette
 from PyQt5.QtWidgets import QApplication, QLabel
 
 from content import UNLOCK_GOALS
 from item_catalogue_ui import ItemCataloguePanel
-from item_ui import InlineItemDraftPage, InventoryPage
+from item_ui import InlineItemDraftPage, InventoryPage, RARITY_COLORS
 from items import DraftOffer, InventoryEntry, ITEM_CATALOGUE, RARITY_WEIGHTS
 from progression import ProfileSnapshot
 from rarity import RARITY_NAMES, rarity_name
@@ -91,6 +91,32 @@ class RarityPresentationTests(unittest.TestCase):
         weapon = UnlockPage(UnlockPresentation("bare", "Weapon", "Bare Hands", "Effect.", ""), Mock())
         self.widgets.append(weapon)
         self.assertEqual(weapon.findChild(QLabel, "unlockCategory").text(), "Weapon")
+
+    def test_unlock_explains_the_completed_challenge_and_rarity_colour(self):
+        for item_id in ('thunder_bottle', 'presidential_decree', 'backwards_crown'):
+            with self.subTest(item=item_id):
+                presentation = unlock_presentation(item_id, (), ITEM_CATALOGUE)
+                page = UnlockPage(presentation, Mock(), body_font=self.body, title_font=self.title)
+                self.widgets.append(page)
+                page.resize(620, 520)
+                page.show()
+                self.app.processEvents()
+                self.assertEqual(presentation.unlock_goal, UNLOCK_GOALS[item_id])
+                self.assertEqual(page.challenge_label.text(), UNLOCK_GOALS[item_id])
+                self.assertEqual(page.findChild(QLabel, 'unlockChallengeHeading').text(), 'Challenge completed')
+                self.assertNotEqual(page.challenge_label.parent(), page.effect_label.parent())
+                status = page.findChild(QLabel, 'unlockAvailability')
+                self.assertNotEqual(status.parent(), page.challenge_label.parent())
+                self.assertNotEqual(status.parent(), page.effect_label.parent())
+                self.assertEqual(page.challenge_label.textFormat(), Qt.PlainText)
+                expected = QColor(RARITY_COLORS[presentation.rarity])
+                self.assertEqual(page.name_label.palette().color(QPalette.WindowText), expected)
+                self.assertEqual(page.sprite.accent, expected)
+                self.assertEqual(page.scroll.horizontalScrollBar().maximum(), 0)
+                self.assertTrue(page.rect().contains(page.continue_button.geometry()))
+        weapon = unlock_presentation('knife', ({'id': 'knife', 'name': 'Knife',
+            'desc': 'Effect.', 'image': ''},), {})
+        self.assertEqual(weapon.unlock_goal, UNLOCK_GOALS['knife'])
 
     def test_reward_footer_and_reroll_explain_the_same_named_rarity(self):
         for item_id, name in self.cases:
