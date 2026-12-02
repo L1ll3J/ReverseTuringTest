@@ -549,6 +549,8 @@ class ItemIntegrationTests(unittest.TestCase):
                     boxes[-1].setCurrentText("Jerry" if weapon_id == "blackmagic" else "Cellar")
                 save = next(button for button in editor.findChildren(QPushButton) if button.text() == "Save")
                 before = configuration()
+                close = next(button for button in editor.findChildren(QPushButton) if button.text() == "X")
+                QTest.mouseClick(close, Qt.LeftButton)
                 QTest.mouseClick(self.window.room_buttons["Basement"], Qt.LeftButton)
                 offer = self.window.item_drafts.pending_offer
                 self.assertIsNone(offer)

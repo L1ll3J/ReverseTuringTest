@@ -150,6 +150,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.show_room_allocations = True  # Track mode for room allocation display
         self.active_workers = []
         self._preparation_pipelines = {}
+        self._night_movement_timer = QTimer(self)
+        self._night_movement_timer.setSingleShot(True)
+        self._night_movement_timer.timeout.connect(self.dispatch_deferred_night_movement)
         self.reset_run_state()
         self.trace = self.new_run_trace()
         self.development_trace_notice.connect(self.show_development_trace_notice)
@@ -208,6 +211,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def reset_run_state(self):
         """Start a clean run while retaining the window and session services."""
+        self._night_movement_timer.stop()
+        self._night_movement_resume_run = None
         self.player_name = ""
         self.characters = {}
         self.rooms = ["Attic", "Kitchen", "Library", "Basement", "Cellar"]
@@ -1443,9 +1448,16 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         elif title == "Menu":
             self._esc_overlay = None
             self._esc_sound_btn = None
-        if title in {'Inventory', 'Transcript', 'How to Play', 'Menu'}:
-            run = self.run_id
-            QTimer.singleShot(0, lambda: self.drain_night_movement_intent() if self.run_id == run else None)
+        if (title in {'Inventory', 'Transcript', 'How to Play', 'Menu'}
+                and self.phase == 'action' and not self.game_over
+                and self.night_movement_intents.pending is not None):
+            self._night_movement_resume_run = self.run_id
+            self._night_movement_timer.start(0)
+
+    def dispatch_deferred_night_movement(self):
+        run, self._night_movement_resume_run = self._night_movement_resume_run, None
+        if run == self.run_id and self.phase == 'action' and not self.game_over:
+            self.drain_night_movement_intent()
 
     def add_public_event(self, text, source="Detective", display=True):
         self.invalidate_prepared_turn("public_event", changed=True)
@@ -1750,6 +1762,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.collect_ai_vote(character, vote)
 
     def closeEvent(self, event):
+        self._night_movement_timer.stop()
+        self._night_movement_resume_run = None
         restarting = self.phase == "restarting"
         if not restarting:
             self.save_player_name_preference()

@@ -6,7 +6,9 @@ from time import monotonic
 from ai_runtime import AIRequestError
 from unittest.mock import patch
 
+from PyQt5 import sip
 from PyQt5.QtTest import QTest
+import main as game
 
 import test_item_integration as fixtures
 import test_night_arrivals_integration as arrivals
@@ -189,6 +191,28 @@ class NightMovementIntentTests(unittest.TestCase):
         w.ai_busy = False
         w.update_inventory_button()
         self.assertFalse(page.use_buttons[entry.instance_id].isEnabled())
+
+    def test_deferred_drain_cannot_run_after_native_window_destruction(self):
+        # A Python closure can outlive its wrapped QWidget. Deferred movement
+        # must instead share the native owner's lifetime.
+        other = game.GameWindow()
+        other.phase = 'action'
+        other.night_movement_intents.offer('Library', ())
+        calls = []
+        with patch.object(other, 'drain_night_movement_intent', side_effect=lambda: calls.append('drain')):
+            other.overlay_page_closed('Transcript')
+            sip.delete(other)
+            QTest.qWait(5)
+        self.assertEqual(calls, [])
+
+    def test_reset_invalidates_deferred_drain_before_next_run(self):
+        w, pending, settle = self.hold_move()
+        w.tactical_move('Library')
+        with patch.object(w, 'drain_night_movement_intent') as drain:
+            w.overlay_page_closed('Transcript')
+            w.reset_run_state()
+            QTest.qWait(5)
+        drain.assert_not_called()
 
     def test_retry_blocks_dispatch_and_reset_clears_slot(self):
         w, pending, settle = self.hold_move()
