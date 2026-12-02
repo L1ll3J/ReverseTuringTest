@@ -155,16 +155,18 @@ class RuntimeRegressionTests(unittest.TestCase):
         with patch.object(self.window.profile_store, "set_item_enabled") as toggle:
             for _ in range(2):
                 self.window.items_tab_button.click()
-                self.assertIn("guardian_angel", self.window.item_catalogue.checkboxes)
+                self.assertNotIn("guardian_angel", self.window.item_catalogue.checkboxes)
+                self.assertIn("guardian_angel", self.window.item_catalogue.cards)
+                self.assertIn("guardian_angel", self.window.profile_store.item_pool())
                 self.window.play_tab_button.click()
         toggle.assert_not_called()
         self.assertEqual(self.window.profile_store.path.read_bytes(), original)
 
     def test_item_menu_pool_toggle_persists_then_freezes_at_run_start(self):
-        self.window.profile_store.record(ProgressEvent("earlier", 1, "coin_survived_run_alive"))
+        self.window.profile_store.record(ProgressEvent("earlier", 1, "tea_and_thunder_same_night"))
         self.window.items_tab_button.click()
-        self.window.item_catalogue.checkboxes["guardian_angel"].setChecked(False)
-        self.assertIn("guardian_angel", self.window.profile_store.read().disabled_items)
+        self.window.item_catalogue.checkboxes["borrowed_time"].setChecked(False)
+        self.assertIn("borrowed_time", self.window.profile_store.read().disabled_items)
         self.window.play_tab_button.click()
         self.window.player_name_input.setText("Alex")
         self.window.start_button.click()
@@ -179,35 +181,35 @@ class RuntimeRegressionTests(unittest.TestCase):
         bare = next(weapon for weapon in self.window.weapons if weapon["id"] == "bare")
         self.window.select_weapon_and_start(bare)
         self.assertEqual(self.window.phase, "action")
-        self.assertNotIn("guardian_angel", self.window.run_item_pool)
-        self.window.profile_store.set_item_enabled("guardian_angel", True)
-        self.assertNotIn("guardian_angel", self.window.item_drafts.eligible_item_ids)
+        self.assertNotIn("borrowed_time", self.window.run_item_pool)
+        self.window.profile_store.set_item_enabled("borrowed_time", True)
+        self.assertNotIn("borrowed_time", self.window.item_drafts.eligible_item_ids)
         with self.assertRaises(ProfileError):
-            self.window.set_menu_item_enabled("guardian_angel", False)
-        self.assertNotIn("guardian_angel", self.window.profile_store.read().disabled_items)
+            self.window.set_menu_item_enabled("borrowed_time", False)
+        self.assertNotIn("borrowed_time", self.window.profile_store.read().disabled_items)
         self.window.items_tab_button.click()
         self.assertFalse(self.window.menu_widget.isVisible())
         self.assertEqual(self.window.phase, "action")
 
     def test_item_menu_save_failure_preserves_checkbox_and_shows_error_on_items_page(self):
-        self.window.profile_store.record(ProgressEvent("earlier", 1, "coin_survived_run_alive"))
+        self.window.profile_store.record(ProgressEvent("earlier", 1, "tea_and_thunder_same_night"))
         self.window.items_tab_button.click()
         original = self.window.profile_store.path.read_bytes()
         with patch.object(self.window.profile_store, "set_item_enabled", side_effect=ProfileError("Disk is unavailable.")):
-            self.window.item_catalogue.checkboxes["guardian_angel"].setChecked(False)
-        self.assertTrue(self.window.item_catalogue.checkboxes["guardian_angel"].isChecked())
+            self.window.item_catalogue.checkboxes["borrowed_time"].setChecked(False)
+        self.assertTrue(self.window.item_catalogue.checkboxes["borrowed_time"].isChecked())
         self.assertIs(self.window.menu_stack.currentWidget(), self.window.item_catalogue_page)
         self.assertTrue(self.window.progress_notice.isVisible())
         self.assertIn("Disk is unavailable", self.window.progress_notice.text())
         self.assertTrue(self.window.item_catalogue.error_label.isVisible())
         self.assertEqual(self.window.profile_store.path.read_bytes(), original)
-        self.window.item_catalogue.checkboxes["guardian_angel"].setChecked(False)
-        self.assertFalse(self.window.item_catalogue.checkboxes["guardian_angel"].isChecked())
+        self.window.item_catalogue.checkboxes["borrowed_time"].setChecked(False)
+        self.assertFalse(self.window.item_catalogue.checkboxes["borrowed_time"].isChecked())
         self.assertTrue(self.window.progress_retry_button.isHidden())
         self.assertTrue(self.window.item_catalogue.error_label.isHidden())
 
     def test_items_page_load_error_preserves_corrupt_file_and_retry_refreshes_same_page(self):
-        self.window.profile_store.record(ProgressEvent("earlier", 1, "coin_survived_run_alive"))
+        self.window.profile_store.record(ProgressEvent("earlier", 1, "tea_and_thunder_same_night"))
         original = self.window.profile_store.path.read_bytes()
         self.window.profile_store.path.write_bytes(b"broken profile")
         self.window.items_tab_button.click()
@@ -223,7 +225,7 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.window.progress_retry_button.click()
         self.assertTrue(self.window.progress_retry_button.isHidden())
         self.assertIs(self.window.menu_stack.currentWidget(), self.window.item_catalogue_page)
-        self.assertIn("guardian_angel", self.window.item_catalogue.checkboxes)
+        self.assertIn("borrowed_time", self.window.item_catalogue.checkboxes)
         self.assertEqual(self.window.profile_store.path.read_bytes(), original)
 
     def test_blank_name_error_remains_visible_on_start_screen(self):

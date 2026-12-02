@@ -61,7 +61,9 @@ class RarityPresentationTests(unittest.TestCase):
         for item_id, name in self.cases:
             with self.subTest(item=item_id):
                 panel._inspect(item_id)
-                self.assertTrue(panel.detail_status.text().startswith(name + " / "))
+                self.assertEqual(panel.detail_status.text(), name)
+                self.assertTrue(panel.detail_status.isVisible())
+                self.assertNotIn("Default", panel.detail_status.text())
                 self.assertTrue(panel.cards[item_id].accessibleDescription().startswith(name + " tier."))
                 self.assertNotIn(ITEM_CATALOGUE[item_id].rarity.capitalize() + " /", panel.detail_status.text())
 
