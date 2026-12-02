@@ -1013,6 +1013,8 @@ class ItemIntegrationTests(unittest.TestCase):
         old_statement = self.window.public_dialogue[-1]
         self.window.phase = "weapon_select"
         self.night("voodoo", settled=True)
+        while isinstance(self.window.overlay_host.current_page, game.UnlockPage):
+            self.window.overlay_host.current_page.continue_button.click()
         self.window.choose_room("Attic")
         self.settle_offer()
         self.attack("Dave")
@@ -1221,6 +1223,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.give("banana", "Jerry")
         self.window.phase = "weapon_select"
         self.night(settled=True)
+        while isinstance(self.window.overlay_host.current_page, game.UnlockPage):
+            self.window.overlay_host.current_page.continue_button.click()
         for name in ("Hank", "Owen", "Debra"):
             self.window.characters[name]["alive"] = False
         self.window.choose_room("Attic")
