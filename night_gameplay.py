@@ -1,7 +1,7 @@
 """Clock-driven night adapter. Rules own costs; this adapter projects actual perceptions."""
 from uuid import uuid4
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer, QSize
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QGridLayout, QScrollArea, QFrame, QPushButton, QLabel, QSizePolicy
 
 from ai_context import MemoryRecord
@@ -14,6 +14,28 @@ from night_reply_gameplay import NightReplyGameplay
 from night_perceptions import SoundKind, weapon_sound_kind
 from night_time import format_night_time
 from house_routes import node_id, room_observation_name
+
+
+class NightDecisionScroll(QScrollArea):
+    """Prefer the current controls' height while permitting a smaller window."""
+    def __init__(self):
+        super().__init__()
+        self.preferred_height = 0
+        self.setMinimumHeight(0)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+
+    def sizeHint(self):
+        return QSize(super().sizeHint().width(), self.preferred_height)
+
+    def minimumSizeHint(self):
+        return QSize(0, 0)
+
+    def set_preferred_height(self, height):
+        if height == self.preferred_height:
+            return
+        self.preferred_height = height
+        self.setMaximumHeight(height)
+        self.updateGeometry()
 
 
 class NightGameplay(NightReplyGameplay):
@@ -40,7 +62,7 @@ class NightGameplay(NightReplyGameplay):
 
     def ensure_night_decision_area(self):
         if not hasattr(self, 'night_decision_scroll'):
-            self.night_decision_scroll = QScrollArea()
+            self.night_decision_scroll = NightDecisionScroll()
             self.night_decision_scroll.setObjectName('nightDecisionArea')
             self.night_decision_scroll.setWidgetResizable(True)
             self.night_decision_scroll.setFrameShape(QFrame.NoFrame)
@@ -53,6 +75,11 @@ class NightGameplay(NightReplyGameplay):
             self.night_decision_layout.setSpacing(6)
             self.night_decision_scroll.setWidget(contents)
             self.house_timeline_layout.addWidget(self.night_decision_scroll)
+            self.house_timeline_layout.addStretch(1)
+            self._night_decision_resize_timer = QTimer(self)
+            self._night_decision_resize_timer.setSingleShot(True)
+            self._night_decision_resize_timer.timeout.connect(self.resize_night_decisions)
+            self.message_log.editor.document().contentsChanged.connect(self.schedule_night_decision_layout)
             self.arrival_controls.layout().removeWidget(self.arrival_clock)
             self.house_sidebar_layout.insertWidget(0, self.arrival_clock)
             self.house_sidebar_layout.removeWidget(self.arrival_controls)
@@ -67,14 +94,29 @@ class NightGameplay(NightReplyGameplay):
         self.night_decision_scroll.show()
         self.inventory_button.hide()
 
+    def schedule_night_decision_layout(self):
+        if (self.phase == 'action' and hasattr(self, '_night_decision_resize_timer')
+                and not self._night_decision_resize_timer.isActive()):
+            self._night_decision_resize_timer.start(0)
+
     def resize_night_decisions(self):
-        if not hasattr(self, 'night_decision_scroll'):
+        if self.phase != 'action' or not hasattr(self, 'night_decision_scroll'):
             return
         self.night_decision_layout.activate()
+        minimum_log = 120
         desired = self.night_decision_layout.sizeHint().height() + 2
-        available = max(180, self.room_buttons_widget.height() - self.message_log.minimumHeight() - 40)
-        self.night_decision_scroll.setFixedHeight(min(desired, available, max(200, min(500, int(self.height() * .56)))))
-        self.message_log.setMinimumHeight(120 if self.height() < 720 else 220)
+        available = max(180, self.room_buttons_widget.height() - minimum_log - 40)
+        decision_height = min(desired, available, 500)
+        self.night_decision_scroll.set_preferred_height(decision_height)
+        self.night_decision_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarAlwaysOff if decision_height >= desired else Qt.ScrollBarAsNeeded)
+        available_log = max(minimum_log, self.room_buttons_widget.height() - decision_height - 40)
+        document_height = int(self.message_log.editor.document().size().height()) + 8
+        toolbar_height = self.message_log.layout().itemAt(1).sizeHint().height()
+        self.message_log.set_height_hint(max(minimum_log,
+            min(available_log, document_height + toolbar_height)))
+        self.house_timeline_layout.invalidate()
+        self.house_timeline_layout.activate()
 
     def start_tactical_night(self):
         self.tactical_night = TacticalNight(self.round_number,
@@ -332,7 +374,7 @@ class NightGameplay(NightReplyGameplay):
             self.night_buttons_layout.removeWidget(button)
             self.night_buttons_layout.addWidget(button, index // 2, index % 2)
         needs_target = any(not self.night_action_buttons[kind].isHidden()
-                           for kind in ('attack', 'bonus_attack', 'socialize'))
+                           for kind in ('attack', 'bonus_attack'))
         self.night_target.setVisible(bool(occupants) and needs_target)
         controls = weapon == 'blackmagic' and not self.night_action_buttons['attack'].isHidden()
         self.night_controlled.setVisible(controls)
@@ -460,6 +502,8 @@ class NightGameplay(NightReplyGameplay):
         clock = self.tactical_night
         deadline = self.night_arrivals.deadline_minute
         choice = self.night_wait_choice.currentData()
+        if not isinstance(choice, str):
+            return None
         if choice == 'next':
             if clock.location is not None:
                 return None
@@ -472,7 +516,10 @@ class NightGameplay(NightReplyGameplay):
         elif choice == 'bedtime':
             target = deadline
         else:
-            target = clock.minute + int(choice)
+            try:
+                target = clock.minute + int(choice)
+            except ValueError:
+                return None
         return min(deadline, target) if target > clock.minute else None
 
     def advance_night_world(self, until, continuation=None):

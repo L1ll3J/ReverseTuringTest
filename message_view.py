@@ -93,7 +93,18 @@ class MessageLog(QWidget):
     reveal_finished = pyqtSignal(str)
 
     def sizeHint(self):
-        return QSize(1280, super().sizeHint().height())
+        height = getattr(self, '_height_hint', None)
+        return QSize(1280, super().sizeHint().height() if height is None else height)
+
+    def set_height_hint(self, height):
+        """Prefer a bounded reading height without raising the window minimum."""
+        if height is not None and (type(height) is not int or height < 0):
+            raise ValueError("A reading height must be a nonnegative integer or None")
+        if getattr(self, '_height_hint', None) == height:
+            return
+        self._height_hint = height
+        self.setMaximumHeight(16777215 if height is None else height)
+        self.updateGeometry()
 
     def __init__(self, editor: QTextEdit, *, body_font=None, speaker_font=None,
                  name_format: Callable[[DisplayRecord], QTextCharFormat] | None = None,

@@ -2488,16 +2488,18 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         in_sidebar = self.message_log.parentWidget() is self.house_timeline
         if compact and not in_sidebar:
             self.layout.removeWidget(self.message_log)
-            self.house_timeline_layout.insertWidget(1, self.message_log, 1)
+            self.house_timeline_layout.insertWidget(1, self.message_log, 0)
         elif not compact and in_sidebar:
             self.house_timeline_layout.removeWidget(self.message_log)
             self.layout.insertWidget(self.layout.indexOf(self.conversation_stage) + 1,
                                      self.message_log, 1, Qt.AlignHCenter)
         self.house_timeline.setVisible(compact)
         self.message_log.set_event_grouping(compact)
-        self.message_log.setMinimumHeight((120 if self.height() < 720 else 220) if compact else 0)
+        self.message_log.setMinimumHeight(120 if compact else 0)
         if hasattr(self, 'night_decision_scroll'):
             self.night_decision_scroll.setVisible(compact)
+        if not compact:
+            self.message_log.set_height_hint(None)
         if not compact and self.phase == 'conversation':
             self.inventory_button.show()
         self.message_log.setMaximumHeight(16777215)

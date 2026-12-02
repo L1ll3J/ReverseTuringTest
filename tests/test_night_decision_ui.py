@@ -30,6 +30,19 @@ class NightDecisionUITests(unittest.TestCase):
         self.assertGreaterEqual(w.night_wait_choice.findData('next'), 0)
         self.assertEqual(w.night_wait_choice.currentData(), '15')
 
+    def test_transient_empty_or_unknown_wait_selection_is_safe_and_recoverable(self):
+        w = self.opening()
+        w.night_wait_choice.setCurrentIndex(-1)
+        self.assertIsNone(w.selected_wait_minute())
+        self.assertFalse(w.loiter_button.isEnabled())
+        w.night_wait_choice.addItem('Unknown choice', 'not-a-time')
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.count() - 1)
+        self.assertIsNone(w.selected_wait_minute())
+        self.assertFalse(w.loiter_button.isEnabled())
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('5'))
+        self.assertTrue(w.loiter_button.isEnabled())
+        self.assertGreater(w.selected_wait_minute(), w.tactical_night.minute)
+
     def test_last_pending_departure_removes_next_and_keeps_timed_wait_available(self):
         w = self.opening()
         for _ in range(10):
@@ -54,10 +67,40 @@ class NightDecisionUITests(unittest.TestCase):
         w.night_target.setCurrentIndex(w.night_target.findData(w.body_id('Hank')))
         w.night_action_buttons['attack'].click()
         self.assertFalse(w.characters['Hank']['alive'])
+        arrivals.dismiss_unlocks(self)
+        w.tactical_move('Library')
+        self.assertTrue(w.characters['Debra']['alive'])
+        self.assertGreater(w.night_target.count(), 0)
         self.assertTrue(w.night_action_buttons['attack'].isHidden())
         self.assertTrue(w.night_target.isHidden())
         self.assertTrue(w.night_controlled.isHidden())
         self.assertTrue(w.night_target_label.isHidden())
+
+    def test_love_group_action_has_no_unused_target_selector(self):
+        self.open_night(initial_count=3, settled=True)
+        w = self.window
+        w.selected_weapon = self.weapon('love')
+        w.tactical_move('Kitchen')
+        self.assertFalse(w.night_action_buttons['socialize'].isHidden())
+        self.assertTrue(w.night_target.isHidden())
+        w.night_action_buttons['socialize'].click()
+        for name in ('Hank', 'Dave'):
+            self.assertTrue(any('feel warmly' in record.text for record in w.characters[name]['dispositions']))
+        self.assertTrue(w.night_target.isHidden())
+
+    def test_earned_basic_bonus_keeps_a_real_target_selector_after_weapon_is_spent(self):
+        self.test_spent_stopwatch_attack_hides_unused_target_selector()
+        w = self.window
+        w.item_rules._bonus_actions = 1
+        w.item_rules._bonus_action_day = w.round_number
+        w.refresh_night_actions()
+        self.assertFalse(w.night_action_buttons['bonus_attack'].isHidden())
+        self.assertFalse(w.night_target.isHidden())
+        w.night_target.setCurrentIndex(w.night_target.findData(w.body_id('Debra')))
+        before = w.tactical_night.remaining
+        w.night_action_buttons['bonus_attack'].click()
+        self.assertFalse(w.characters['Debra']['alive'])
+        self.assertEqual(w.tactical_night.remaining, before)
 
     def use_targeted_inventory_item_during_question(self, item_id):
         w, minute = self.fleeing_question()
@@ -101,12 +144,41 @@ class NightDecisionUITests(unittest.TestCase):
         self.assertTrue(w.item_rules.is_muffled(target_body))
         self.assertTrue(w.player_alive)
 
+    def test_short_log_and_choices_stay_together_and_long_log_keeps_its_reading_position(self):
+        w, _ = self.fleeing_question()
+        w.resize(2560, 1440)
+        self.app.processEvents()
+        log_bottom = w.message_log.mapTo(w.house_timeline, QPoint()).y() + w.message_log.height()
+        controls_top = w.night_decision_scroll.mapTo(w.house_timeline, QPoint()).y()
+        self.assertLessEqual(controls_top - log_bottom, 12)
+        self.assertLess(w.message_log.height(), 300)
+        w.resize(1280, 720)
+        self.app.processEvents()
+        self.assertEqual(w.night_decision_scroll.verticalScrollBar().maximum(), 0)
+        for index in range(25):
+            w.record_history(f'Visible observation {index}: a person crossed the hall.', display=True)
+        self.app.processEvents()
+        bar = w.message_log.editor.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        self.assertEqual(bar.value(), bar.maximum())
+        bar.setValue(0)
+        w.record_history('A later observation while reading earlier entries.', display=True)
+        self.app.processEvents()
+        self.assertEqual(bar.value(), 0)
+        w.message_log.jump_to_latest()
+        self.assertEqual(bar.value(), bar.maximum())
+        record = w.record_history('I have one more question.', kind='speech', speaker='Hank', display=True)
+        self.assertEqual(w.message_log.revealing_record_id, record.record_id)
+        self.app.processEvents()
+        self.assertIn(record.text, w.message_log.editor.toPlainText())
+
     def test_question_and_immediate_attack_are_in_the_same_visible_decision_area(self):
         w, _ = self.fleeing_question()
         for width, height in ((800, 600), (1280, 720), (2560, 1440)):
             with self.subTest(size=(width, height)):
                 w.resize(width, height)
                 self.app.processEvents()
+                self.assertEqual((w.width(), w.height()), (width, height))
                 viewport = w.night_decision_scroll.viewport()
                 for widget in (w.night_reply_label, w.night_reply_button,
                                w.night_target, w.night_action_buttons['attack']):
