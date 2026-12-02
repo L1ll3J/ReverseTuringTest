@@ -177,10 +177,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         # weapon registry (easy to extend)
         self.weapons = [
             {"id": "bare", "name": "Bare Hands", "desc": "No effect, no gimmick. \n A hardcore killer's weapon of choice.", "image": "icons/weapons/bare.png"},
-            {"id": "pen", "name": "Pen", "desc": "Before a kill, write a fake 'last note' your victim will be found with. "+
-                                                  f"{int(self.weapon_pen_backfire*100)}% chance to implicate yourself.", "image": "icons/weapons/pen.png"},
+            {"id": "pen", "name": "Pen", "desc": "Before a kill, write a fake 'last note' your victim will be found with.", "image": "icons/weapons/pen.png"},
             {"id": "knife", "name": "Knife",
-            "desc": "Two fast attacks, 1 step each. Kills leave blood; cleaning up costs 2 steps. Movement costs time too.",
+            "desc": "Two attacks without spending steps, each taking 2 minutes. Screams carry through the house; kills leave blood. Cleaning up costs 2 steps.",
             "image": "icons/weapons/knife.png"},
 
             {"id": "c4", "name": "C4",
@@ -188,7 +187,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             "image": "icons/weapons/c4.png"},
 
             {"id": "stopwatch", "name": "Stopwatch",
-            "desc": "A slow attack costs 3 steps. Witnesses remember a blur and feel compelled to vouch for you.",
+            "desc": "A silent attack costs 2 steps. Witnesses remember a blur and feel compelled to vouch for you.",
             "image": "icons/weapons/polished-stopwatch.png"},
             {"id": "voodoo", "name": "Voodoo Blade", "desc": "Possess the body of whoever you stab; the body you previously inhabited is the one that is found dead.", "image": "icons/weapons/polished-voodoo.png"},
             {"id": "blackmagic", "name": "Dark Magic", "desc": "Compel one person in your room to attack another (2 steps). They remember your control. You must be there.", "image": "icons/weapons/polished-blackmagic.png"},
@@ -328,7 +327,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.vote_id = None
         self.vote_snapshot = None
         self.selected_weapon = None           
-        self.weapon_pen_backfire = 0.1     
+        self.weapon_pen_backfire = 0.0
         self.pending_pen_note_text = None          
         self.black_magic_controller = None
         self.black_magic_target = None

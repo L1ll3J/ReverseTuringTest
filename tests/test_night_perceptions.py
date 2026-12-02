@@ -3,7 +3,7 @@
 from dataclasses import FrozenInstanceError, replace
 import unittest
 
-from night_perceptions import SoundDirection, SoundEvent, SoundKind, SoundObserver, project_sound
+from night_perceptions import SoundDirection, SoundEvent, SoundKind, SoundObserver, project_sound, weapon_sound_kind
 
 
 ROOMS = ("Attic", "Kitchen", "Library", "Basement", "Cellar")
@@ -50,24 +50,44 @@ class NightPerceptionsTests(unittest.TestCase):
         self.assertEqual(project_sound(event("Attic"), (observer("Cellar"),))[0].direction,
                          SoundDirection.ABOVE)
 
-    def test_struggle_is_audible_only_on_its_own_floor(self):
-        floors = (("Attic",), ("Kitchen", "Library"), ("Basement", "Cellar"))
-        for floor in floors:
-            for source in floor:
-                heard = project_sound(event(source, SoundKind.STRUGGLE), map(observer, ROOMS))
-                self.assertEqual([entry.recipient_body_id for entry in heard],
-                                 ["body:" + room for room in floor])
+    def test_struggle_reaches_only_rooms_sharing_a_wall_or_ceiling(self):
+        neighbours = {
+            "Attic": ("Kitchen", "Library"),
+            "Kitchen": ("Attic", "Library", "Basement"),
+            "Library": ("Attic", "Kitchen", "Cellar"),
+            "Basement": ("Kitchen", "Cellar"),
+            "Cellar": ("Library", "Basement"),
+        }
+        for source, adjacent in neighbours.items():
+            heard = project_sound(event(source, SoundKind.STRUGGLE), map(observer, ROOMS))
+            self.assertEqual([entry.recipient_body_id for entry in heard],
+                             ["body:" + room for room in ROOMS if room == source or room in adjacent])
+        below = project_sound(event("Basement", SoundKind.STRUGGLE), (observer("Kitchen"),))[0]
+        self.assertEqual(below.direction, SoundDirection.BELOW)
+        self.assertNotIn("Basement", below.memory.text)
+        self.assertEqual(project_sound(event("Basement", SoundKind.STRUGGLE), (observer("Attic"),)), ())
 
-    def test_cry_reaches_its_own_and_adjacent_floors(self):
-        for source in ("Basement", "Cellar"):
+    def test_cry_reaches_the_whole_house_without_identifying_the_source_room(self):
+        for source in ROOMS:
             heard = project_sound(event(source, SoundKind.CRY), map(observer, ROOMS))
             self.assertEqual([entry.recipient_body_id for entry in heard],
-                             ["body:" + room for room in ROOMS[1:]])
-        heard = project_sound(event("Attic", SoundKind.CRY), map(observer, ROOMS))
-        self.assertEqual([entry.recipient_body_id for entry in heard],
-                         ["body:" + room for room in ROOMS[:3]])
-        for source in ("Kitchen", "Library"):
-            self.assertEqual(len(project_sound(event(source, SoundKind.CRY), map(observer, ROOMS))), 5)
+                             ["body:" + room for room in ROOMS])
+            for observation in heard:
+                if observation.recipient_body_id != "body:" + source:
+                    self.assertNotIn(source, observation.memory.text)
+
+    def test_weapon_profiles_are_deterministic_and_silent_weapons_do_not_emit_sound(self):
+        for weapon in ("bare", "pen", "blackmagic"):
+            self.assertEqual(weapon_sound_kind(weapon), SoundKind.STRUGGLE)
+        self.assertEqual(weapon_sound_kind("knife"), SoundKind.CRY)
+        self.assertEqual(weapon_sound_kind("knife", muffled=True), SoundKind.STRUGGLE)
+        for weapon in ("voodoo", "stopwatch", "love", "c4"):
+            self.assertIsNone(weapon_sound_kind(weapon))
+        for invalid in ("unknown", None):
+            with self.assertRaises(ValueError):
+                weapon_sound_kind(invalid)
+        with self.assertRaises(ValueError):
+            weapon_sound_kind("knife", muffled=1)
 
     def test_no_occupant_or_dead_body_receives_a_memory(self):
         self.assertEqual(project_sound(event(), ()), ())

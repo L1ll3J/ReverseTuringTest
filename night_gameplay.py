@@ -17,22 +17,22 @@ from house_routes import node_id
 
 class NightGameplay:
     NIGHT_WEAPON_DESCRIPTIONS = {
-        'bare': 'One direct attack costs 2 steps. No extra preparation or special effect.',
-        'knife': 'Up to two attacks, 1 step each. Kills leave visible blood. Cleaning up costs 2 steps.',
-        'pen': 'One attack costs 2 steps. Write a forged last note first; a 10% signature backfire can implicate you.',
+        'bare': 'One direct attack costs 1 step. A struggle can be heard in adjoining rooms.',
+        'knife': 'Up to two attacks without spending steps. Each takes 2 minutes. Screams carry through the house; kills leave blood. Cleaning up costs 2 steps.',
+        'pen': 'One attack costs 2 steps. Write a forged last note first. A struggle can be heard in adjoining rooms.',
         'c4': 'Plant here (2 steps), move or wait, then detonate (1). The blast hits everyone in that room, including you. One night cooldown.',
-        'stopwatch': 'One slow attack costs 3 steps. Witnesses remember a blur and feel compelled to vouch for you.',
-        'voodoo': "One attack costs 3 steps. Take your target's body and leave your former body dead. The blade follows your soul.",
+        'stopwatch': 'One silent attack costs 2 steps. Witnesses remember a blur and feel compelled to vouch for you.',
+        'voodoo': "One silent attack costs 3 steps. Take your target's body and leave your former body dead. The blade follows your soul.",
         'blackmagic': 'Compel one person in your room to attack another (2 steps). They remember your control. You must be present.',
         'love': 'Spend 2 steps together to build lasting affection and a shared encounter. No innate attack: rely on items for kills.',
     }
     NIGHT_WEAPON_HINTS = {
-        'bare': 'Attack: 2 steps.\nOne attack per night.',
-        'knife': 'Attack: 1 step (up to 2).\nCleanup: 2 steps.\nKills leave blood.',
-        'pen': 'Attack: 2 steps.\nClick to prepare a note.\n10% signature backfire.',
+        'bare': 'Attack: 1 step.\nOne attack per night.\nNearby struggle.',
+        'knife': 'Attack: 0 steps (up to 2).\nCleanup: 2 steps.\nLoud; kills leave blood.',
+        'pen': 'Attack: 2 steps.\nClick to prepare a note.\nNearby struggle.',
         'c4': 'Plant: 2. Detonate: 1.\nMove or wait in between.\nOne night cooldown.',
-        'stopwatch': 'Attack: 3 steps.\nWitness memories blur;\nthey are inclined to vouch.',
-        'voodoo': 'Attack: 3 steps.\nTake your target body.\nLeave your old body behind.',
+        'stopwatch': 'Attack: 2 steps. Silent.\nWitness memories blur;\nthey are inclined to vouch.',
+        'voodoo': 'Attack: 3 steps. Silent.\nTake your target body.\nLeave your old body behind.',
         'blackmagic': 'Attack: 2 steps.\nNeeds two people here.\nThey remember your control.',
         'love': 'Spend time together: 2.\nBuild lasting affection.\nNo innate attack.',
     }

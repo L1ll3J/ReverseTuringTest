@@ -24,8 +24,8 @@ class NightAction:
 class TacticalNight:
     """Six default action beats shared by movement, preparation and attacks."""
 
-    _ATTACK_COST = {"bare": 2, "pen": 2, "stopwatch": 3, "voodoo": 3,
-                    "knife": 1, "blackmagic": 2}
+    _ATTACK_COST = {"bare": 1, "pen": 2, "stopwatch": 2, "voodoo": 3,
+                    "knife": 0, "blackmagic": 2}
 
     def __init__(self, night: int, start_minute=EVENING_START, beats=6,
                  minutes_per_beat=5, deadline_minute=None):
@@ -69,6 +69,22 @@ class TacticalNight:
         return self._remaining
 
     @property
+    def actions(self):
+        """Committed action receipts in order, excluding non-action bonus grants."""
+        return tuple(result for _, result in self._receipts.values()
+                     if isinstance(result, NightAction))
+
+    def advance_to(self, minute):
+        """Synchronize to settled world time without spending or restoring steps."""
+        validate_night_minute(minute)
+        if self.closed or minute < self.minute:
+            raise ValueError("World time cannot rewind or reopen a closed night")
+        if self.deadline_minute is not None and minute > self.deadline_minute:
+            raise ValueError("World time cannot pass the night deadline")
+        self._minute = minute
+        return self.minute
+
+    @property
     def closed(self):
         return self._closed
 
@@ -101,8 +117,7 @@ class TacticalNight:
         return self._detonated
 
     def _plan(self, action, room, weapon_id):
-        if (self.closed or (self.deadline_minute is not None and self.minute >= self.deadline_minute)
-                or (self.remaining == 0 and action not in ("bonus_attack", "wait"))):
+        if self.closed or (self.deadline_minute is not None and self.minute >= self.deadline_minute):
             raise ValueError("No player actions remain this night")
         if not isinstance(action, str) or not isinstance(weapon_id, str):
             raise ValueError("Actions and weapons require string identifiers")
