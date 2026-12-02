@@ -112,7 +112,7 @@ class TacticalNight:
             if room is None or room == self.location:
                 raise ValueError("Moving requires a different room")
             cost, destination = 1, room
-        elif action in {"wait", "item"}:
+        elif action in {"wait", "item", "room_speech"}:
             if room is not None and room != self.location:
                 raise ValueError("Waiting cannot change location")
             cost, destination = 1, self.location
@@ -167,7 +167,11 @@ class TacticalNight:
         return True
 
     def _action_end(self, action, cost, until):
-        end = self.minute + cost * self.minutes_per_beat
+        duration = (1 if action in {"move", "item", "room_speech", "search", "detonate"} else
+                    max(1, cost) + 1 if action in {"attack", "bonus_attack"} else
+                    cost if action in {"plant", "cleanup", "socialize"} else
+                    cost * self.minutes_per_beat)
+        end = self.minute + duration
         if until is not None:
             validate_night_minute(until)
             if action != "wait" or until <= self.minute:

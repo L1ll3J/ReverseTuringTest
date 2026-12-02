@@ -271,12 +271,22 @@ class NightGameplay:
                 if self.characters.get(name, {}).get('alive'):
                     self.remember_arrival(action.receipt_id + ':leave', self.body_id(name),
                         f'At {time}, you saw {self.perceived_actor(self.player_name)} leave the {old_room}.', source='eyewitness')
+        self.night_arrivals.committed_room = None
+        self._night_player_in_transit = True
+        self._night_impacts[action.receipt_id] = action.ended_minute, 2, lambda: self.arrive_tactical_player(room, action)
+        self.advance_night_world(action.ended_minute, lambda: self.finish_tactical_move(room, action))
+
+    def arrive_tactical_player(self, room, action):
+        if self.game_over or self.phase != 'action':
+            return
+        self._night_player_in_transit = False
+        time = format_night_time(action.ended_minute)
         self.night_arrivals.committed_room = room
-        self.night_arrivals.set_clock(action.started_minute)
+        self.night_arrivals.set_clock(action.ended_minute)
         self.rooms_visited.append(room)
         self.record_history(f'At {time}, you entered the {room}.', display=True)
         self.remember_room_entry(action.receipt_id, self.body_id(self.player_name), room, time)
-        self.notice_room_encounters(action.receipt_id, self.body_id(self.player_name), room, action.started_minute)
+        self.notice_room_encounters(action.receipt_id, self.body_id(self.player_name), room, action.ended_minute)
         self.weapon_aftermath.visit(action.receipt_id, self.round_number, room)
         terminal = self.resolve_room_entry_items(action.receipt_id, room, {self.body_id(self.player_name)})
         if not terminal:
@@ -287,7 +297,6 @@ class NightGameplay:
                     self.record_history(f"At {time}, you found {name}'s body in the {room}.", display=True)
                     self._disclosed_item_deaths.add(corpse.attempt_id)
                     self.observe_night_death(corpse.body_id)
-            self.advance_night_world(action.ended_minute, lambda: self.finish_tactical_move(room, action))
         return
 
     def finish_tactical_move(self, room, action):
@@ -362,18 +371,29 @@ class NightGameplay:
                 attack_weapon = 'bare'
             else:
                 attack_weapon = weapon
-            attacker = None
-            if attack_weapon == 'blackmagic':
-                attacker = controlled
-            attacker_name = self.perceived_actor(attacker) if attacker is not None else None
-            target_name = self.perceived_actor(target)
-            sound = SoundKind.CRY if attack_weapon == 'knife' and not self.item_rules.is_muffled(target_body) else SoundKind.STRUGGLE
-            self.night_attack_sound(action.receipt_id, room, action.started_minute, sound)
-            killed = self.commit_attack(target, room, attacker=attacker, weapon_id=attack_weapon)
-            if attack_weapon == 'blackmagic':
-                outcome = f'kills {target_name}' if killed else f'attacks {target_name}, who survives'
-                self.record_history(f'{attacker_name} (under your control) {outcome} in the {room}.', display=True)
-                self.trace_action('controlled_kill_resolved', controller=attacker, victim=target, room=room)
+            attacker = controlled if attack_weapon == 'blackmagic' else None
+            attacker_body = self.body_id(attacker or self.player_name)
+            impact_minute = action.ended_minute - 1
+            def impact():
+                target_now = self.label_for_body(target_body)
+                attacker_now = self.label_for_body(attacker_body)
+                if (not self.player_alive or self.night_arrivals.committed_room != room
+                        or not self.characters.get(target_now, {}).get('alive')
+                        or self.night_location(target_body) != room
+                        or (attacker_now != self.player_name and not self.characters.get(attacker_now, {}).get('alive'))
+                        or self.night_location(attacker_body) != room):
+                    return
+                attacker_name = self.perceived_actor(attacker_now)
+                target_name = self.perceived_actor(target_now)
+                sound = SoundKind.CRY if attack_weapon == 'knife' and not self.item_rules.is_muffled(target_body) else SoundKind.STRUGGLE
+                self.night_attack_sound(action.receipt_id, room, impact_minute, sound)
+                killed = self.commit_attack(target_now, room,
+                    attacker=attacker_now if attacker is not None else None, weapon_id=attack_weapon)
+                if attack_weapon == 'blackmagic':
+                    outcome = f'kills {target_name}' if killed else f'attacks {target_name}, who survives'
+                    self.record_history(f'{attacker_name} (under your control) {outcome} in the {room}.', display=True)
+                    self.trace_action('controlled_kill_resolved', controller=attacker_now, victim=target_now, room=room)
+            self._night_impacts[action.receipt_id] = impact_minute, 0, impact
         elif kind == 'cleanup':
             self.knife_used_bloodlust = False
             self.record_history(f'At {time}, you cleaned the blood from yourself.', display=True)

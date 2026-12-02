@@ -105,17 +105,19 @@ class TacticalIntegrationTests(unittest.TestCase):
         self.enter('Attic')
         self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id('Hank')))
         self.press('attack')
+        self.press('wait')
+        self.press('wait')
         photo, = self.window.npc_items._photos_by_night[self.window.round_number]
         self.assertEqual(photo.room, 'Kitchen')
-        self.assertEqual(photo.captured_at, '19:57')
+        self.assertEqual(photo.captured_at, '19:55')
         self.assertEqual(photo.corpses, ())
         self.assertEqual(set(photo.occupants), {'Jerry', 'Dave'})
         self.assertNotIn('Jerry', self.window.room_assignments['Attic'])
         texts = [record.text for record in self.window.characters['Jerry']['experiences']]
-        witness = 'At 19:50, you saw Alex kill Hank in the Attic.'
-        departure = 'At 19:50, you left the Attic and headed towards Kitchen.'
-        arrival = 'At 19:52, you entered the Kitchen.'
-        capture = ('At 19:57, you took a photograph in the Kitchen. '
+        witness = 'At 19:48, you saw Alex kill Hank in the Attic.'
+        departure = 'At 19:49, you left the Attic and headed towards Kitchen.'
+        arrival = 'At 19:50, you entered the Kitchen.'
+        capture = ('At 19:55, you took a photograph in the Kitchen. '
                    'The photograph shows Dave, Jerry there at that moment.')
         for text in (witness, departure, arrival, capture):
             self.assertEqual(texts.count(text), 1)
