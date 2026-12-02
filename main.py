@@ -818,7 +818,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                               if self.phase == "action" else (),
                               bank_slot_available=self.pocket_slot_available())
 
-    def use_inventory_item(self, instance_id, target_body_id=None, *, secondary_body_id=None, message=None, room_id=None, activation_id=None, target_instance_id=None):
+    def use_inventory_item(self, instance_id, target_body_id=None, *, secondary_body_id=None, message=None, room_id=None, activation_id=None, target_instance_id=None, compiled_photograph=None):
         if not self.can_use_items():
             return False
         activation_id = activation_id or uuid4().hex
@@ -834,6 +834,11 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             definition = ITEM_CATALOGUE[item_id]
             if definition.item_id in OPTIONAL_ITEM_NARRATION_PENDING:
                 raise ItemRuleError("This item is not available in this development build yet.")
+            if item_id == "deepfake_photo" and compiled_photograph is None:
+                if context.phase not in definition.phases:
+                    raise ItemRuleError("Use this item during the discussion.")
+                return self.prepare_deepfake_photo(instance_id, message, activation_id,
+                                                  target_instance_id=target_instance_id)
             if item_id == "soul" and self.item_rules.activation_item_id(activation_id) is None:
                 self.ensure_identity_state()
                 target_mind = self.identity_state.mind_for_body(target_body_id)
@@ -843,7 +848,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             events = self.item_rules.use_item(instance_id, context, target_body_id,
                                              secondary_body_id=secondary_body_id,
                                              message=message, room_id=room_id, drafts=self.item_drafts,
-                                             activation_id=activation_id, target_instance_id=target_instance_id)
+                                             activation_id=activation_id, target_instance_id=target_instance_id,
+                                             compiled_photograph=compiled_photograph)
         except (ItemRuleError, InventoryError, ProfileError) as error:
             self.secondary_output_area.setText(str(error))
             self.secondary_output_area.show()
@@ -948,6 +954,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                         and event.owner_id == self.player_owner_id
                         and event.death_decision.target_body_id != self.body_id(self.player_name)):
                     self.queue_progress("player_kill")
+                    self.record_camera_kill(event.death_decision.target_body_id)
                 if event.event_type == "immediate_death_resolved":
                     if event.item_id == "lucky_coin" and self.player_alive:
                         self.coin_survived_this_run = True
@@ -1041,6 +1048,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                 self.observe_night_death(decision.target_body_id)
             if decision.target_body_id != self.body_id(self.player_name):
                 self.queue_progress("player_kill")
+                self.record_camera_kill(decision.target_body_id)
         self.apply_item_events(resolution.events)
         return killed_any
 
@@ -1130,6 +1138,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                         mind=mind, dead_body=decision.target_body_id, source='eyewitness')
             if decision.target_body_id != self.body_id(self.player_name):
                 self.queue_progress('player_kill')
+                self.record_camera_kill(decision.target_body_id)
             self.trace_action('borrowed_time_death', decision=decision, room=room)
         self.apply_item_events(resolution.events)
         if resolution.decisions:
@@ -1251,6 +1260,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.new_crime_scenes.append(room)
         self.record_history(f"You killed {attack['corpse_name']} in the {room}.", display=True)
         self.queue_progress("player_kill")
+        self.record_camera_kill(attack["corpse_body_id"])
         completed = [event_id for event_id, (body_id, due_day) in self.soul_former_bodies.items()
                      if attack["player_attack"] and self.phase == "action"
                      and attack["corpse_body_id"] == body_id and self.round_number == due_day]
@@ -3378,7 +3388,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.npc_items.capture_night(
                 self.round_number, camera_rooms, living, eligible_photographers=photographers,
                 appearance_names={name: self.perceived_actor(name) for name in self.body_ids},
-                body_ids=self.body_ids)
+                body_ids=self.body_ids, player_body_id=self.body_id(self.player_name))
             self._arrival_finalized = True
             self.trace_action("arrival_camera_boundary", room=selected_room, assignments=camera_rooms)
         self.observe_house_room(selected_room, tuple(
@@ -5047,6 +5057,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.round_number,
             lambda description: self.add_public_event(description, source="Photograph", display=False),
         )
+        self.publish_prepared_photographs()
         notes, self.morning_item_notes = self.morning_item_notes, []
         for _event_id, victim, message in notes:
             note = message + " - Signed: " + victim

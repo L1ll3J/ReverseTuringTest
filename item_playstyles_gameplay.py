@@ -2,6 +2,10 @@
 from dataclasses import replace
 
 from ai_context import MemoryRecord
+from ai_runtime import AIRequestError
+from dev_trace import call_with_trace
+from forged_photo import CompiledPhotograph, scene_digest
+from game_rules import ItemRuleError
 from catalogue_gameplay import finish_open_stages
 from house_view import ROOM_LABELS
 from love_potion import LovePotionHistory
@@ -10,6 +14,88 @@ from night_perceptions import SoundKind
 
 
 class ItemPlaystylesGameplay:
+    def prepare_deepfake_photo(self, instance_id, scene, activation_id, *, target_instance_id=None):
+        if not isinstance(scene, str) or not scene.strip() or len(scene) > 2000:
+            raise ItemRuleError('Describe a photograph scene in one to 2000 characters.')
+        cache = getattr(self, '_compiled_photographs', None)
+        if cache is None:
+            cache = self._compiled_photographs = {}
+        run, day, phase = self.run_id, self.round_number, self.phase
+        actor, owner = self.body_id(self.player_name), self.player_owner_id
+        identity = run, day, phase, instance_id, actor, owner, scene
+        entry = cache.get(activation_id)
+        if entry is not None and entry['identity'] != identity:
+            raise ItemRuleError('This photograph activation already describes another scene or state.')
+        if entry is None:
+            entry = cache[activation_id] = {'identity': identity, 'compiled': None}
+        context = self.item_use_context()
+        cast = tuple(dict.fromkeys(body.perceived_name for body in context.bodies))
+        rooms, runtime = context.available_rooms, self.ai_runtime
+        captured_identity = self.identity_state
+
+        def current():
+            if (self.game_over or not self.player_alive or self.run_id != run
+                    or self.round_number != day or self.phase != phase
+                    or self.player_owner_id != owner or self.body_id(self.player_name) != actor
+                    or self.identity_state != captured_identity):
+                return False
+            return (any(value.instance_id == instance_id and value.item_id == 'deepfake_photo'
+                        for value in self.inventory.entries)
+                    or self.item_rules.activation_item_id(activation_id) == 'deepfake_photo')
+
+        def operation(scope=None):
+            if entry['compiled'] is None:
+                compiled = call_with_trace(runtime.compile_photograph, scene, cast, rooms, trace_scope=scope)
+                if not isinstance(compiled, CompiledPhotograph) or compiled.source_digest != scene_digest(scene):
+                    raise AIRequestError('The photograph could not be prepared. Please retry.')
+                entry['compiled'] = compiled
+            return entry['compiled']
+
+        def ready(compiled):
+            if current():
+                self.use_inventory_item(instance_id, message=scene, activation_id=activation_id,
+                    compiled_photograph=compiled, target_instance_id=target_instance_id)
+
+        if entry['compiled'] is not None:
+            ready(entry['compiled'])
+        else:
+            self.start_ai_request(operation, ready, 'Preparing photograph...',
+                trace_task='compile_photograph', context_guard=current, allow_required_reply=True)
+        return True
+
+    def publish_prepared_photographs(self):
+        prepared = getattr(self, '_prepared_photographs', {})
+        for event_id, (run, due_day, description) in tuple(prepared.items()):
+            if run != self.run_id:
+                del prepared[event_id]
+            elif due_day <= self.round_number:
+                self.add_public_event(
+                    'The Detective presents a photograph found this morning. '
+                    f'Visible contents: {description} '
+                    'This is a single still image; it shows no movements before or after.',
+                    source='Photograph', display=False)
+                del prepared[event_id]
+
+    def record_camera_kill(self, target_body_id):
+        if self.phase != 'action':
+            return
+        target = next((body for body in self.body_states() if body.body_id == target_body_id), None)
+        if target is None or not target.is_npc or target.alive:
+            return
+        minute = getattr(self, '_night_world_minute', None)
+        for photo in self.npc_items.photos_for_night(self.round_number):
+            if (photo.player_body_id is None or photo.player_body_id == target_body_id
+                    or photo.player_body_id not in photo.occupant_body_ids
+                    or target_body_id not in photo.occupant_body_ids):
+                continue
+            if photo.captured_at is not None:
+                hours, minutes = photo.captured_at.split(':')
+                if minute is None or int(hours) * 60 + int(minutes) > minute:
+                    continue
+            self.catalogue_progress.record_camera_victim(self.round_number)
+            self.trace_action('camera_victim_killed', photograph=photo, target_body_id=target_body_id)
+            return
+
     def item_unavailable_reasons(self):
         from items import ITEM_CATALOGUE
         reasons = {}
@@ -87,7 +173,13 @@ class ItemPlaystylesGameplay:
 
     def apply_playstyles_event(self, event, personal_data, personal_handle):
         kind = event.event_type
-        if kind == 'emotion_cleared' and personal_data is not None:
+        if kind == 'photo_prepared':
+            prepared = getattr(self, '_prepared_photographs', None)
+            if prepared is None:
+                prepared = self._prepared_photographs = {}
+            prepared[event.event_id] = (self.run_id, event.due_day, event.message)
+            self.trace_action('forged_photograph_prepared', source='player_made', event=event)
+        elif kind == 'emotion_cleared' and personal_data is not None:
             self.project_item_public_event(replace(event, public_text=
                 f'{self.perceived_name(event.actor_body_id)} empties a bucket of cold water over {event.target_name}.'))
             love = personal_data.get('love_history', LovePotionHistory())

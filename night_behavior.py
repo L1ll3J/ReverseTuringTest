@@ -464,7 +464,7 @@ class NightBehavior:
             return
         photo = self.npc_items.capture_moment(self.round_number, owner, rooms, self.living_actor_handles(),
             time=self.format_night_time(minute), appearance_names={name: self.perceived_actor(name) for name in self.body_ids},
-            body_ids=self.body_ids, corpses={room: [self.label_for_body(body) for body in self.night_corpses(room)] for room in rooms})
+            body_ids=self.body_ids, player_body_id=self.body_id(self.player_name), corpses={room: [self.label_for_body(body) for body in self.night_corpses(room)] for room in rooms})
         if photo is None:
             return
         for observer, name in zip(photo.occupant_body_ids, photo.occupants):

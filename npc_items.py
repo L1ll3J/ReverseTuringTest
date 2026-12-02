@@ -52,6 +52,7 @@ class CameraSnapshot:
     captured_at: str | None = None
     corpses: tuple[str, ...] = ()
     corpse_body_ids: tuple[str, ...] = ()
+    player_body_id: str | None = None
 
     def __post_init__(self):
         _validate_capture_time(self.captured_at)
@@ -137,6 +138,7 @@ class NPCItemState:
         appearance_names: Mapping[str, str] | None = None,
         body_ids: Mapping[str, str] | None = None,
         eligible_photographers: Iterable[str] | None = None,
+        player_body_id: str | None = None,
     ) -> tuple[CameraSnapshot, ...]:
         """Bound visible living subjects separately from who may operate NPC equipment."""
         if round_number in self._photos_by_night:
@@ -150,7 +152,7 @@ class NPCItemState:
         for owner, item_id in self.equipment.items():
             if item_id != "camera" or owner not in photographers:
                 continue
-            photos.append(self._snapshot(round_number, owner, rooms, living, names, identifiers))
+            photos.append(self._snapshot(round_number, owner, rooms, living, names, identifiers, player_body_id=player_body_id))
         result = tuple(photos)
         self._photos_by_night[round_number] = result
         return result
@@ -166,6 +168,7 @@ class NPCItemState:
         appearance_names: Mapping[str, str] | None = None,
         body_ids: Mapping[str, str] | None = None,
         corpses: Mapping[str, Iterable[str]] | None = None,
+        player_body_id: str | None = None,
     ) -> CameraSnapshot | None:
         """Capture an actual clock event once, retaining its original scene on replay.
 
@@ -188,12 +191,12 @@ class NPCItemState:
         rooms = {room: tuple(people) for room, people in room_assignments.items()}
         photo = self._snapshot(round_number, owner, rooms, living,
                                dict(appearance_names or {}), dict(body_ids or {}), time=time,
-                               corpses=corpses)
+                               corpses=corpses, player_body_id=player_body_id)
         self._photos_by_night[round_number] = (photo,)
         return photo
 
     @staticmethod
-    def _snapshot(round_number, owner, rooms, living, names, identifiers, *, time=None, corpses=None):
+    def _snapshot(round_number, owner, rooms, living, names, identifiers, *, time=None, corpses=None, player_body_id=None):
         locations = [room for room, people in rooms.items() if owner in people]
         if len(locations) != 1:
             raise ValueError("A living camera holder must occupy exactly one room")
@@ -212,9 +215,13 @@ class NPCItemState:
             owner_body_id=identifiers.get(owner),
             occupant_body_ids=tuple(identifiers[person] for person in occupants) if identifiers else (),
             captured_at=time,
+            player_body_id=player_body_id,
             corpses=tuple(names.get(person, person) for person in visible_corpses),
             corpse_body_ids=tuple(identifiers[person] for person in visible_corpses) if identifiers else (),
         )
+
+    def photos_for_night(self, round_number: int) -> tuple[CameraSnapshot, ...]:
+        return self._photos_by_night.get(round_number, ())
 
     def present_morning(self, round_number: int, publish: Callable[[str], None]) -> tuple[CameraSnapshot, ...]:
         published = []
