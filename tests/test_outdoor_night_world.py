@@ -102,7 +102,7 @@ class OutdoorNightWorldTests(unittest.TestCase):
         self.assertEqual(w.tactical_night.remaining, 5)
         self.assertTrue(w.house_view.observations['kitchen'].known_names)
 
-    def test_outside_return_and_actual_outdoor_speech_use_one_step_one_minute(self):
+    def test_outside_return_costs_steps_and_speech_only_advances_one_minute(self):
         w = self.opening()
         w.choose_room('Kitchen')
         w.tactical_move('Outside')
@@ -111,7 +111,7 @@ class OutdoorNightWorldTests(unittest.TestCase):
         self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), (1142, 4))
         self.assertEqual(len(w.room_speech_audience()), 5)
         self.say('Come and look at this.')
-        self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), (1143, 3))
+        self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), (1143, 4))
         self.assertTrue(all('At 19:02, Alex said outside the house: "Come and look at this."' in self.texts(name)
                             for name in PLAN))
         self.assertFalse(any('in the outside' in text for name in PLAN for text in self.texts(name)))

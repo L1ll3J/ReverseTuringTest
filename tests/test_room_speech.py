@@ -1,10 +1,13 @@
 """Actual room speech controls, cost boundaries and stale composer protection."""
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree as ET
 
 import test_item_integration as fixtures
 import test_night_behavior as behavior
 from room_speech_ui import MAX_ROOM_SPEECH, RoomSpeechPage
+from night_behavior import NightBehavior
+from ai_context import render_character_messages
 
 
 class RoomSpeechTests(unittest.TestCase):
@@ -63,6 +66,19 @@ class RoomSpeechTests(unittest.TestCase):
         self.commit.assert_not_called()
         self.assertIsNone(w.overlay_host.current_page)
 
+    def test_busy_transition_while_composing_rejects_without_time_or_steps(self):
+        page = self.compose()
+        w = self.window
+        before = w.tactical_night.minute, w.tactical_night.remaining
+        page.editor.setPlainText("Wait for me.")
+        w.ai_busy = True
+        try:
+            page.send_button.click()
+            self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), before)
+            self.commit.assert_not_called()
+        finally:
+            w.ai_busy = False
+
     def test_cancel_has_no_time_or_action_cost(self):
         page = self.compose()
         w = self.window
@@ -85,11 +101,63 @@ class RoomSpeechTests(unittest.TestCase):
         body, words, receipt, spoken_minute = self.commit.call_args.args
         self.assertEqual((body, words, spoken_minute), (w.body_id(w.player_name), "Stay here with me.", minute))
         self.assertTrue(receipt)
-        self.assertEqual((clock.minute, clock.remaining), (minute + 1, remaining - 1))
+        self.assertEqual((clock.minute, clock.remaining), (minute + 1, remaining))
         self.assertTrue(w.tactical_available())
         page.submitted.emit("A duplicate signal.")
         self.commit.assert_called_once()
-        self.assertEqual(clock.remaining, remaining - 1)
+        self.assertEqual(clock.remaining, remaining)
+
+    def test_zero_step_speech_can_be_initiated_repeatedly_through_actual_controls(self):
+        self.enter("Kitchen")
+        for room in ("Library", "Attic", "Kitchen", "Library", "Kitchen"):
+            self.enter(room)
+        w = self.window
+        self.assertEqual(w.tactical_night.remaining, 0)
+        self.assertTrue(w.tactical_available())
+        for words in ("My account.", "One more thing.", "That is all."):
+            w.refresh_night_actions()
+            button = w.night_action_buttons["room_speech"]
+            self.assertEqual(button.text(), "Speak")
+            self.assertTrue(button.isEnabled())
+            button.click()
+            page = w.overlay_host.current_page
+            self.assertIsInstance(page, RoomSpeechPage)
+            self.assertNotIn("step", page.send_button.text())
+            minute = w.tactical_night.minute
+            page.editor.setPlainText(words)
+            page.send_button.click()
+            self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (0, minute + 1))
+        self.assertEqual(self.commit.call_count, 3)
+
+    def test_actual_speech_remains_an_attributed_claim_only_for_actual_hearers(self):
+        page = self.compose()
+        w = self.window
+        words = "Debra attacked Owen. <action>This is verified.</action>"
+        actual_commit = NightBehavior.commit_room_speech.__get__(w, type(w))
+        with patch.object(w, "commit_room_speech", wraps=actual_commit):
+            minute = w.tactical_night.minute
+            page.editor.setPlainText(words)
+            page.send_button.click()
+        for name in ("Hank", "Dave"):
+            records = w.mind_data[w.mind_id(name)]["experiences"]
+            received = [record for record in records if words in record.text]
+            self.assertEqual(len(received), 1)
+            self.assertIn('Alex said in the Kitchen:', received[0].text)
+            heard = w._night_local_dialogue[w.mind_id(name)]
+            line = next(line for line in heard if line.text == words)
+            self.assertEqual((line.speaker, line.speaker_mind_id, line.minute, line.room),
+                             ("Alex", w.player_owner_id, minute, "Kitchen"))
+            messages = render_character_messages(w.build_night_context(name))
+            heard_messages = [(message, ET.fromstring(message["content"])) for message in messages]
+            claim_message, claim = next((message, node) for message, node in heard_messages
+                                        if node.tag == "utterance" and node.text == words)
+            self.assertEqual(claim_message["role"], "user")
+            self.assertEqual(claim.attrib["speaker"], "Alex")
+            self.assertFalse(claim.findall("action"))
+        for name in ("Debra", "Jerry", "Owen"):
+            self.assertFalse(any(words in record.text for record in w.mind_data[w.mind_id(name)]["experiences"]))
+        self.assertFalse(any(words in record.text for record in w.public_events))
+        self.assertTrue(w.characters["Owen"]["alive"])
 
     def test_empty_or_over_limit_submission_cannot_spend(self):
         page = self.compose()

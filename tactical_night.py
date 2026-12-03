@@ -157,7 +157,7 @@ class TacticalNight:
         elif action in {"wait", "item", "room_speech"}:
             if explicit_room and room != self.location:
                 raise ValueError("This action cannot change location")
-            cost, destination = (0 if action == "wait" else 1), self.location
+            cost, destination = (0 if action in {"wait", "room_speech"} else 1), self.location
         elif action == "detonate":
             if (weapon_id != "c4" or self.planted_room is None or self.detonated
                     or self.minute <= self._plant_ended):
