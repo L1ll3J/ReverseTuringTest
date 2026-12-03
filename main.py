@@ -12,6 +12,8 @@ from input_bindings import BindingBadge, BindingSettingsPage, DictationBindings
 from model_config_ui import ModelConfigPanel
 from conversation_flow import DirectReplyPolicy, GroupTurnSnapshot, TurnPreparation
 from conversation_readiness import ConversationReadiness
+from fatality_records import FatalityLedger, FatalityRecord
+from night_time import EVENING_START, format_night_time
 from conversation_widgets import DialogueView, ConversationStage, RequiredReplyNotice, StageParticipant, character_art_path
 from message_view import DisplayRecord, MessageLog
 from house_view import HouseView, RoomObservation, ROOM_LABELS, ARTWORK_SIZE
@@ -314,6 +316,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.catalogue_progress = CatalogueProgress()
         self.applied_item_events = set()
         self.applied_death_attempts = set()
+        self.fatalities = FatalityLedger()
         self.item_deaths = {}
         self.published_item_deaths = set()
         self.morning_item_notes = []
@@ -1015,7 +1018,9 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             if event.event_type == "soul_exchange_requested":
                 self.apply_soul_exchange(event)
             if event.death_decision is not None:
-                killed = self.apply_resolved_death(event.death_decision)
+                killed = self.apply_resolved_death(
+                    event.death_decision, phase=event.phase,
+                    minute=event.minute if event.phase == "action" else None, room_id=event.room_id or event.actor_room)
                 death_applied = killed or death_applied
                 if (killed and event.event_type == "immediate_death_resolved"
                         and event.owner_id == self.player_owner_id
@@ -1092,11 +1097,11 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.update_muffled_player_controls()
         return death_applied
 
-    def apply_delayed_item_resolution(self, resolution, *, room_id=None, disclose=True):
+    def apply_delayed_item_resolution(self, resolution, *, room_id=None, disclose=True, minute=None):
         """Reconcile engine decisions without inventing ordinary attack witnesses."""
         killed_any = False
         for decision in resolution.decisions:
-            killed = self.apply_resolved_death(decision)
+            killed = self.apply_resolved_death(decision, minute=minute, room_id=room_id)
             self.trace.record("item_death_resolved", {
                 "attempt_id": decision.attempt_id, "target_body_id": decision.target_body_id,
                 "cause": decision.cause.value, "outcome": decision.outcome,
@@ -1124,7 +1129,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         result = self.item_rules.resolve_due_curses(
             f"{self.run_id}:action:{self.round_number}", self.round_number, bodies,
             owners={self.body_id(self.player_name): self.player_owner_id})
-        self.apply_delayed_item_resolution(result)
+        self.apply_delayed_item_resolution(result, minute=EVENING_START)
         return self.finish_item_death_outcomes(result.decisions)
 
     def resolve_room_entry_items(self, entry_id, room_id, body_ids, *, disclose=True):
@@ -1151,7 +1156,8 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
                     original = getattr(self, '_night_sound_receipts', {}).get(event.event_id + ':sound')
                     if original is not None:
                         hearers.update(original[2])
-        self.apply_delayed_item_resolution(result, room_id=room_id, disclose=disclose)
+        self.apply_delayed_item_resolution(result, room_id=room_id, disclose=disclose,
+                                           minute=getattr(self, "_night_world_minute", None))
         if any(decision.killed for decision in result.decisions):
             self.record_heard_player_kill(entry_id, hearers)
         return self.finish_item_death_outcomes(result.decisions)
@@ -1179,6 +1185,16 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
                 f"In the morning the Detective reveals {label}'s body was found in the {room_observation_name(record.room_id)}.")
             self.published_item_deaths.add(record.attempt_id)
 
+    def publish_forensic_deaths(self):
+        if self.show_room_allocations or self.phase != "conversation":
+            return
+        for fatality in self.fatalities.pending_morning(self.round_number):
+            if fatality.body_id == self.body_id(self.player_name):
+                continue
+            self.add_public_event(
+                f"The coroner places {fatality.name}'s time of death at {format_night_time(fatality.minute)}.")
+            self.fatalities.mark_published(fatality.attempt_id)
+
     def resolve_borrowed_night_deadlines(self):
         bodies = self.body_states()
         locations = {body.body_id: self.night_location(body.body_id) for body in bodies}
@@ -1188,7 +1204,8 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             bodies, owners=owners)
         for decision in resolution.decisions:
             room = locations[decision.target_body_id]
-            if not self.apply_resolved_death(decision):
+            if not self.apply_resolved_death(decision, minute=self._night_world_minute,
+                                             room_id=room or "Outside"):
                 continue
             name = self.perceived_name(decision.target_body_id)
             self.item_deaths[decision.attempt_id] = ItemDeathRecord(
@@ -1218,7 +1235,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         if resolution.decisions:
             self.finish_item_death_outcomes(resolution.decisions)
 
-    def apply_resolved_death(self, decision):
+    def apply_resolved_death(self, decision, *, minute=None, room_id=None, observed_name=None, phase=None):
         target = next((body for body in self.body_states()
                        if body.body_id == decision.target_body_id), None)
         if target is None or not decision.attempt_id or decision.outcome not in {"killed", "prevented", "already_dead", "deferred"}:
@@ -1228,6 +1245,13 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             return False
         killed = decision.outcome == "killed" and target.alive
         if killed:
+            fatal_phase = self.phase if phase is None else phase
+            fatality = FatalityRecord(
+                decision.attempt_id, target.body_id, observed_name or target.perceived_name,
+                decision.day, fatal_phase, minute if fatal_phase == "action" else None,
+                decision.cause, room_id, decision.source_id)
+            self.fatalities.record(fatality)
+            self.trace.record("fatality_recorded", {"fatality": fatality})
             if target.is_npc:
                 self.characters[target.label]["alive"] = False
             else:
@@ -1238,7 +1262,8 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.refresh_conversation_stage()
         return killed
 
-    def resolve_death(self, label, attempt_id, *, cause=DeathCause.ATTACK, source_id=None, caused_by_player=False):
+    def resolve_death(self, label, attempt_id, *, cause=DeathCause.ATTACK, source_id=None, caused_by_player=False,
+                      minute=None, room_id=None, observed_name=None):
         target = next(body for body in self.body_states() if body.label == label)
         owner = self.player_owner_id if label == self.player_name else None
         decision = self.item_rules.attempt_death(
@@ -1246,7 +1271,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             caused_by_owner_id=self.player_owner_id if caused_by_player else None,
             phase=self.phase if caused_by_player else None,
             room_id=next((room for room, occupants in self.room_assignments.items() if label in occupants), None))
-        self.apply_resolved_death(decision)
+        self.apply_resolved_death(decision, minute=minute, room_id=room_id, observed_name=observed_name)
         self.trace_action("death_resolved", attempt_id=attempt_id, target=target, outcome=decision.outcome,
                           is_new=decision.is_new)
         return decision
@@ -1318,11 +1343,13 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
                         self.room_assignments[room].append(old_body)
                 attack.update(corpse_label=old_body, corpse_body_id=self.body_id(old_body),
                               corpse_name=attack["attacker_name"])
-                decision = self.resolve_death(old_body, attack["attack_id"], caused_by_player=True)
+                decision = self.resolve_death(old_body, attack["attack_id"], caused_by_player=True,
+                                              minute=attack["minute"], room_id=room, observed_name=attack["corpse_name"])
                 if decision.killed:
                     self.record_history(f"You possessed the body of {attack['target_name']} in the {room_observation_name(room)} and left behind {attack['corpse_name']} as a corpse.")
         else:
-            decision = self.resolve_death(target, attack["attack_id"], caused_by_player=True)
+            decision = self.resolve_death(target, attack["attack_id"], caused_by_player=True,
+                                          minute=attack["minute"], room_id=room, observed_name=attack["corpse_name"])
         attack["killed"] = decision.killed
         attack["deferred"] = decision.outcome == "deferred"
         if not decision.killed:
@@ -1414,6 +1441,8 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             "rerolls_remaining": self.item_drafts.rerolls_remaining if self.item_drafts else 0,
             "attacks": self.night_attacks, "witness_body_ids": sorted(self.witness_body_ids),
             "item_deaths": self.item_deaths,
+            "fatalities": self.fatalities.records,
+            "published_fatalities": sorted(self.fatalities.published),
             "published_item_deaths": sorted(self.published_item_deaths),
             "progress_sequence": self.progress_sequence, "pending_progress": self.pending_progress,
             "run_player_kills": self.run_player_kills,
@@ -5274,6 +5303,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.message_log.clear()
         self.message_log.append_record(self.make_display_record(f"Morning {self.round_number}", kind="section"))
         self.publish_item_bodies()
+        self.publish_forensic_deaths()
         self.publish_dropped_weapon()
         self.npc_items.present_morning(
             self.round_number,
@@ -6054,7 +6084,7 @@ class HowToPlayPage(QWidget):
             '\n\n'
             'Evidence\nThe Detective presents discoveries before discussion. A camera photograph is a genuine'
             ' still image of its recorded moment, taken during the night as the clock advances, rather than proof of where someone stayed throughout '
-            'the night.'
+            'the night. Super Hard also reveals recorded times of death in the morning forensic report.'
             '\n\n'
             'Voting\nChoose Ready to Vote when you are finished discussing. Readiness is a commitment for this '
             'discussion: you and the living suspects must all be ready before ordinary voting begins. '
