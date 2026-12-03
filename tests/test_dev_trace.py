@@ -227,10 +227,12 @@ class GameTraceTests(unittest.TestCase):
         self.assertFalse(snapshot["payload"]["state"]["characters"][victim]["alive"])
         self.assertNotIn("Room Assignments", self.window.output_area.toPlainText())
 
-    def test_manifest_fingerprints_actual_muffled_policy(self):
+    def test_manifest_fingerprints_actual_muffled_and_readiness_policies(self):
         manifest = json.loads(self.window.trace.run_dir.joinpath("manifest.json").read_text(encoding="utf-8"))
-        policy = Path(self.window.ai_runtime.prompt_root, "prompts/muffled.xml").read_bytes()
-        self.assertEqual(manifest["metadata"]["prompts"]["prompts/muffled.xml"], sha256(policy).hexdigest())
+        for name in ("prompts/muffled.xml", "prompts/readiness.xml"):
+            with self.subTest(name=name):
+                policy = Path(self.window.ai_runtime.prompt_root, name).read_bytes()
+                self.assertEqual(manifest["metadata"]["prompts"][name], sha256(policy).hexdigest())
 
     def test_parallel_requests_record_every_draft_but_commit_only_selected_speech(self):
         self.window.phase = "conversation"

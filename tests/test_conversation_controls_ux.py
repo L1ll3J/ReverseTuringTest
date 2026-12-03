@@ -47,11 +47,21 @@ class ConversationControlsUXTests(unittest.TestCase):
     def test_required_reply_notice_tracks_the_current_human_reply_obligation(self):
         self.open_input()
         self.app.processEvents()
-        self.assertFalse(self.window.conversation_stage.reply_notice.isHidden())
+        self.assertFalse(self.window.required_reply_notice.isHidden())
+        for width, height in ((800, 600), (1280, 720), (2560, 1440)):
+            self.window.resize(width, height)
+            self.app.processEvents()
+            notice = self.window.required_reply_notice
+            notice_bottom = notice.mapTo(self.window, notice.rect().bottomLeft()).y()
+            input_top = self.window.interject_input.mapTo(self.window, QPoint(0, 0)).y()
+            stage_bottom = self.window.conversation_stage.mapTo(
+                self.window, self.window.conversation_stage.rect().bottomLeft()).y()
+            self.assertLess(notice_bottom, input_top)
+            self.assertGreater(notice_bottom, stage_bottom)
         self.assertIn(self.window.display_actor(self.window.player_name),
-                      self.window.conversation_stage.reply_notice.text())
+                      self.window.required_reply_notice.text())
         self.window.append_speech(self.window.player_name, "I was in the kitchen.")
-        self.assertTrue(self.window.conversation_stage.reply_notice.isHidden())
+        self.assertTrue(self.window.required_reply_notice.isHidden())
 
     def test_say_is_below_the_composer_and_centered_without_growing_normal_windows(self):
         self.open_input()

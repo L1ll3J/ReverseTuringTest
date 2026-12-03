@@ -161,6 +161,7 @@ class AIRuntime:
             "CharacterSpeech",
             addressee=(addressee_type, ...),
             speech=(text_type, ...),
+            ready_to_vote=(bool, False),
         )
         messages = render_character_messages(context)
         result = self._request(
@@ -171,7 +172,18 @@ class AIRuntime:
             trace_scope=trace_scope, task="speech", actor=context.character,
             messages=messages,
         )
-        return SpeechProposal(addressee=result.addressee, speech=result.speech)
+        return SpeechProposal(addressee=result.addressee, speech=result.speech, ready_to_vote=result.ready_to_vote)
+
+    def readiness(self, context: CharacterContext, *, trace_scope=None) -> bool:
+        self._eligible_targets(context)
+        output_schema = _schema("VoteReadiness", ready_to_vote=(bool, ...))
+        messages = render_character_messages(context)
+        result = self._request(
+            self.config.speech_model, self._character_instructions("readiness", context),
+            messages[0]["content"], output_schema, messages=messages,
+            trace_scope=trace_scope, task="readiness", actor=context.character,
+        )
+        return result.ready_to_vote
 
     def muffled_tone(self, context: CharacterContext, style="fallback", *, trace_scope=None) -> int:
         self._eligible_targets(context)
@@ -303,6 +315,7 @@ class AIRuntime:
     def _character_instructions(self, task, context):
         shared = self._load_prompt("System Prompt.txt")
         specific = self._load_prompt(f"prompts/{task}.xml")
+        readiness = "\n" + self._load_prompt("prompts/readiness.xml") if task == "speech" else ""
         templates = {
             FeelingKind.INFATUATION: "prompts/current_infatuation.xml",
             FeelingKind.BITTERNESS: "prompts/current_bitterness.xml",
@@ -310,7 +323,7 @@ class AIRuntime:
         }
         feelings = "".join("\n" + self._load_prompt(templates[feeling.kind]).format(giver=escape(feeling.giver))
                            for feeling in context.current_feelings)
-        return f"<instructions>\n{shared}\n{specific}{feelings}\n</instructions>"
+        return f"<instructions>\n{shared}\n{specific}{readiness}{feelings}\n</instructions>"
 
     def _get_client(self):
         if self._client is None:

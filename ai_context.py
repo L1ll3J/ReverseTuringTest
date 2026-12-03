@@ -131,6 +131,7 @@ class CharacterContext:
     vote_nominees: tuple[str, ...] | None = None
     abstention_allowed: bool = True
     vote_reversed: bool = False
+    vote_readiness: tuple[tuple[str, bool], ...] = ()
 
     @property
     def reference(self) -> str:
@@ -145,6 +146,12 @@ class CharacterContext:
             raise ValueError("Current feelings must be typed snapshots")
         if self.mind_id is not None and (not isinstance(self.mind_id, str) or not self.mind_id.strip()):
             raise ValueError("A character author requires a nonempty mind identifier")
+        readiness = tuple(tuple(pair) for pair in self.vote_readiness)
+        if (any(len(pair) != 2 or not isinstance(pair[0], str) or not pair[0].strip()
+                or type(pair[1]) is not bool for pair in readiness)
+                or len({pair[0] for pair in readiness}) != len(readiness)):
+            raise ValueError("Discussion readiness requires distinct references and boolean values")
+        object.__setattr__(self, "vote_readiness", readiness)
         if self.vote_nominees is not None:
             object.__setattr__(self, "vote_nominees", tuple(self.vote_nominees))
             if (len(set(self.vote_nominees)) != len(self.vote_nominees)
@@ -156,6 +163,11 @@ class CharacterContext:
 class SpeechProposal:
     addressee: str | None
     speech: str
+    ready_to_vote: bool = False
+
+    def __post_init__(self):
+        if type(self.ready_to_vote) is not bool:
+            raise ValueError("Vote readiness requires a boolean")
 
 
 def _append_public_state(parent: ET.Element, state: PublicState) -> None:
@@ -289,6 +301,10 @@ def render_character_context(context: CharacterContext, *, include_dialogue: boo
         rules.text = "The living nominee with the fewest weighted votes, including zero, is executed. A tie executes nobody."
     if not context.abstention_allowed:
         ET.SubElement(rules, "participation").text = "Every eligible voter must choose another living body."
+    if context.vote_readiness:
+        readiness = ET.SubElement(root, "discussion_readiness")
+        for reference, ready in context.vote_readiness:
+            ET.SubElement(readiness, "person", {"reference": reference, "ready_to_vote": str(ready).lower()})
     _append_records(
         root, "private_experiences", context.experiences, "experience", context.reference
     )

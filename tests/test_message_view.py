@@ -50,6 +50,24 @@ class MessageViewTests(unittest.TestCase):
         self.app.processEvents()
         self.assertGreater(self.editor.verticalScrollBar().maximum(), 0)
 
+    def test_recipient_is_literal_frozen_header_metadata_and_not_a_speaker_anchor(self):
+        def header(record):
+            fmt = QTextCharFormat()
+            fmt.setAnchor(True)
+            fmt.setAnchorHref("npc:" + record.speaker_id)
+            return fmt
+        self.view.name_format = header
+        record = DisplayRecord("addressed", "speech", "Where were you?", speaker="Dave",
+                               speaker_id="body-dave", recipient="Debra <one>", recipient_id="body-debra")
+        self.view.append_record(record)
+        self.assertEqual(self.editor.toPlainText(), "Dave  to Debra <one>\nWhere were you?")
+        recipient = self.editor.document().find("Debra <one>")
+        self.assertFalse(recipient.charFormat().isAnchor())
+        self.assertEqual(self.editor.document().find("Dave").charFormat().anchorHref(), "npc:body-dave")
+        self.view.set_records((record,))
+        self.assertEqual(self.editor.toPlainText(), "Dave  to Debra <one>\nWhere were you?")
+        self.assertEqual(self.view.records[0].recipient_id, "body-debra")
+
     def test_literal_text_and_trusted_name_anchors_keep_existing_click_handler(self):
         self.assertEqual(self.editor.textInteractionFlags(), self.original_flags)
         def header(record):

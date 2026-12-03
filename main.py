@@ -11,7 +11,8 @@ from preferences import Preferences
 from input_bindings import BindingBadge, BindingSettingsPage, DictationBindings
 from model_config_ui import ModelConfigPanel
 from conversation_flow import DirectReplyPolicy, GroupTurnSnapshot, TurnPreparation
-from conversation_widgets import DialogueView, ConversationStage, StageParticipant, character_art_path
+from conversation_readiness import ConversationReadiness
+from conversation_widgets import DialogueView, ConversationStage, RequiredReplyNotice, StageParticipant, character_art_path
 from message_view import DisplayRecord, MessageLog
 from house_view import HouseView, RoomObservation, ROOM_LABELS, ARTWORK_SIZE
 from house_routes import room_observation_name
@@ -134,7 +135,7 @@ class AIWorker(QThread):
             self.result_ready.emit(result)
 
 
-class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
+class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, CatalogueGameplay, NightBehavior, NightGameplay, QMainWindow):
     development_trace_notice = pyqtSignal(str, str)
     history_record_added = pyqtSignal(object)
     night_arrival_resolved = pyqtSignal(object)
@@ -256,6 +257,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.ai_busy = False
         self.retry_action = None
         self.direct_replies = DirectReplyPolicy()
+        self.reset_vote_readiness()
         self.pending_direct_reply = None
         self.required_reply_anchor = None
         self.last_speech_origin = None
@@ -1451,16 +1453,19 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.trace.record("memory_added", {"character": character, "kind": kind,
                                           "round": self.round_number, "text": text})
 
-    def make_display_record(self, text, *, kind="event", speaker=None, speaker_id=None, group_id=None):
+    def make_display_record(self, text, *, kind="event", speaker=None, speaker_id=None, group_id=None,
+                            recipient=None, recipient_id=None):
         self.display_sequence += 1
         return DisplayRecord(f"{self.run_id}:{self.display_sequence}", kind, text,
                              speaker=speaker, speaker_id=speaker_id,
                              round_number=self.round_number, phase=self.phase,
-                             group_id=group_id)
+                             group_id=group_id, recipient=recipient, recipient_id=recipient_id)
 
-    def record_history(self, text, *, kind="event", speaker=None, speaker_id=None, display=False, group_id=None):
+    def record_history(self, text, *, kind="event", speaker=None, speaker_id=None, display=False, group_id=None,
+                       recipient=None, recipient_id=None):
         """Record player-visible history separately from NPC memory and live status."""
-        record = self.make_display_record(text, kind=kind, speaker=speaker, speaker_id=speaker_id, group_id=group_id)
+        record = self.make_display_record(text, kind=kind, speaker=speaker, speaker_id=speaker_id, group_id=group_id,
+                                          recipient=recipient, recipient_id=recipient_id)
         self.history_records.append(record)
         self.history_record_added.emit(record)
         if display:
@@ -1483,6 +1488,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         return result
 
     def overlay_page_closed(self, title):
+        self.schedule_ready_vote()
         if title == "Loan Shark" and self._loan_context is not None:
             offer = self.item_drafts.pending_offer
             if offer is not None:
@@ -1530,7 +1536,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
     @staticmethod
     def routed_ai_proposal(proposal, reference_routes):
         addressee = reference_routes.get(proposal.addressee) if proposal.addressee is not None else None
-        return SpeechProposal(addressee, proposal.speech)
+        return replace(proposal, addressee=addressee)
 
     def ai_snapshot_is_current(self, snapshot):
         try:
@@ -1610,7 +1616,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                                 abstention_allowed=not (snapshot.compulsory_attendance if snapshot is not None
                                                        else self.item_rules.compulsory_attendance_armed),
                                 vote_reversed=(snapshot.backwards_crown if snapshot is not None
-                                               else self.item_rules.backwards_crown_armed))
+                                               else self.item_rules.backwards_crown_armed),
+                                vote_readiness=self.readiness_context())
 
     def advance_love_histories(self, *, discussion):
         changed = False
@@ -1669,9 +1676,13 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.current_conversation.append(message)
         self.most_recent_messageS.append(message)
         speaker_id = self.body_id(speaker) if speaker in self.characters or speaker == self.player_name else None
+        recipient_id = self.body_id(addressee) if addressee in self.body_ids else None
         self.record_history(speech, kind="speech", speaker=display_speaker,
-                            speaker_id=speaker_id, display=True)
+                            speaker_id=speaker_id, display=True,
+                            recipient=self.display_actor(addressee) if recipient_id else None,
+                            recipient_id=recipient_id)
         self.conversation_stage.set_active_speaker(speaker_id)
+        self.conversation_stage.set_addressed_participant(recipient_id)
         if ordinary_npc and not item_reaction:
             self.direct_replies.committed(self.body_id(speaker), direct=direct_reply)
         if (self.phase == "conversation" and origin == "ordinary"
@@ -1692,6 +1703,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.retry_action = None
             self.retry_button.hide()
             return
+        if trace_task != "vote_readiness":
+            self._readiness_probe_token = None
         self.invalidate_prepared_turn("foreground_request")
         self.request_serial += 1
         token, phase, run_id = self.request_serial, self.phase, self.run_id
@@ -1775,7 +1788,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             if phase == "conversation":
                 self.pass_button.setEnabled(not self.player_reply_required())
                 self.interject_button.setEnabled(True)
-                self.vote_button.setEnabled(self.can_call_vote())
+                self.refresh_vote_readiness_ui()
             self.update_muffled_player_controls()
 
         worker = AIWorker(lambda: operation(scope) if trace_task is not None else operation())
@@ -1860,6 +1873,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.message_log = MessageLog(self.output_area, body_font=body_font,
                                       speaker_font=self.speaker_font, name_format=self.speaker_display_format)
         self.message_log.set_reveal_enabled(True)
+        self.message_log.reveal_finished.connect(self.schedule_ready_vote)
         self.message_log.hide()
         self.conversation_stage = ConversationStage(self, name_font=self.speaker_font, body_font=body_font)
         self.conversation_stage.speaker_chosen.connect(self.choose_speaker_recipient)
@@ -2028,10 +2042,10 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.pass_button.clicked.connect(self.pass_conversation)
         self.interject_button = QPushButton('Interject')
         self.interject_button.clicked.connect(self.interject_conversation)
-        self.vote_button = QPushButton('Call Vote')
-        self.vote_button.clicked.connect(self.call_vote)
+        self.vote_button = QPushButton('Ready to vote')
+        self.vote_button.clicked.connect(self.mark_vote_ready)
         self.vote_button.setEnabled(False)  # Initially disabled
-        self.vote_button.setToolTip("Available after the group has had time to discuss the night.")
+        self.vote_button.setToolTip("Voting begins when everyone is ready. Readiness lasts for this discussion.")
 
         conversation_button_font_size = max(int(32 *(screen_width/2560)), 18)
         button_style = f"""
@@ -2075,6 +2089,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.interject_input.hide()  # Hidden until needed
         self.interject_input.returnPressed.connect(self.send_interjection)
         self.interject_input.textEdited.connect(lambda _text: self.invalidate_prepared_turn("draft_edited"))
+        self.interject_input.textChanged.connect(lambda _text: self.refresh_vote_readiness_ui())
+        self.interject_input.textChanged.connect(self.schedule_ready_vote)
         self.say_button = QPushButton('Say')
         say_font = QFont(font_family)
         say_font.setPixelSize(20)
@@ -2352,9 +2368,19 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.conversation_buttons_widget = QWidget()
         self.conversation_buttons_widget.setLayout(self.conversation_buttons_layout)
         self.layout.addWidget(self.conversation_buttons_widget)
+        self.vote_readiness_summary = QLabel()
+        self.vote_readiness_summary.setTextFormat(Qt.PlainText)
+        self.vote_readiness_summary.setAlignment(Qt.AlignCenter)
+        self.vote_readiness_summary.setFont(body_font)
+        self.vote_readiness_summary.setStyleSheet(
+            f'font-family:"{body_family}"; font-size:14px; color:#aaa; border:none;')
+        self.vote_readiness_summary.hide()
+        self.layout.addWidget(self.vote_readiness_summary)
 
         # Layout for interjecting text box and button (below the output area)
         interject_layout = QVBoxLayout()
+        self.required_reply_notice = RequiredReplyNotice(body_font=body_font)
+        interject_layout.addWidget(self.required_reply_notice)
         input_row = QHBoxLayout()
         input_row.addWidget(self.recipient_controls)
         input_row.addWidget(self.interject_input, 1)
@@ -2495,7 +2521,10 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
                                      self.message_log, 1, Qt.AlignHCenter)
         self.house_timeline.setVisible(compact)
         self.message_log.set_event_grouping(compact)
-        self.message_log.setMinimumHeight(120 if compact else 0)
+        conversation = not compact and self.phase == "conversation"
+        self.output_area.setSizePolicy(QSizePolicy.Expanding,
+                                       QSizePolicy.Ignored if conversation else QSizePolicy.Expanding)
+        self.message_log.setMinimumHeight(120 if compact else 80 if conversation else 0)
         if hasattr(self, 'night_decision_scroll'):
             self.night_decision_scroll.setVisible(compact)
         if not compact:
@@ -2524,6 +2553,27 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.stage_body_order.extend(additions)
             participants.sort(key=lambda participant: self.stage_body_order.index(participant.body_id))
             self.conversation_stage.set_participants(participants)
+        self.refresh_vote_readiness_ui()
+
+    def refresh_vote_readiness_ui(self):
+        if not hasattr(self, "vote_readiness_summary"):
+            return
+        visible = self.phase == "conversation" and not self.game_over
+        ready_ids = self.vote_ready_body_ids()
+        ready = self.player_vote_ready()
+        self.conversation_stage.set_vote_readiness(ready_ids)
+        self.vote_button.setText("Ready" if ready else "Ready to vote")
+        self.vote_button.setEnabled(visible and self.can_mark_vote_ready())
+        eligible_count = len(self.vote_readiness_eligible_body_ids())
+        summary = f"{len(ready_ids)}/{eligible_count} ready to vote"
+        if self.vote_readiness_unanimous():
+            summary = self.readiness_vote_block_reason() or "Everyone is ready to vote."
+        elif self.readiness_probe_pending:
+            summary += "  |  Waiting for the group"
+        self.vote_readiness_summary.setText(summary)
+        self.vote_readiness_summary.setVisible(visible)
+        if not visible:
+            self.required_reply_notice.set_required_reply(None)
 
     def refresh_known_equipment(self):
         self.npc_equipment_label.clear()
@@ -2672,6 +2722,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.dictation_glow.setEnabled(recording)
         self.dictation_button.setEnabled(self.can_toggle_dictation())
         self.dictation_cancel_button.setVisible(self.dictation_context is not None)
+        self.refresh_vote_readiness_ui()
+        self.schedule_ready_vote()
 
     def remember_entered_player_name(self, text):
         self.entered_player_name = text
@@ -4133,17 +4185,19 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         composing = not self.interject_input.isHidden()
         blocked = not required and (open_floor_blocked
                   or (self.all_npcs_muffled() and self.addressed_muffled_npc() is None))
-        self.pass_button.setEnabled(not required and not blocked and not composing)
+        self.pass_button.setEnabled(not required and not blocked and not composing
+                                    and not self.vote_readiness_unanimous())
         self.interject_button.setEnabled(required or not composing)
-        self.vote_button.setEnabled(self.can_call_vote())
+        self.refresh_vote_readiness_ui()
         if required:
             self.interject_input.show()
             self.say_button.show()
         self.refresh_recipient_choices()
         self.update_inventory_button()
         if blocked:
-            self.secondary_output_area.setText("Nobody can speak freely. Address a suspect or call a vote.")
+            self.secondary_output_area.setText("Nobody can speak freely. Address a suspect or mark yourself ready to vote.")
             self.secondary_output_area.show()
+        self.schedule_ready_vote()
 
     def refresh_recipient_choices(self):
         if not hasattr(self, "recipient_selector"):
@@ -4161,9 +4215,10 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.update_recipient_controls()
 
     def update_recipient_controls(self, *_args):
-        if hasattr(self, "conversation_stage"):
-            name = self.display_actor(self.player_name) if self.player_reply_required() else None
-            self.conversation_stage.set_required_reply(name)
+        if hasattr(self, "required_reply_notice"):
+            name = (self.display_actor(self.player_name)
+                    if self.phase == "conversation" and not self.game_over and self.player_reply_required() else None)
+            self.required_reply_notice.set_required_reply(name)
         if not hasattr(self, "recipient_controls"):
             return
         visible = (self.phase == "conversation" and not self.game_over
@@ -4251,6 +4306,7 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def can_prepare_next_turn(self):
         if (self.phase != "conversation" or self.game_over or self.ai_busy
+                or self.vote_readiness_unanimous()
                 or self.player_reply_required() or self.retry_action is not None
                 or not self.interject_input.isHidden() or not self.recalled_routing_dialogue()
                 or self.addressed_muffled_npc() is not None):
@@ -4494,7 +4550,11 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         if self.phase != "conversation" or self.game_over or self.ai_busy:
             return
         self.secondary_output_area.clear()
-        self.vote_button.setEnabled(self.can_call_vote())
+        self.refresh_vote_readiness_ui()
+        self.schedule_ready_vote()
+        if self.vote_readiness_unanimous():
+            self.restore_conversation_decision()
+            return
         latest = self.recalled_routing_dialogue()[-1] if self.recalled_routing_dialogue() else None
         self.trace.record("conversation_routed", {
             "round": self.round_number,
@@ -4517,6 +4577,12 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             self.interject_input.hide()
             self.say_button.hide()
         self.update_recipient_controls()
+        unready = [handle for handle, _body, mind in self.readiness_participants()
+                   if handle != self.player_name and mind not in self._vote_readiness.ready_minds]
+        if (self.player_vote_ready() and unready
+                and all(self.item_rules.is_muffled(self.body_id(handle)) for handle in unready)
+                and self.request_vote_readiness()):
+            return
         if self.all_npcs_muffled() and self.addressed_muffled_npc() is None and not self.player_reply_required():
             self.no_open_speaker()
             return
@@ -4525,6 +4591,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def pass_conversation(self):
         if self.phase != "conversation" or self.game_over or self.ai_busy or self.player_reply_required():
+            return
+        if self.vote_readiness_unanimous():
+            self.schedule_ready_vote()
             return
         self.cancel_dictation()
         self.retry_action = None
@@ -4612,18 +4681,19 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
 
     def no_open_speaker(self):
         self.restore_conversation_decision(open_floor_blocked=True)
+        self.request_vote_readiness()
 
     def can_call_vote(self):
-        return (self.phase == "conversation" and not self.game_over and not self.ai_busy
-                and not self.player_reply_required()
-                and self.item_rules.can_open_vote(self.item_use_context(), len(self.current_conversation),
-                                                  0 if self.all_npcs_muffled() else self.minimum_to_call_vote))
+        if (self.phase != "conversation" or self.game_over or self.ai_busy
+                or self.player_reply_required()):
+            return False
+        context = self.item_use_context()
+        return self.item_rules.can_open_vote(context, discussion_ready=self.vote_readiness_unanimous())
 
     def call_vote(self):
         if not self.can_call_vote():
             return
         self.cancel_dictation()
-        self.message_log.clear()
         self.append_output_text("Vote called!\n")
         self.trace_action("vote_called")
         # self.pass_button.hide()
@@ -5132,7 +5202,10 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.say_button.setEnabled(True)
         self.conversation_stage.set_participants(())
         self.conversation_stage.set_active_speaker(None)
-        self.conversation_stage.set_required_reply(None)
+        self.conversation_stage.set_addressed_participant(None)
+        self.conversation_stage.set_vote_readiness(())
+        self.required_reply_notice.set_required_reply(None)
+        self.vote_readiness_summary.hide()
         for widget in (self.weapon_scroll, self.room_buttons_widget, self.conversation_stage,
                        self.message_log, self.secondary_output_area, self.conversation_buttons_widget,
                        self.interject_input, self.say_button, self.recipient_controls, self.recipient_hint,
@@ -5320,8 +5393,9 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
             return
         routes = self.ai_reference_routes() if reference_routes is None else reference_routes
         response = self.routed_ai_proposal(response, routes)
-        self.append_speech(mentioned, response.speech, response.addressee,
-                           direct_reply=direct_reply, item_reaction=item_reaction)
+        if self.append_speech(mentioned, response.speech, response.addressee,
+                              direct_reply=direct_reply, item_reaction=item_reaction):
+            self.commit_vote_readiness(mentioned, response.ready_to_vote)
         self.run_conversation_loop()
     
     def run_multiple_responses(self, *, snapshot=None):
@@ -5393,7 +5467,8 @@ class GameWindow(ItemRewardGameplay, VotingGameplay, ItemPlaystylesGameplay, Cat
         self.commit_open_floor_speaker(speaker)
         self._committing_prepared_turn = prepared is not None
         try:
-            self.append_speech(speaker, best_response.speech, best_response.addressee)
+            if self.append_speech(speaker, best_response.speech, best_response.addressee):
+                self.commit_vote_readiness(speaker, best_response.ready_to_vote)
         finally:
             self._committing_prepared_turn = False
         if prepared is not None and prepared.following_snapshot != self.group_turn_snapshot():
@@ -5979,8 +6054,10 @@ class HowToPlayPage(QWidget):
             ' still image of its recorded moment, taken during the night as the clock advances, rather than proof of where someone stayed throughout '
             'the night.'
             '\n\n'
-            'Voting\nAfter enough discussion, Call Vote becomes available. Choose another living suspect or '
-            'abstain. The highest weighted vote wins; a tie or an abstention winning means no execution. Ballot '
+            'Voting\nChoose Ready to Vote when you are finished discussing. Readiness is a commitment for this '
+            'discussion: you and the living suspects must all be ready before ordinary voting begins. '
+            'You can still answer questions and use items after marking ready. Pocket Gavel can call an early vote. '
+            'Choose another living suspect or abstain. The highest weighted vote wins; a tie or an abstention winning means no execution. Ballot '
             'results are public. Completing challenges unlocks more items and weapon choices.'
             '\n\n'
             'Use Transcript to revisit the conversation. Close this guide to return to the game.'

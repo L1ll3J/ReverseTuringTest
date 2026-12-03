@@ -958,13 +958,17 @@ class PlayerItemRules:
             self._activation_receipts[activation_id] = identity, events
         return events
 
-    def can_open_vote(self, context: ItemUseContext, conversation_entries: int, minimum: int) -> bool:
+    def can_open_vote(self, context: ItemUseContext, conversation_entries: int = 0, minimum: int = 0,
+                      *, discussion_ready: bool | None = None) -> bool:
+        if discussion_ready is not None and type(discussion_ready) is not bool:
+            raise ValueError("Discussion readiness must be boolean")
+        ready = conversation_entries >= minimum if discussion_ready is None else discussion_ready
         actor = next((body for body in context.bodies if body.body_id == context.actor_body_id), None)
         return (context.phase == "conversation" and not context.ai_busy and not context.required_player_reply
                 and context.owner_id == self.owner_id and context.day >= 1
                 and actor is not None and actor.alive and actor.body_id not in self._known_dead
                 and self._active_vote_id is None
-                and (conversation_entries >= minimum or self._early_vote_day == context.day))
+                and (ready or self._early_vote_day == context.day))
 
     def consume_bonus_action(self, action_id: str, day: int) -> bool:
         if not isinstance(action_id, str) or not action_id:

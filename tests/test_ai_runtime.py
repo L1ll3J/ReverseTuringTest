@@ -100,7 +100,7 @@ class AIRuntimeTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         self.root.joinpath("prompts").mkdir()
         self.root.joinpath("System Prompt.txt").write_text("<character_policy>shared fixture</character_policy>", encoding="utf-8")
-        for task in ("speech", "vote", "director", "muffled"):
+        for task in ("speech", "vote", "director", "muffled", "readiness"):
             self.root.joinpath("prompts", task + ".xml").write_text(f'<task name="{task}" />', encoding="utf-8")
         self.client = Mock()
         self.runtime = AIRuntime(client=self.client, prompt_root=self.root)
@@ -168,7 +168,7 @@ class AIRuntimeTests(unittest.TestCase):
         self.response({"addressee": None, "speech": "A reply."})
         self.runtime.speech(self.context)
         schema = self.client.responses.parse.call_args.kwargs["text_format"]
-        self.assertEqual(list(schema.model_fields), ["addressee", "speech"])
+        self.assertEqual(list(schema.model_fields), ["addressee", "speech", "ready_to_vote"])
         for target in ("Jerry", "Debra", "Unknown"):
             self.response({"addressee": target, "speech": "A reply."})
             with self.subTest(target=target), self.assertRaises(AIRequestError):
@@ -209,6 +209,32 @@ class AIRuntimeTests(unittest.TestCase):
             self.response({"target": target})
             with self.subTest(target=target), self.assertRaises(AIRequestError):
                 self.runtime.vote(self.context)
+
+    def test_committed_readiness_is_typed_and_separate_from_speech(self):
+        self.response({"addressee": None, "speech": "Enough discussion.", "ready_to_vote": True})
+        proposal = self.runtime.speech(self.context)
+        self.assertEqual(proposal, SpeechProposal(None, "Enough discussion.", True))
+        request = self.client.responses.parse.call_args.kwargs
+        self.assertIsNotNone(ET.fromstring(request["input"][0]["content"]).find("task[@name='readiness']"))
+        self.assertEqual(proposal.speech, "Enough discussion.")
+        for invalid in (1, "true", None):
+            self.response({"addressee": None, "speech": "Enough.", "ready_to_vote": invalid})
+            with self.subTest(invalid=invalid), self.assertRaises(AIRequestError):
+                self.runtime.speech(self.context)
+
+    def test_readiness_check_uses_same_full_message_evidence_as_vote(self):
+        self.response({"ready_to_vote": True})
+        self.assertTrue(self.runtime.readiness(self.context))
+        readiness = self.client.responses.parse.call_args.kwargs
+        self.response({"target": "NONE"})
+        self.runtime.vote(self.context)
+        vote = self.client.responses.parse.call_args.kwargs
+        self.assertEqual(readiness["input"][1:], vote["input"][1:])
+        self.assertEqual(list(readiness["text_format"].model_fields), ["ready_to_vote"])
+        for invalid in ({"ready_to_vote": "true"}, {"ready_to_vote": True, "speech": "Invented"}, {}):
+            self.response(invalid)
+            with self.subTest(invalid=invalid), self.assertRaises(AIRequestError):
+                self.runtime.readiness(self.context)
 
     def test_muffled_tone_has_only_own_bank_and_retains_private_context(self):
         from muffled import MUFFLED_BANKS, TONE_LABELS

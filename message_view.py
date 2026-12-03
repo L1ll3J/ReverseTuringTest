@@ -23,6 +23,8 @@ class DisplayRecord:
     round_number: int | None = None
     phase: str | None = None
     group_id: str | None = None
+    recipient: str | None = None
+    recipient_id: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.record_id, str) or not self.record_id:
@@ -31,7 +33,7 @@ class DisplayRecord:
             raise ValueError("Unsupported display record kind")
         if not isinstance(self.text, str):
             raise TypeError("Display text must be a string")
-        for name in ("speaker", "speaker_id", "phase", "group_id"):
+        for name in ("speaker", "speaker_id", "phase", "group_id", "recipient", "recipient_id"):
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or not value):
                 raise ValueError(f"{name} must be nonempty text when supplied")
@@ -521,6 +523,11 @@ class MessageLog(QWidget):
             heading.setBottomMargin(6)
             cursor.setBlockFormat(heading)
             cursor.insertText(record.speaker, header)
+            if record.kind == "speech" and record.recipient:
+                recipient_format = QTextCharFormat(body)
+                recipient_format.setFontPointSize(10)
+                recipient_format.setForeground(QColor("#b8b8b8"))
+                cursor.insertText(f"  to {record.recipient}", recipient_format)
             cursor.insertBlock(block, body)
         start = cursor.position()
         cursor.insertText(record.text.replace("\n", "\u2028"), body)

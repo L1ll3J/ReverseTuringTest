@@ -1,0 +1,7 @@
+<vote_readiness>
+  Decide whether you are ready for the group to proceed to voting.
+  Let your knowledge, intentions and what you still want to hear
+  or say guide your choice. Set ready_to_vote to true only when
+  you are ready to commit. Once you declare yourself ready,
+  that commitment lasts for the rest of this discussion.
+</vote_readiness>

@@ -108,6 +108,8 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.window.phase = "conversation"
         for index in range(20):
             self.window.append_speech("Dave", f"Account {index + 1}.")
+        for handle, _body, _mind in self.window.readiness_participants():
+            self.window.commit_vote_readiness(handle, True)
 
     def test_title_screen_opens_without_api_key_or_client(self):
         self.assertEqual(self.window.phase, "start")
@@ -236,45 +238,43 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.assertIn("Please enter your name", self.window.player_name_label.text())
         self.assertTrue(self.window.how_to_play_button.isVisible())
 
-    def test_development_observability_does_not_shorten_voting_without_explicit_override(self):
-        self.assertEqual(self.window.minimum_to_call_vote, 20)
-        cases = (
-            ({"ALIBAI_DEV_MODE": "0", "ALIBAI_DEV_VOTE_MINIMUM": "2"}, 20),
-            ({"ALIBAI_DEV_MODE": "1", "ALIBAI_DEV_VOTE_MINIMUM": ""}, 20),
-            ({"ALIBAI_DEV_MODE": "1", "ALIBAI_DEV_VOTE_MINIMUM": "2"}, 2),
-            ({"ALIBAI_DEV_MODE": "1", "ALIBAI_DEV_VOTE_MINIMUM": "1"}, 20),
-            ({"ALIBAI_DEV_MODE": "1", "ALIBAI_DEV_VOTE_MINIMUM": "invalid"}, 20),
-        )
-        for configuration, expected in cases:
+    def test_development_vote_minimum_cannot_bypass_committed_readiness(self):
+        self.window.phase = "conversation"
+        for index in range(20):
+            self.window.append_speech("Dave", f"Account {index + 1}.")
+        for configuration in (
+            {"ALIBAI_DEV_MODE": "0", "ALIBAI_DEV_VOTE_MINIMUM": "0"},
+            {"ALIBAI_DEV_MODE": "1", "ALIBAI_DEV_VOTE_MINIMUM": "2"},
+            {"ALIBAI_DEV_MODE": "1", "ALIBAI_DEV_VOTE_MINIMUM": "invalid"},
+        ):
             with self.subTest(configuration=configuration), patch.dict(os.environ, configuration):
-                self.assertEqual(game.vote_conversation_minimum(), expected)
-        with tempfile.TemporaryDirectory() as trace_directory, patch.dict(os.environ, {
-            "ALIBAI_DEV_MODE": "1", "ALIBAI_DEV_VOTE_MINIMUM": "2",
-            "ALIBAI_TRACE_DIR": trace_directory,
-        }):
-            development_window = game.GameWindow()
-            try:
-                self.assertEqual(development_window.minimum_to_call_vote, 2)
-            finally:
-                development_window.close()
-                development_window.deleteLater()
+                self.assertFalse(self.window.can_call_vote())
+                with patch.object(self.window, "run_voting_phase") as vote:
+                    self.window.call_vote()
+                    vote.assert_not_called()
+        for handle, _body, _mind in self.window.readiness_participants():
+            self.window.commit_vote_readiness(handle, True)
+        self.assertTrue(self.window.can_call_vote())
 
-    def test_vote_eligibility_is_enforced_at_the_twentieth_message(self):
+    def test_vote_eligibility_requires_every_living_participant_not_message_count(self):
         self.window.phase = "conversation"
         self.window.append_speech("Detective", "Where were you last night?")
         with patch.object(self.window, "run_voting_phase") as vote:
-            for index in range(18):
+            for index in range(20):
                 self.window.append_speech("Dave", f"Account {index + 1}.")
             self.window.run_conversation_loop()
-            self.assertEqual(len(self.window.current_conversation), 19)
             self.assertFalse(self.window.can_call_vote())
-            self.assertFalse(self.window.vote_button.isEnabled())
+            self.assertTrue(self.window.can_mark_vote_ready())
+            self.assertTrue(self.window.vote_button.isEnabled())
             self.window.call_vote()
             vote.assert_not_called()
-            self.window.append_speech("Dave", "One more account.")
-            self.window.run_conversation_loop()
+            for handle, _body, _mind in self.window.readiness_participants():
+                if handle != self.window.player_name:
+                    self.window.commit_vote_readiness(handle, True)
+            self.assertFalse(self.window.can_call_vote())
+            self.window.commit_vote_readiness(self.window.player_name, True)
             self.assertTrue(self.window.can_call_vote())
-            self.assertTrue(self.window.vote_button.isEnabled())
+            self.assertFalse(self.window.can_mark_vote_ready())
             self.window.ai_busy = True
             self.window.call_vote()
             vote.assert_not_called()
@@ -560,7 +560,7 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.assertIn("A readable <b>literal</b> account.", self.window.output_area.toPlainText())
         self.assertEqual(self.window.conversation_buttons_layout.count(), 3)
         self.assertEqual([self.window.conversation_buttons_layout.itemAt(i).widget().text()
-                          for i in range(3)], ["Pass", "Interject", "Call Vote"])
+                          for i in range(3)], ["Pass", "Interject", "Ready to vote"])
 
     def test_help_and_transcript_are_readable_and_fit_the_available_screen(self):
         self.window.append_speech("Dave", "A <b>literal</b> account.")
