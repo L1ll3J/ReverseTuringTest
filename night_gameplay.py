@@ -731,7 +731,8 @@ class NightGameplay(NightReplyGameplay):
             self.trace_action('explosion_resolved', room=blast_room, victims=tuple(
                 name for name in blast_people if not self.characters[name]['alive']))
             if room == blast_room and self.player_alive:
-                decision = self.resolve_death(self.player_name, action.receipt_id + ':self', caused_by_player=True)
+                decision = self.resolve_death(self.player_name, action.receipt_id + ':self', caused_by_player=True,
+                                              minute=action.started_minute, room_id=blast_room)
                 self.finish_item_death_outcomes((decision,))
         elif kind == 'socialize':
             for name in occupants:
