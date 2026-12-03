@@ -44,7 +44,7 @@ class RoomSpeechPage(QWidget):
         layout.addWidget(self.counter)
         buttons = QHBoxLayout()
         self.cancel_button = QPushButton('Cancel')
-        self.send_button = QPushButton('Reply - 1 minute' if reply else 'Say this - 1 step / 1 minute')
+        self.send_button = QPushButton('Reply - 1 minute' if reply else 'Say this - 1 minute')
         for button in (self.cancel_button, self.send_button):
             button.setFont(title_font)
             button.setStyleSheet(f'font-family:"{title_family}"; font-size:{title_size};')

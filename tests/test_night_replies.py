@@ -22,8 +22,11 @@ class NightReplyBudgetTests(unittest.TestCase):
             actions.append(NightAction('wait-' + event, 'wait', 'Kitchen', 1200, 1201, 0))
         self.assertFalse(budget.offer(question('three'), actions))
         self.assertEqual(budget.used, 2)
-        actions.append(NightAction('speak', 'room_speech', 'Kitchen', 1201, 1202, 1))
-        self.assertTrue(budget.offer(question('four'), actions))
+        actions.append(NightAction('speak', 'room_speech', 'Kitchen', 1201, 1202, 0))
+        self.assertFalse(budget.offer(question('four'), actions))
+        self.assertEqual(budget.used, 2)
+        actions.append(NightAction('move-again', 'move', 'Library', 1202, 1203, 1))
+        self.assertTrue(budget.offer(question('five'), actions))
         self.assertEqual(budget.used, 0)
 
     def test_duplicate_or_stale_reply_cannot_spend_or_reopen(self):

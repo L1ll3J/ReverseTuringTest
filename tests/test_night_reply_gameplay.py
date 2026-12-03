@@ -28,7 +28,7 @@ class NightReplyGameplayTests(unittest.TestCase):
             return NightReaction('stay', (), None)
         return self.stack.enter_context(patch.object(self.window.ai_runtime, 'react_night', side_effect=react))
 
-    def ask_after_paid_speech(self):
+    def ask_after_room_speech(self):
         w = self.opening()
         self.questioning()
         self.say('I have something to tell you.')
@@ -46,15 +46,15 @@ class NightReplyGameplayTests(unittest.TestCase):
         page.send_button.click()
         return page
 
-    def test_paid_speech_settles_before_reply_then_two_free_replies_stop_the_chain(self):
-        w = self.ask_after_paid_speech()
-        self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (5, 1141))
+    def test_room_speech_settles_before_reply_then_two_response_prompts_stop_the_chain(self):
+        w = self.ask_after_room_speech()
+        self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (6, 1141))
         self.reply()
-        self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (5, 1142))
+        self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (6, 1142))
         self.assertTrue(w._night_reply_paused)
         self.assertEqual(w.night_reply_budget.used, 1)
         self.reply('That is my answer.')
-        self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (5, 1143))
+        self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (6, 1143))
         self.assertEqual(w.night_reply_budget.used, 2)
         self.assertFalse(w._night_reply_paused)
         self.assertTrue(w.tactical_available())
@@ -65,7 +65,7 @@ class NightReplyGameplayTests(unittest.TestCase):
             self.assertIn('At 19:02, Alex said outside the house: "That is my answer."', texts)
 
     def test_staying_silent_costs_nothing_and_returns_control(self):
-        w = self.ask_after_paid_speech()
+        w = self.ask_after_room_speech()
         before = (w.tactical_night.minute, w.tactical_night.remaining, len(w.history_records))
         w.night_reply_pass_button.click()
         self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining, len(w.history_records)), before)
@@ -88,13 +88,13 @@ class NightReplyGameplayTests(unittest.TestCase):
         self.assertIsNone(w.night_reply_budget.pending)
 
     def test_free_waiting_does_not_refresh_exhausted_allowance(self):
-        w = self.ask_after_paid_speech()
+        w = self.ask_after_room_speech()
         self.reply()
         self.reply()
         w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('5'))
         w.loiter_button.click()
         self.assertEqual(w.night_reply_budget.used, 2)
-        self.assertEqual(w.tactical_night.remaining, 5)
+        self.assertEqual(w.tactical_night.remaining, 6)
         w.commit_room_speech(w.body_id('Hank'), 'What about you?', 'later-question',
             w._night_world_minute, addressee_body=w.body_id('Alex'))
         self.assertIsNone(w.night_reply_budget.pending)
@@ -154,7 +154,7 @@ class NightReplyGameplayTests(unittest.TestCase):
         self.assertIsNone(w.night_reply_budget.pending)
 
     def test_reply_needs_no_remaining_steps_and_duplicate_submit_is_ignored(self):
-        w = self.ask_after_paid_speech()
+        w = self.ask_after_room_speech()
         w.tactical_night._remaining = 0
         page = self.reply()
         before = len(w.history_records), w.tactical_night.minute
@@ -164,12 +164,12 @@ class NightReplyGameplayTests(unittest.TestCase):
         self.assertEqual(w.night_reply_budget.used, 1)
 
     def test_question_allows_moving_immediately_instead_of_replying(self):
-        w = self.ask_after_paid_speech()
+        w = self.ask_after_room_speech()
         self.assertTrue(w.tactical_available())
         w.tactical_move('Kitchen')
         self.assertIsNone(w.night_movement_intents.pending)
         self.assertEqual(w.night_arrivals.committed_room, 'Kitchen')
-        self.assertEqual(w.tactical_night.remaining, 4)
+        self.assertEqual(w.tactical_night.remaining, 5)
         self.assertFalse(w._night_reply_paused)
         self.assertIsNone(w.night_reply_budget.pending)
 
@@ -215,7 +215,7 @@ class NightReplyGameplayTests(unittest.TestCase):
         self.assertEqual(w._night_world_minute, minute + 1)
 
     def test_physical_events_during_reply_minute_precede_followup_decisions(self):
-        w = self.ask_after_paid_speech()
+        w = self.ask_after_room_speech()
         events = []
         original = w.ai_runtime.react_night
         def record_reaction(context, situation, **kwargs):
@@ -264,7 +264,7 @@ class NightReplyGameplayTests(unittest.TestCase):
         self.assert_duplicate_appearance_recipient(human=True)
 
     def assert_stale_composer(self, change):
-        w = self.ask_after_paid_speech()
+        w = self.ask_after_room_speech()
         w.night_reply_button.click()
         page = w.overlay_host.current_page
         before = len(w.history_records), w.tactical_night.remaining

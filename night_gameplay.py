@@ -335,7 +335,7 @@ class NightGameplay(NightReplyGameplay):
         self.night_target_label.setVisible(bool(occupants) and weapon == 'blackmagic')
         self.night_controlled.setVisible(weapon == 'blackmagic' and bool(occupants))
         self.night_controlled_label.setVisible(weapon == 'blackmagic' and bool(occupants))
-        labels = {'room_speech': 'Speak - 1 step', 'attack': 'Attack' if weapon == 'knife' else 'Attack - ' + str(3 if weapon == 'voodoo' else 1 if weapon == 'bare' else 2),
+        labels = {'room_speech': 'Speak', 'attack': 'Attack' if weapon == 'knife' else 'Attack - ' + str(3 if weapon == 'voodoo' else 1 if weapon == 'bare' else 2),
                   'bonus_attack': 'Extra attack', 'cleanup': 'Clean blood - 2',
                   'plant': 'Plant C4 - 2', 'detonate': 'Detonate C4 - 1',
                   'socialize': 'Spend time - 2', 'go_outside': 'Go outside - 1', 'end': 'End night'}

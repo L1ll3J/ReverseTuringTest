@@ -169,12 +169,31 @@ class TacticalNightTests(unittest.TestCase):
         self.assertIsNone(night.location)
         self.assertIs(night.perform("leave", "move", room="Outside"), leave)
         speech = night.perform("speak", "room_speech", room="Outside")
-        self.assertEqual((speech.room, speech.cost, speech.ended_minute - speech.started_minute), (None, 1, 1))
-        self.assertEqual(night.remaining, 3)
+        self.assertEqual((speech.room, speech.cost, speech.ended_minute - speech.started_minute), (None, 0, 1))
+        self.assertEqual(night.remaining, 4)
         self.assertTrue(night.can_perform("attack", room="Outside"))
         self.assertFalse(night.can_perform("attack", room="Outside", weapon_id="blackmagic"))
         for action in ("search", "plant", "cleanup", "socialize"):
             self.assertFalse(night.can_perform(action, room="Outside"))
+
+    def test_speech_at_zero_steps_is_timed_replay_safe_and_deadline_bounded(self):
+        night = TacticalNight(1, beats=1, deadline_minute=1144)
+        night.perform("enter", "move", room="Kitchen")
+        self.assertEqual(night.remaining, 0)
+        for index in range(3):
+            self.assertTrue(night.can_perform("room_speech"))
+            receipt = f"speech-{index}"
+            speech = night.perform(receipt, "room_speech")
+            self.assertEqual((speech.cost, speech.ended_minute - speech.started_minute), (0, 1))
+            minute = night.minute
+            self.assertIs(night.perform(receipt, "room_speech"), speech)
+            self.assertEqual((night.remaining, night.minute), (0, minute))
+        self.assertFalse(night.can_perform("room_speech"))
+        with self.assertRaises(ValueError):
+            night.perform("past-deadline", "room_speech")
+        night.finish("end")
+        self.assertFalse(night.can_perform("room_speech"))
+        self.assertIs(night.perform("speech-0", "room_speech"), night.actions[1])
 
     def test_custom_clock_and_immutable_result(self):
         night = TacticalNight(1, start_minute=23 * 60 + 59, beats=2, minutes_per_beat=2)
