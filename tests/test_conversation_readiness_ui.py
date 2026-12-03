@@ -58,6 +58,21 @@ class ConversationReadinessUITests(unittest.TestCase):
             self.assertEqual(window.vote_readiness_summary.text(), "Everyone is ready to vote.")
             vote.assert_called_once()
 
+    def test_ready_control_recovers_after_using_an_item_and_closing_inventory(self):
+        window = self.window
+        window.append_speech("Dave", "My account.")
+        window.restore_conversation_decision()
+        item = window.inventory.grant("muffle")
+        window.open_inventory()
+        self.assertTrue(window.use_inventory_item(item.instance_id, window.body_id("Dave")))
+        self.assertFalse(window.vote_button.isEnabled())
+        self.assertFalse(window.can_mark_vote_ready())
+        window.overlay_host.close_page()
+        self.app.processEvents()
+        self.assertTrue(window.can_mark_vote_ready())
+        self.assertTrue(window.vote_button.isEnabled())
+        self.assertEqual(window.vote_button.text(), "Ready to vote")
+
     def test_bottom_notice_and_ready_control_fit_supported_window_sizes(self):
         window = self.window
         window.showNormal()
