@@ -1488,7 +1488,6 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         return result
 
     def overlay_page_closed(self, title):
-        self.schedule_ready_vote()
         if title == "Loan Shark" and self._loan_context is not None:
             offer = self.item_drafts.pending_offer
             if offer is not None:
@@ -1507,6 +1506,8 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
                 and self.night_movement_intents.pending is not None):
             self._night_movement_resume_run = self.run_id
             self._night_movement_timer.start(0)
+        self.refresh_vote_readiness_ui()
+        self.schedule_ready_vote()
 
     def dispatch_deferred_night_movement(self):
         run, self._night_movement_resume_run = self._night_movement_resume_run, None
