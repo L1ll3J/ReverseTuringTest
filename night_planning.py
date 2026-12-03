@@ -33,7 +33,8 @@ def rules_version(rules):
                    if key not in {'_inventory', '_rng'}})
 
 
-def make_plan_context(body, data, identity, state, public_events, dialogue):
+def make_plan_context(body, data, identity, state, public_events, dialogue, *,
+                      vote_reversed=False, abstention_allowed=True):
     """The same private projection is used by real and anticipated nights."""
     love = data.get('love_history', LovePotionHistory()).experiences.project()
     spite = data.get('spite_history', PrivateExperienceStore()).project()
@@ -43,7 +44,8 @@ def make_plan_context(body, data, identity, state, public_events, dialogue):
     return CharacterContext(body.label, tuple(data['profile']), state,
         (*experiences, *love.experiences, *spite.experiences), dispositions,
         tuple(public_events), tuple(dialogue), (*love.current_feelings, *spite.current_feelings),
-        SelfIdentity(identity.mind_name(body.mind_identity), name, name), mind_id=body.mind_identity)
+        SelfIdentity(identity.mind_name(body.mind_identity), name, name), mind_id=body.mind_identity,
+        vote_reversed=vote_reversed, abstention_allowed=abstention_allowed)
 
 
 @dataclass(frozen=True)
@@ -130,6 +132,7 @@ def project_next_night(*, run_id, day, runtime_key, identity, originals, bodies,
             private[body.mind_identity]['experiences'].append(
                 MemoryRecord(day, 'experience', booking_text(booking), 'booking'))
         requests.append((body.body_id, make_plan_context(body, private[body.mind_identity], identity,
-                         state, public_events, dialogue), booking))
+                         state, public_events, dialogue, vote_reversed=projected.backwards_crown_armed,
+                         abstention_allowed=not projected.compulsory_attendance_armed), booking))
     return make_batch(run_id, day, runtime_key, identity, bodies, available,
                       reservations, requests, projected)

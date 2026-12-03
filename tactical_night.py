@@ -21,6 +21,12 @@ class NightAction:
     cost: int
 
 
+@dataclass(frozen=True)
+class WaitInterruption:
+    wait_receipt_id: str
+    minute: int
+
+
 class TacticalNight:
     """Six default action beats shared by movement, preparation and attacks."""
 
@@ -55,6 +61,7 @@ class TacticalNight:
         self._detonated = False
         self._socialized = False
         self._receipts = {}
+        self._wait_interruptions = {}
 
     @property
     def minute(self):
@@ -83,6 +90,24 @@ class TacticalNight:
             raise ValueError("World time cannot pass the night deadline")
         self._minute = minute
         return self.minute
+
+    def interrupt_wait(self, wait_receipt_id, minute):
+        """Settle an unfinished passive reservation without rewriting its receipt."""
+        validate_night_minute(minute)
+        previous = self._wait_interruptions.get(wait_receipt_id)
+        if previous is not None:
+            if previous.minute != minute:
+                raise ValueError("This wait interruption already has another boundary")
+            return previous
+        latest = self.actions[-1] if self.actions else None
+        if (self.closed or latest is None or latest.receipt_id != wait_receipt_id
+                or latest.kind != "wait" or self.minute != latest.ended_minute
+                or not latest.started_minute <= minute < latest.ended_minute):
+            raise ValueError("Only the unfinished current wait may be interrupted")
+        interruption = WaitInterruption(wait_receipt_id, minute)
+        self._minute = minute
+        self._wait_interruptions[wait_receipt_id] = interruption
+        return interruption
 
     @property
     def closed(self):
@@ -142,7 +167,9 @@ class TacticalNight:
             cost, destination = 1, self.planted_room
         else:
             destination = room if explicit_room else self.location
-            if destination is None or destination != self.location:
+            outdoor_attack = (action == "bonus_attack" or (action == "attack"
+                              and weapon_id in {"bare", "knife", "pen", "stopwatch", "voodoo"}))
+            if destination != self.location or (destination is None and not outdoor_attack):
                 raise ValueError("This action requires the player's current room")
             if action == "bonus_attack":
                 if self.bonus_attacks == 0:

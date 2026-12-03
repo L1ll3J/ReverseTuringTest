@@ -169,6 +169,37 @@ class MessageViewTests(unittest.TestCase):
         self.assertEqual(self.view.unread_count, 0)
         self.assertTrue(self.view.latest_button.isHidden())
 
+    def test_grouping_only_collapses_opted_in_observations_and_keeps_outcomes_and_speech(self):
+        records = (DisplayRecord('route1', 'event', 'First visible passage.', group_id='action'),
+                   DisplayRecord('route2', 'event', 'Second visible passage.', group_id='action'),
+                   DisplayRecord('kill', 'event', 'You killed Dave.'),
+                   DisplayRecord('guardian', 'event', 'Against all expectation, Hank survives.'),
+                   DisplayRecord('question', 'speech', 'What happened?', speaker='Hank'))
+        self.view.set_event_grouping(True)
+        self.view.append_records(records)
+        text = self.editor.toPlainText()
+        self.assertNotIn('First visible passage.', text)
+        self.assertIn('Second visible passage.', text)
+        self.assertIn('2 observations - Show details', text)
+        for expected in ('You killed Dave.', 'Against all expectation, Hank survives.', 'What happened?'):
+            self.assertIn(expected, text)
+        self.assertEqual(self.view.records, records)
+        self.view.details_button.click()
+        self.assertIn('First visible passage.', self.editor.toPlainText())
+        self.assertEqual(self.view.records, records)
+        self.view.set_event_grouping(False)
+        self.assertIn('First visible passage.', self.editor.toPlainText())
+        self.assertNotIn('observations -', self.editor.toPlainText())
+
+    def test_grouped_night_speech_still_reveals_and_details_control_requires_a_group(self):
+        self.view.set_event_grouping(True)
+        self.view.set_reveal_enabled(True)
+        self.assertTrue(self.view.details_button.isHidden())
+        self.view.append_record(DisplayRecord('answer', 'speech', 'What happened in the cellar?', speaker='Hank'))
+        self.assertEqual(self.view.revealing_record_id, 'answer')
+        self.assertIn('What happened in the cellar?', self.editor.toPlainText())
+        self.view.finish_reveal()
+
     def test_wrapping_populated_editor_preserves_history_reading_after_resize(self):
         editor = QTextEdit()
         editor.resize(500, 300)

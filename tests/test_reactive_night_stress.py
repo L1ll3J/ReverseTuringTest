@@ -47,6 +47,9 @@ class ReactiveStressTests(unittest.TestCase):
         if not morning and w.phase == 'action' and w.tactical_available():
             expected = {w.body_id(name) for name in w.room_assignments.get(w.tactical_night.location, ())
                         if name != w.player_name and w.characters.get(name, {}).get('alive')}
+            if w.tactical_night.location is None:
+                expected = {body for body in w._night_outside
+                            if bodies[body].alive and body != w.body_id(w.player_name)}
             actual = {w.night_target.itemData(index) for index in range(w.night_target.count())}
             self.assertEqual(actual, expected)
         if morning:

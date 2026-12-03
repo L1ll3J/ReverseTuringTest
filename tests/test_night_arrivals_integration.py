@@ -69,6 +69,8 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.window.show()
         self.app.processEvents()
         dismiss_unlocks(self)
+        # Preserve the fixed-duration waits exercised by the arrival scenarios.
+        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('5'))
         return self.window.night_arrivals
 
     def enter(self, room, *, settle=True):
@@ -110,15 +112,17 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertEqual(sum(map(len, self.window.room_assignments.values())), 2)
         self.assertTrue(all(not fact.known_names and fact.unknown_remainder
                             for fact in self.window.house_view.observations.values()))
-        self.assertEqual(self.window.arrival_clock.text(), '19:45   6/6 steps')
+        self.assertEqual(self.window.arrival_clock.text(), '19:45  6/6 steps')
         self.assertFalse(self.window.npc_items._photos_by_night)
         state = self.open_night(initial_count=1, normal=False)
         self.assertEqual(state.clock, '19:45')
         self.assertTrue(all(not fact.known_names and fact.unknown_remainder
                             for fact in self.window.house_view.observations.values()))
         self.assertNotIn('Hank', '\n'.join(self.history()))
-        self.assertEqual(self.window.night_target.count(), 0)
-        self.assertFalse(self.window.night_target.isVisible())
+        self.assertEqual({self.window.night_target.itemData(index)
+                          for index in range(self.window.night_target.count())},
+                         {event.body_id for event in state.events[state.cursor:]})
+        self.assertTrue(self.window.night_target.isVisible())
 
     def test_wait_advances_five_minutes_and_each_observed_guest_remembers_the_encounter_once(self):
         state = self.open_night(normal=False)
@@ -392,14 +396,14 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertFalse(any(event.body_id == target for event in state.events))
         self.assertEqual(self.window.night_attacks, [])
 
-    def test_waiting_controls_remain_visible_in_sidebar_at_small_and_large_sizes(self):
+    def test_waiting_controls_remain_visible_in_decision_area_at_small_and_large_sizes(self):
         self.open_night(normal=False)
         for width, height in ((800,600), (1280,800), (2560,1440)):
             self.window.resize(width, height)
             self.window.position_corner_controls()
             self.app.processEvents()
             QTest.qWait(10)
-            viewport, control = self.window.house_sidebar.viewport(), self.window.loiter_button
+            viewport, control = self.window.night_decision_scroll.viewport(), self.window.loiter_button
             point = control.mapTo(viewport, control.rect().topLeft())
             self.assertGreaterEqual(point.x(), 0)
             self.assertGreaterEqual(point.y(), 0)

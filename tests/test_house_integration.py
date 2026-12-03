@@ -87,7 +87,7 @@ class HouseIntegrationTests(unittest.TestCase):
                 self.app.processEvents()
                 self.assertIn('LIBRARY', view.info_title.text())
 
-    def test_timeline_uses_sidebar_height_and_instructions_stay_outside_events(self):
+    def test_short_timeline_fits_its_content_and_instructions_stay_outside_events(self):
         self.start_night()
         self.window.resize(2560, 1440)
         self.app.processEvents()
@@ -96,7 +96,10 @@ class HouseIntegrationTests(unittest.TestCase):
         self.app.processEvents()
         log = self.window.message_log
         self.assertIs(log.parentWidget(), self.window.house_timeline)
-        self.assertGreater(log.height(), 400)
+        document_height = int(log.editor.document().size().height())
+        toolbar_height = log.layout().itemAt(1).sizeHint().height()
+        self.assertGreaterEqual(log.height(), document_height)
+        self.assertLessEqual(log.height(), document_height + toolbar_height + 12)
         self.assertEqual(self.window.house_sidebar.verticalScrollBar().maximum(), 0)
         self.assertEqual(self.window.output_area.verticalScrollBar().maximum(), 0)
         self.assertNotIn("Choose a room in the house.", self.window.output_area.toPlainText())

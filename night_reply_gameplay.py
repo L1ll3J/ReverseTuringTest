@@ -19,7 +19,7 @@ class NightReplyGameplay:
         self._night_reply_boundary_reaction = False
         previous = getattr(self, 'night_reply_panel', None)
         if previous is not None:
-            self.house_sidebar_layout.removeWidget(previous)
+            self.night_decision_layout.removeWidget(previous)
             previous.deleteLater()
         panel = self.night_reply_panel = QWidget()
         panel.setObjectName('nightReplyPanel')
@@ -50,7 +50,7 @@ class NightReplyGameplay:
         layout.addLayout(buttons)
         self.night_reply_button.clicked.connect(self.open_night_reply)
         self.night_reply_pass_button.clicked.connect(self.pass_night_reply)
-        self.house_sidebar_layout.insertWidget(1, panel)
+        self.night_decision_layout.addWidget(panel)
         panel.hide()
 
     def night_reply_valid(self, opportunity):
@@ -114,10 +114,36 @@ class NightReplyGameplay:
             return False
         self._night_reply_deferred = False
         self._night_reply_paused = True
-        self._night_work_busy = True
-        self._tactical_busy = True
+        self.settle_night_decision_boundary()
         self.refresh_night_actions()
         return True
+
+    def settle_night_decision_boundary(self):
+        """Expose the current physical scene, cancelling only unelapsed passive advance."""
+        clock = self.tactical_night
+        minute = self._night_world_minute
+        if minute < clock.minute:
+            latest = clock.actions[-1]
+            interruption = clock.interrupt_wait(latest.receipt_id, minute)
+            self.trace_action('night_wait_interrupted', interruption=interruption)
+        elif minute > clock.minute:
+            clock.advance_to(minute)
+        self.record_completed_night_wait(minute)
+        self._night_until = None
+        self._night_resume = None
+        self._night_finalizing = False
+        self._night_speech_pending.clear()
+        self.night_movement_intents.cancel()
+        self._night_work_busy = False
+        self._tactical_busy = False
+
+    def dismiss_night_reply(self):
+        budget = getattr(self, 'night_reply_budget', None)
+        if budget is not None and budget.pending is not None:
+            budget.resolve(budget.pending, replied=False)
+        self._night_reply_paused = False
+        self._night_reply_deferred = False
+        self._night_speech_pending.clear()
 
     def queue_night_speech(self, body, mind, utterance, event_id, minute, room, addressee_body):
         self._night_speech_pending.append((body, mind, utterance, event_id, minute, room, addressee_body))
@@ -166,6 +192,7 @@ class NightReplyGameplay:
             return
         minute = self._night_world_minute
         receipt = uuid4().hex
+        self._night_display_group = receipt
         if not self.commit_room_speech(opportunity.player_body_id, words.strip(), receipt, minute):
             return
         self.night_reply_budget.resolve(opportunity, replied=True)
@@ -192,16 +219,7 @@ class NightReplyGameplay:
         self._night_reply_boundary_reaction = True
 
     def pass_night_reply(self):
-        opportunity = self.night_reply_budget.pending
         if not self._night_reply_paused:
             return
-        self.night_reply_budget.resolve(opportunity, replied=False)
-        self._night_reply_paused = False
-        self.refresh_night_reply_controls()
-        if self._night_until is None:
-            self._night_work_busy = False
-            self._tactical_busy = False
-            self.finish_tactical_action()
-            self.drain_night_movement_intent()
-        else:
-            self._process_night_events()
+        self.dismiss_night_reply()
+        self.refresh_night_actions()

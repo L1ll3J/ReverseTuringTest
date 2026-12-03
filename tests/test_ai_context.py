@@ -227,6 +227,17 @@ class ContextTests(unittest.TestCase):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 render_character_context(self.context(**fields))
 
+    def test_current_vote_rules_are_explicit_even_when_no_item_is_active(self):
+        original = self.context()
+        for reversed_vote in (False, True):
+            with self.subTest(reversed_vote=reversed_vote):
+                context = replace(original, vote_reversed=reversed_vote)
+                root = ET.fromstring(render_character_context(context))
+                self.assertEqual(root.find('vote_rules').get('fewest_votes_execute'),
+                                 str(reversed_vote).lower())
+                self.assertEqual(root.find('vote_rules').get('abstention_allowed'), 'true')
+                self.assertEqual(root.find('public_events/record').text, original.public_events[0].text)
+
     def test_all_dialogue_survives_across_rounds_without_summarisation(self):
         dialogue = tuple(DialogueLine(index // 100 + 1, "Alex", f"Exact statement {index}: <&>")
                          for index in range(500))

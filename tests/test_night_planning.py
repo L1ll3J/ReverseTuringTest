@@ -101,6 +101,24 @@ class NightPlanningTests(unittest.TestCase):
         self.assertEqual(projected.day, 2)
         self.assert_projection_matches_real_transition()
 
+    def test_pending_public_vote_rules_match_preloaded_and_actual_night_contexts(self):
+        self.conversation()
+        w = self.window
+        for item_id in ('backwards_crown', 'compulsory_attendance', 'presidential_decree'):
+            entry = w.inventory.grant(item_id)
+            self.assertTrue(w.use_inventory_item(entry.instance_id))
+        skipped = w.item_rules.open_vote('skipped-public-rules', w.body_states(),
+                                        w.body_id(w.player_name), day=1)
+        self.assertTrue(skipped.skipped)
+        w.item_rules.resolve_vote('skipped-public-rules', {})
+        w.phase = 'voting'
+        w.voting_resolved = True
+        projected = self.assert_projection_matches_real_transition()
+        self.assertTrue(projected.requests)
+        for _, context, _ in projected.requests:
+            self.assertTrue(context.vote_reversed)
+            self.assertFalse(context.abstention_allowed)
+
     def test_projection_matches_curse_death_reopening_and_appearance_restore(self):
         self.conversation()
         w = self.window

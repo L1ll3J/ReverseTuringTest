@@ -92,17 +92,19 @@ class NightRoutePerceptions(NightEvidence):
             if observer == trip.body_id:
                 continue
             if minute >= self._route_recall_boundaries.get(mind, Fraction(0)):
-                self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer)
+                self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer, display_detail=True)
                 self._night_known_names.setdefault(mind, {})[trip.body_id] = trip.appearance_name
                 self.observe_night_blood(observer, trip.body_id, int(minute),
                     observer_mind=mind, subject_name=trip.appearance_name)
+                novelty = getattr(self, 'night_reaction_origins', None)
+                origins = novelty.encounter(mind, (trip.appearance_name,), ()) if novelty is not None else ()
                 self.notice_night_event(observer, receipt, int(minute), text,
-                    persist=False, react=self.encounter_has_relevant_context(mind))
+                    persist=False, react=bool(origins), origins=origins, reconsider=True)
             if minute >= self._route_recall_boundaries.get(trip.mind_id, Fraction(0)):
                 seen_name = self.perceived_name(observer)
                 own_text = f'At {time}, you saw {seen_name} outside the house.'
                 self.remember_night_record(trip.mind_id, receipt + ':waiting:' + observer,
-                    own_text, 'eyewitness', body_id=trip.body_id)
+                    own_text, 'eyewitness', body_id=trip.body_id, display_detail=True)
                 self._night_known_names.setdefault(trip.mind_id, {})[observer] = seen_name
                 self.observe_night_blood(trip.body_id, observer, int(minute),
                     observer_mind=trip.mind_id, subject_name=seen_name)
@@ -151,15 +153,18 @@ class NightRoutePerceptions(NightEvidence):
                     f'you saw {event.other_appearance_name} moving from '
                     f'{node_label(event.visible_origin_id)} towards {node_label(event.visible_destination_id)}.')
             self.remember_night_record(event.observer_mind_id, event.receipt_id, text, 'eyewitness',
-                                       body_id=event.observer_body_id)
+                                       body_id=event.observer_body_id, display_detail=True)
             self._night_known_names.setdefault(event.observer_mind_id, {})[
                 event.other_body_id] = event.other_appearance_name
             self.observe_night_blood(event.observer_body_id, event.other_body_id, minute,
                 observer_mind=event.observer_mind_id, subject_name=event.other_appearance_name)
             current_body = self.identity_state.body_for_mind(event.observer_mind_id)
             if current_body == event.observer_body_id:
+                novelty = getattr(self, 'night_reaction_origins', None)
+                origins = (novelty.encounter(event.observer_mind_id, (event.other_appearance_name,), ())
+                           if novelty is not None else ())
                 self.notice_night_event(current_body, event.receipt_id + ':reaction', minute, text,
-                    persist=False, react=self.encounter_has_relevant_context(event.observer_mind_id))
+                    persist=False, react=bool(origins), origins=origins, reconsider=True)
             self.trace.record('route_encounter_observed', {'receipt_id': event.receipt_id,
                 'observer_body_id': event.observer_body_id, 'observer_mind_id': event.observer_mind_id,
                 'other_body_id': event.other_body_id, 'minute': float(event.minute),

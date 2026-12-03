@@ -90,3 +90,8 @@ def exterior_thresholds(route: tuple[str, ...]) -> tuple[str, ...]:
     """Return only the exterior-visible thresholds crossed in travel order."""
     return tuple(EXTERIOR_THRESHOLDS[frozenset(edge)] for edge in route_edges(route)
                  if frozenset(edge) in EXTERIOR_THRESHOLDS)
+
+
+def room_observation_name(room):
+    """Fill an existing observation's room slot with an actual location name."""
+    return "area outside the house" if room in (None, "Outside") else room

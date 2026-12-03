@@ -29,7 +29,11 @@ class NightSidebarUITests(unittest.TestCase):
         self.app.processEvents()
 
     def assert_in_sidebar(self, widget):
-        viewport = self.window.house_sidebar.viewport()
+        area = (self.window.night_decision_scroll if self.window.night_decision_scroll.isAncestorOf(widget)
+                else self.window.house_sidebar)
+        area.ensureWidgetVisible(widget)
+        self.app.processEvents()
+        viewport = area.viewport()
         point = widget.mapTo(viewport, QPoint())
         self.assertTrue(viewport.rect().contains(widget.rect().translated(point)),
                         (widget.objectName(), point, widget.size(), viewport.size()))
@@ -44,7 +48,7 @@ class NightSidebarUITests(unittest.TestCase):
                 for widget in (w.loiter_button, w.night_wait_choice):
                     self.assert_in_sidebar(widget)
                 self.assertLessEqual(w.night_wait_choice.minimumSizeHint().width(),
-                                     w.house_sidebar.viewport().width())
+                                     w.night_decision_scroll.viewport().width())
                 if height >= 720:
                     self.assert_in_sidebar(w.house_view.route_caption)
 
@@ -58,7 +62,7 @@ class NightSidebarUITests(unittest.TestCase):
         self.assertTrue(w.loiter_button.isEnabled())
         self.assertEqual(w.loiter_button.text(), 'Wait outside')
         self.assertNotIn('free', w.arrival_status.text().lower())
-        self.assertIn('Move: 1 step.', w.arrival_status.text())
+        self.assertIn('0 steps remaining.', w.arrival_status.text())
         w.loiter_button.click()
         self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (0, 1161))
         self.assertTrue(w.night_arrivals.complete)

@@ -22,6 +22,22 @@ class TacticalNightTests(unittest.TestCase):
         night.perform("clean-again", "cleanup", weapon_id="knife")
         self.assertEqual(night.remaining, 1)
 
+    def test_wait_interruption_preserves_receipts_and_cannot_rewind_completed_actions(self):
+        night = TacticalNight(1)
+        wait = night.perform('wait', 'wait', until=1440)
+        interruption = night.interrupt_wait('wait', 1150)
+        self.assertEqual((night.minute, night.remaining), (1150, 6))
+        self.assertIs(night.actions[-1], wait)
+        self.assertEqual(wait.ended_minute, 1440)
+        night.perform('walk', 'move', room='Kitchen')
+        self.assertIs(night.interrupt_wait('wait', 1150), interruption)
+        self.assertEqual(night.minute, 1151)
+        with self.assertRaises(ValueError):
+            night.interrupt_wait('wait', 1149)
+        with self.assertRaises(ValueError):
+            night.interrupt_wait('walk', 1150)
+        self.assertEqual(night.minute, 1151)
+
     def test_weapon_attack_costs_and_allowances(self):
         for weapon in ("bare", "pen", "stopwatch", "voodoo", "blackmagic"):
             with self.subTest(weapon=weapon):
@@ -50,7 +66,7 @@ class TacticalNightTests(unittest.TestCase):
 
     def test_failed_actions_leave_every_state_field_unchanged(self):
         night = TacticalNight(1)
-        failures = (("attack", {}), ("move", {}), ("search", {}),
+        failures = (("attack", {"weapon_id": "blackmagic"}), ("move", {}), ("search", {}),
                     ("detonate", {"weapon_id": "c4"}), ("unknown", {}))
         for index, (action, arguments) in enumerate(failures):
             before = dict(night.__dict__)
@@ -155,7 +171,9 @@ class TacticalNightTests(unittest.TestCase):
         speech = night.perform("speak", "room_speech", room="Outside")
         self.assertEqual((speech.room, speech.cost, speech.ended_minute - speech.started_minute), (None, 1, 1))
         self.assertEqual(night.remaining, 3)
-        for action in ("search", "attack", "plant", "cleanup", "socialize"):
+        self.assertTrue(night.can_perform("attack", room="Outside"))
+        self.assertFalse(night.can_perform("attack", room="Outside", weapon_id="blackmagic"))
+        for action in ("search", "plant", "cleanup", "socialize"):
             self.assertFalse(night.can_perform(action, room="Outside"))
 
     def test_custom_clock_and_immutable_result(self):

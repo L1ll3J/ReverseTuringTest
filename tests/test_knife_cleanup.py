@@ -104,7 +104,8 @@ class KnifeCleanupTests(unittest.TestCase):
         self.assertIsNone(self.window.knife_choice_panel)
         self.assertIn("two attacks", self.window.selected_weapon["desc"])
         self.assertIn("Cleaning up costs 2", self.window.selected_weapon["desc"])
-        self.assertFalse(self.window.night_action_buttons["attack"].isEnabled())
+        self.assertTrue(self.window.night_action_buttons["attack"].isEnabled())
+        self.assertIsNotNone(self.window.night_target.currentData())
         self.assertFalse(self.window.night_action_buttons["cleanup"].isEnabled())
 
     def test_tactical_controls_and_wrapped_hint_fit_supported_sizes(self):
@@ -117,7 +118,7 @@ class KnifeCleanupTests(unittest.TestCase):
                 self.window.showNormal()
                 self.window.resize(width, height)
                 QTest.qWait(10)
-                viewport = self.window.house_sidebar.viewport()
+                viewport = self.window.night_decision_scroll.viewport()
                 panel = self.window.night_actions_panel
                 point = panel.mapTo(viewport, panel.rect().topLeft())
                 self.assertGreaterEqual(point.x(), 0)
@@ -128,7 +129,7 @@ class KnifeCleanupTests(unittest.TestCase):
                 self.assertGreaterEqual(hint.height(), hint.heightForWidth(hint.width()))
                 if after_attack:
                     self.assertTrue(self.window.night_action_buttons["attack"].isHidden())
-                    self.assertEqual(self.window.night_target.count(), 0)
+                    self.assertTrue(self.window.night_target.isHidden())
                 else:
                     self.assertTrue(self.window.night_action_buttons["attack"].isEnabled())
                 for kind in ("cleanup" if after_attack else "attack", "end"):

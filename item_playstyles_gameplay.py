@@ -9,6 +9,7 @@ from forged_photo import CompiledPhotograph, scene_digest
 from game_rules import ItemRuleError
 from catalogue_gameplay import finish_open_stages
 from house_view import ROOM_LABELS
+from house_routes import room_observation_name
 from love_potion import LovePotionHistory
 from private_experiences import PrivateExperienceStore
 from night_perceptions import SoundKind
@@ -376,7 +377,8 @@ class ItemPlaystylesGameplay:
             raise ValueError('That attack sound receipt already identifies another attack')
         if saved is None:
             people = tuple(self.night_people(room))
-            covered = self.item_rules.consume_sound_cover(attack_id, attacker_body, self.round_number)
+            covered = (room is not None and self.item_rules.consume_sound_cover(
+                attack_id, attacker_body, self.round_number))
             attacker = self.perceived_name(attacker_body)
             target = self.perceived_name(target_body) if target_body is not None else None
             saved = specification, people, covered, attacker, target
@@ -385,17 +387,18 @@ class ItemPlaystylesGameplay:
         if covered:
             self.emit_night_sound(attack_id + ':thunder', room, minute, SoundKind.THUNDER)
         # People present have the attack's direct account, not a distant sound.
-        heard = set(self.emit_night_sound(attack_id + ':sound', room, minute, kind,
+        heard = (set(self.emit_night_sound(attack_id + ':sound', room, minute, kind,
             local_only=covered, exclude_bodies={body for body, _, _ in people}))
+                 if room is not None else set())
         if kind == SoundKind.CRY and target_body is not None:
             time = self.format_night_time(minute)
             for body, mind, _ in people:
                 if body == target_body:
                     continue
                 if mind == self.player_owner_id and body == attacker_body:
-                    text = f'At {time}, {target} screamed as you stabbed them in the {room}.'
+                    text = f'At {time}, {target} screamed as you stabbed them in the {room_observation_name(room)}.'
                 elif body != attacker_body:
-                    text = f'At {time}, {target} screamed as {attacker} stabbed them in the {room}.'
+                    text = f'At {time}, {target} screamed as {attacker} stabbed them in the {room_observation_name(room)}.'
                 else:
                     continue
                 self.remember_night_record(mind, attack_id + ':scream', text, 'hearing', body_id=body)
