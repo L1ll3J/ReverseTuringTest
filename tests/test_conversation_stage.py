@@ -9,7 +9,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPixmap
 from PyQt5.QtTest import QSignalSpy, QTest
 from PyQt5.QtWidgets import QApplication
-from conversation_widgets import ConversationStage, StageParticipant, character_art_path
+from conversation_widgets import ConversationStage, RequiredReplyNotice, StageParticipant, character_art_path
 
 
 class ConversationStageTests(unittest.TestCase):
@@ -80,16 +80,33 @@ class ConversationStageTests(unittest.TestCase):
         self.assertTrue(character_art_path("Jerry").endswith("-candidate-v1.png"))
         self.assertTrue(character_art_path("Owen").endswith("-candidate-v1.png"))
 
-    def test_required_reply_notice_is_explicit_and_clears_without_replacing_cast(self):
-        self.stage.set_participants([StageParticipant("old-player-body", "John")])
-        self.stage.set_required_reply("Dave")
-        self.assertIn("Dave, you have been addressed", self.stage.reply_notice.text())
-        self.assertFalse(self.stage.reply_notice.isHidden())
-        self.assertEqual(self.stage.participants[0].body_id, "old-player-body")
-        self.stage.set_required_reply(None)
-        self.assertTrue(self.stage.reply_notice.isHidden())
+    def test_required_reply_notice_is_separate_from_stage_and_clears(self):
+        notice = RequiredReplyNotice()
+        notice.set_required_reply("Dave")
+        self.assertIn("Dave, you have been addressed", notice.text())
+        self.assertFalse(notice.isHidden())
+        self.assertFalse(hasattr(self.stage, "reply_notice"))
+        notice.set_required_reply(None)
+        self.assertTrue(notice.isHidden())
         with self.assertRaises(ValueError):
-            self.stage.set_required_reply("")
+            notice.set_required_reply("")
+        notice.deleteLater()
+
+    def test_addressing_and_ready_states_use_body_ids_with_duplicate_names(self):
+        self.stage.set_participants([StageParticipant("one", "Dave #1"), StageParticipant("two", "Dave #2")])
+        self.stage.set_active_speaker("one")
+        self.stage.set_addressed_participant("two")
+        self.stage.set_vote_readiness({"two"})
+        self.assertEqual(self.stage.exchange_notice.text(), "Dave #1 to Dave #2")
+        self.assertFalse(self.stage._buttons["one"].addressed)
+        self.assertTrue(self.stage._buttons["two"].addressed)
+        self.assertFalse(self.stage._buttons["one"].ready_to_vote)
+        self.assertTrue(self.stage._buttons["two"].ready_to_vote)
+        self.assertIn("ready to vote", self.stage._buttons["two"].accessibleDescription())
+        self.stage.set_participants([StageParticipant("one", "Dave #1")])
+        self.assertIsNone(self.stage.addressed_participant)
+        self.assertEqual(self.stage.exchange_notice.text(), "")
+        self.assertFalse(self.stage._buttons["one"].ready_to_vote)
 
     def test_other_participants_remain_painted_across_speaker_changes(self):
         photo = QPixmap(20, 40)

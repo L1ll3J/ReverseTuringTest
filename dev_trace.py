@@ -38,7 +38,7 @@ def prompt_fingerprints(root):
     result = {}
     for name in ("System Prompt.txt", "prompts/speech.xml", "prompts/vote.xml", "prompts/director.xml", "prompts/muffled.xml",
                  "prompts/current_infatuation.xml", "prompts/current_bitterness.xml", "prompts/current_spite.xml",
-                 "prompts/night_plan.xml", "prompts/night_reaction.xml"):
+                 "prompts/night_plan.xml", "prompts/night_reaction.xml", "prompts/readiness.xml"):
         try:
             result[name] = sha256(Path(root, name).read_bytes()).hexdigest()
         except OSError:

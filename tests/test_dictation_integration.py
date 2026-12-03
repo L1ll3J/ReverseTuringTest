@@ -299,7 +299,8 @@ class DictationIntegrationTests(unittest.TestCase):
                     elif action == "send":
                         window.send_interjection()
                     elif action == "vote":
-                        window.current_conversation = ["Discussion"] * 20
+                        for handle, _body, _mind in window.readiness_participants():
+                            window.commit_vote_readiness(handle, True)
                         window.call_vote()
                     elif action == "voting":
                         window.run_voting_phase()

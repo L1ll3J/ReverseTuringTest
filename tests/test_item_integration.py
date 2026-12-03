@@ -1381,7 +1381,8 @@ class ItemIntegrationTests(unittest.TestCase):
         self.give("mail_in_ballot", "Dave")
         with self.enable_decree_for_test():
             self.give("presidential_decree")
-        self.window.minimum_to_call_vote = 0
+        for handle, _body, _mind in self.window.readiness_participants():
+            self.window.commit_vote_readiness(handle, True)
         self.window.witness_body_ids.add(self.window.body_id("Jerry"))
         public_before = tuple(self.window.public_events)
         counters_before = dict(self.window.profile.counters)
@@ -1437,7 +1438,6 @@ class ItemIntegrationTests(unittest.TestCase):
         self.conversation()
         with self.enable_decree_for_test():
             self.give("presidential_decree")
-        self.window.minimum_to_call_vote = 0
         self.window.append_speech("Detective", "Alex, answer.", "Alex")
         self.window.call_vote()
         self.window.run_voting_phase()
@@ -1450,10 +1450,14 @@ class ItemIntegrationTests(unittest.TestCase):
         self.assertEqual(self.window.phase, "conversation")
         self.assertTrue(self.window.item_rules.skip_next_vote)
         self.window.ai_busy = False
-        self.window.minimum_to_call_vote = 100
         self.window.call_vote()
         self.assertEqual(self.window.phase, "conversation")
-        self.window.minimum_to_call_vote = 0
+        for handle, _body, _mind in self.window.readiness_participants():
+            if handle != self.window.player_name:
+                self.window.commit_vote_readiness(handle, True)
+        self.window.call_vote()
+        self.assertEqual(self.window.phase, "conversation")
+        self.window.commit_vote_readiness(self.window.player_name, True)
         with patch.object(self.window, "start_ai_request", side_effect=AssertionError("Skipped vote")):
             self.window.call_vote()
         self.assertTrue(self.window.voting_resolved)
@@ -1489,7 +1493,7 @@ class ItemIntegrationTests(unittest.TestCase):
         self.wait_for_workers()
         self.assertEqual(self.window.phase, "voting")
         self.assertIsNone(self.window.overlay_host.current_page)
-        self.assertLess(len(self.window.current_conversation), self.window.minimum_to_call_vote)
+        self.assertFalse(self.window.vote_readiness_unanimous())
 
     def test_listening_glass_reveals_only_authoritative_night_record_to_player(self):
         self.window.remember("Jerry", "experience", "Earlier private record.")

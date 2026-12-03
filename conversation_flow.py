@@ -60,7 +60,11 @@ class GroupTurnSnapshot:
 
     def after_selected(self, speaker, proposal):
         """Project only ordinary speech; commit-time side effects must still validate."""
-        if proposal.addressee == self.player_name:
+        contexts = self.all_contexts or self.contexts
+        author_context = next(context for context in contexts if context.character == speaker)
+        readiness = dict(author_context.vote_readiness)
+        if ((proposal.ready_to_vote and not readiness.get(author_context.reference, False))
+                or proposal.addressee == self.player_name):
             return None
         names = dict(self.perceived_names)
         contexts = self.all_contexts or self.contexts

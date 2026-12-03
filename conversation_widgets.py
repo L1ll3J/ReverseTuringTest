@@ -87,10 +87,14 @@ def _unknown_body_art():
 
 
 class _StageBody(QAbstractButton):
-    def __init__(self, participant, name_font, parent=None):
+    def __init__(self, participant, name_font, parent=None, *, status_font=None):
         super().__init__(parent)
         self.participant = participant
         self.active = False
+        self.addressed = False
+        self.ready_to_vote = False
+        self.status_font = QFont(status_font or QFontDatabase.systemFont(QFontDatabase.GeneralFont))
+        self.status_font.setPixelSize(12)
         self.setFont(name_font)
         self.setText(participant.name)
         self.setAccessibleName(f"Address {participant.name}")
@@ -114,8 +118,9 @@ class _StageBody(QAbstractButton):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
+        status_height = self.fontMetrics().height() + 8
         name_height = self.fontMetrics().height() + 12
-        art = QRectF(8, 6, max(0, self.width() - 16), max(0, self.height() - name_height - 12))
+        art = QRectF(8, 6, max(0, self.width() - 16), max(0, self.height() - name_height - status_height - 12))
         if not self.photo.isNull() and art.width() > 0 and art.height() > 0:
             size = self.photo.size().scaled(art.size().toSize(), Qt.KeepAspectRatio)
             target = QRectF(art.center().x() - size.width() / 2, art.bottom() - size.height(), size.width(), size.height())
@@ -124,11 +129,23 @@ class _StageBody(QAbstractButton):
             painter.setOpacity(1.0)
         painter.setFont(self.font())
         painter.setPen(QColor("#f0eee8") if self.active else QColor("#96938e"))
-        name_rect = self.rect().adjusted(4, self.height() - name_height, -4, -4)
+        name_rect = self.rect().adjusted(4, self.height() - name_height - status_height, -4, -status_height - 4)
         text = self.fontMetrics().elidedText(self.participant.name, Qt.ElideRight, name_rect.width())
         painter.drawText(name_rect, Qt.AlignHCenter | Qt.AlignVCenter, text)
-        if self.active:
-            painter.fillRect(self.width() // 2 - 12, self.height() - 3, 24, 2, QColor("#d5d2c9"))
+        status_rect = self.rect().adjusted(4, self.height() - status_height, -4, -4)
+        status = "Ready to vote" if self.ready_to_vote else ""
+        painter.setFont(self.status_font)
+        painter.setPen(QColor("#9ac5a0"))
+        painter.drawText(status_rect, Qt.AlignHCenter | Qt.AlignVCenter, status)
+        if self.active or self.addressed:
+            painter.fillRect(self.width() // 2 - 12, name_rect.bottom(), 24, 2,
+                             QColor("#d5d2c9") if self.active else QColor("#a6a6a6"))
+        if self.addressed:
+            painter.setPen(QColor("#b5b5b5"))
+            painter.drawLine(self.width() // 2 - 4, name_rect.top() - 6,
+                             self.width() // 2, name_rect.top() - 2)
+            painter.drawLine(self.width() // 2, name_rect.top() - 2,
+                             self.width() // 2 + 4, name_rect.top() - 6)
         if self.hasFocus():
             painter.fillRect(self.width() // 2 - 20, self.height() - 3, 40, 2, QColor("#f0eee8"))
 
@@ -146,15 +163,18 @@ class ConversationStage(QWidget):
         super().__init__(parent)
         self.setObjectName("conversationStage")
         self.setAccessibleName("Conversation participants")
-        self.setMinimumHeight(150)
+        self.setMinimumHeight(100)
         self.setMaximumHeight(240)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.name_font = QFont(name_font or self.font())
+        self.body_font = QFont(body_font or QFontDatabase.systemFont(QFontDatabase.GeneralFont))
         if name_font is None:
             self.name_font.setPixelSize(12)
         self._participants = ()
         self._buttons = {}
         self._active_speaker = None
+        self._addressed_participant = None
+        self._ready_body_ids = frozenset()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 0, 16, 0)
         outer.setSpacing(4)
@@ -162,15 +182,18 @@ class ConversationStage(QWidget):
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(8)
         outer.addLayout(self._layout, 1)
-        self.reply_notice = QLabel(self)
-        self.reply_notice.setAlignment(Qt.AlignCenter)
+        self.exchange_notice = QLabel(self)
+        self.exchange_notice.setAlignment(Qt.AlignCenter)
+        self.exchange_notice.setTextFormat(Qt.PlainText)
         notice_font = QFont(body_font or QFontDatabase.systemFont(QFontDatabase.GeneralFont))
-        notice_font.setPixelSize(15)
-        self.reply_notice.setFont(notice_font)
-        self.reply_notice.setStyleSheet(f'font-family:"{notice_font.family()}"; font-size:15px; color:#d6d0c3; background:transparent; border:none; padding:3px;')
-        self.reply_notice.setWordWrap(True)
-        self.reply_notice.hide()
-        outer.addWidget(self.reply_notice)
+        notice_font.setPixelSize(14)
+        self.exchange_notice.setFont(notice_font)
+        self.exchange_notice.setStyleSheet(
+            f'font-family:"{notice_font.family()}"; font-size:14px; color:#bbb; '
+            'background:transparent; border:none; padding:2px;')
+        self.exchange_notice.setWordWrap(True)
+        self.exchange_notice.setFixedHeight(24)
+        outer.addWidget(self.exchange_notice)
 
     @property
     def participants(self):
@@ -197,25 +220,51 @@ class ConversationStage(QWidget):
         self._buttons.clear()
         self._participants = participants
         for participant in participants:
-            button = _StageBody(participant, self.name_font, self)
+            button = _StageBody(participant, self.name_font, self, status_font=self.body_font)
             button.clicked.connect(lambda checked=False, body_id=participant.body_id: self.speaker_chosen.emit(body_id))
             self._buttons[participant.body_id] = button
             self._layout.addWidget(button, 1)
         self.set_active_speaker(self._active_speaker)
+        self.set_addressed_participant(self._addressed_participant)
+        self.set_vote_readiness(self._ready_body_ids)
 
     def set_active_speaker(self, body_id):
         self._active_speaker = body_id if body_id in self._buttons else None
         for participant_id, button in self._buttons.items():
             button.active = participant_id == self._active_speaker
             button.update()
+        self._refresh_exchange_notice()
         self.update()
 
-    def set_required_reply(self, name):
-        """Show a current player-facing requirement supplied by the game state."""
-        if name is not None and (not isinstance(name, str) or not name.strip()):
-            raise ValueError("A required reply needs a current display name")
-        self.reply_notice.setText(f"{name}, you have been addressed. Reply to continue." if name else "")
-        self.reply_notice.setVisible(name is not None)
+    @property
+    def addressed_participant(self):
+        return self._addressed_participant
+
+    def set_addressed_participant(self, body_id):
+        self._addressed_participant = body_id if body_id in self._buttons else None
+        for participant_id, button in self._buttons.items():
+            button.addressed = participant_id == self._addressed_participant
+            button.update()
+        self._refresh_exchange_notice()
+
+    def set_vote_readiness(self, body_ids):
+        self._ready_body_ids = frozenset(body_ids)
+        for participant_id, button in self._buttons.items():
+            button.ready_to_vote = participant_id in self._ready_body_ids
+            states = []
+            if button.addressed:
+                states.append("being addressed")
+            if button.ready_to_vote:
+                states.append("ready to vote")
+            button.setAccessibleDescription(", ".join(states))
+            button.update()
+
+    def _refresh_exchange_notice(self):
+        speaker = self._buttons.get(self._active_speaker)
+        recipient = self._buttons.get(self._addressed_participant)
+        text = (f"{speaker.participant.name} to {recipient.participant.name}"
+                if speaker is not None and recipient is not None else "")
+        self.exchange_notice.setText(text)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -228,3 +277,26 @@ class ConversationStage(QWidget):
             glow.setColorAt(.65, QColor(221, 216, 205, 8))
             glow.setColorAt(1, QColor(221, 216, 205, 0))
             painter.fillRect(self.rect(), glow)
+
+
+class RequiredReplyNotice(QLabel):
+    """Player reply obligation, placed beside the composer's controls."""
+
+    def __init__(self, parent=None, *, body_font=None):
+        super().__init__(parent)
+        font = QFont(body_font or QFontDatabase.systemFont(QFontDatabase.GeneralFont))
+        font.setPixelSize(15)
+        self.setFont(font)
+        self.setTextFormat(Qt.PlainText)
+        self.setAlignment(Qt.AlignCenter)
+        self.setWordWrap(True)
+        self.setStyleSheet(
+            f'font-family:"{font.family()}"; font-size:15px; color:#f0eee8; '
+            'background:transparent; border:none; padding:4px;')
+        self.hide()
+
+    def set_required_reply(self, name):
+        if name is not None and (not isinstance(name, str) or not name.strip()):
+            raise ValueError("A required reply needs a current display name")
+        self.setText(f"{name}, you have been addressed. Reply to continue." if name else "")
+        self.setVisible(name is not None)

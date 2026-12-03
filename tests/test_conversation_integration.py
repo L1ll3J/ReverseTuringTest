@@ -839,12 +839,12 @@ class ConversationIntegrationTests(unittest.TestCase):
             self.assertEqual(self.window.public_dialogue[-1].text, muffled_sound("Dave", 0))
             self.assertEqual(self.window.direct_replies.count, 0)
 
-    def test_all_muffled_only_bypasses_vote_minimum_and_has_no_empty_selector(self):
+    def test_all_muffled_still_requires_readiness_without_requesting_empty_selector(self):
         self.free_floor()
         for name in self.window.characters:
             self.muffle(name)
-        self.assertLess(len(self.window.current_conversation), self.window.minimum_to_call_vote)
-        self.assertTrue(self.window.can_call_vote())
+        self.assertFalse(self.window.can_call_vote())
+        self.assertTrue(self.window.can_mark_vote_ready())
         self.assertTrue(self.window.vote_button.isEnabled())
         self.assertFalse(self.window.pass_button.isEnabled())
         self.assertIn("Nobody can speak freely", self.window.secondary_output_area.text())
@@ -855,6 +855,9 @@ class ConversationIntegrationTests(unittest.TestCase):
         self.speech.assert_not_called()
         self.selector.assert_not_called()
         self.assertFalse(self.window.active_workers)
+        for handle, _body, _mind in self.window.readiness_participants():
+            self.window.commit_vote_readiness(handle, True)
+        self.assertTrue(self.window.can_call_vote())
         for field, value in (("ai_busy", True), ("game_over", True), ("phase", "action")):
             old = getattr(self.window, field)
             setattr(self.window, field, value)
@@ -866,7 +869,8 @@ class ConversationIntegrationTests(unittest.TestCase):
         self.window.current_conversation.clear()
         self.window.characters.clear()
         self.assertFalse(self.window.all_npcs_muffled())
-        self.assertFalse(self.window.can_call_vote())
+        # This synthetic lone participant is already ready; the real game ends through victory.
+        self.assertTrue(self.window.can_call_vote())
 
     def test_item_control_refresh_preserves_composition_overlay_and_required_reply(self):
         self.free_floor()
@@ -886,8 +890,11 @@ class ConversationIntegrationTests(unittest.TestCase):
         self.assertFalse(self.window.pass_button.isEnabled())
         self.assertFalse(self.window.interject_button.isEnabled())
         self.assertTrue(self.window.say_button.isEnabled())
-        self.assertTrue(self.window.vote_button.isEnabled())
+        self.assertFalse(self.window.can_mark_vote_ready())
+        self.assertFalse(self.window.vote_button.isEnabled())
         self.window.overlay_host.close_page()
+        self.assertTrue(self.window.can_mark_vote_ready())
+        self.assertTrue(self.window.vote_button.isEnabled())
         self.window.append_speech("Hank", "Alex, answer me.", "Alex")
         self.window.run_conversation_loop()
         entry = self.window.inventory.grant("banana")

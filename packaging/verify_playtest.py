@@ -14,7 +14,7 @@ RESOURCE_TYPES = {
 }
 REQUIRED_RESOURCES = {
     'System Prompt.txt', 'prompts/speech.xml', 'prompts/vote.xml',
-    'prompts/director.xml', 'prompts/muffled.xml',
+    'prompts/director.xml', 'prompts/muffled.xml', 'prompts/readiness.xml',
     'prompts/current_infatuation.xml', 'prompts/current_bitterness.xml',
     'fonts/PressStart2P-Regular.ttf', 'House_images/house-cutaway-v1.png',
 }
