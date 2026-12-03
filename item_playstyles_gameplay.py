@@ -1,6 +1,6 @@
 """Phase-aware item adapters with event-time perception and stable identities."""
 from night_time import clock_time_in_night
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from ai_context import MemoryRecord
 from ai_runtime import AIRequestError
@@ -13,6 +13,34 @@ from house_routes import room_observation_name
 from love_potion import LovePotionHistory
 from private_experiences import PrivateExperienceStore
 from night_perceptions import SoundKind
+
+
+TEA_GUEST_MEMORY = (
+    "From {begin} until {end}, you shared tea with {host} in the {room}. "
+    "{host} had offered you a hot cup and a little respite from the chaos and uncertainty in the house. "
+    "You remember the warmth between your hands, the soothing tea and a thoroughly enjoyable moment of peaceful company."
+)
+TEA_HOST_MEMORY = (
+    "From {begin} until {end}, you shared tea with {guest} in the {room}. "
+    "You had offered them a hot cup and a little respite from the chaos and uncertainty in the house. "
+    "You remember the soothing tea and a thoroughly enjoyable moment of peaceful company."
+)
+
+
+@dataclass(frozen=True)
+class TeaParticipant:
+    body_id: str
+    mind_id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class TeaInterval:
+    event_id: str
+    start_minute: int
+    room: str
+    host: TeaParticipant
+    guest: TeaParticipant
 
 
 class ItemPlaystylesGameplay:
@@ -262,9 +290,11 @@ class ItemPlaystylesGameplay:
                 self.notice_night_event(body, event.event_id, minute, text, mind=mind, source='eyewitness')
         elif kind == 'tea_started':
             invited = {event.actor_body_id, event.target_body_id}
-            participants = tuple((body, mind, name) for body, mind, name in self.night_people(event.actor_room)
-                                 if body in invited)
-            self._tea_interval = (event.event_id, event.minute, event.actor_room, participants)
+            participants = {body: TeaParticipant(body, mind, name)
+                            for body, mind, name in self.night_people(event.actor_room) if body in invited}
+            if (len(invited) == 2 and invited <= participants.keys() and event.minute is not None):
+                self._tea_interval = TeaInterval(event.event_id, event.minute, event.actor_room,
+                                                participants[event.actor_body_id], participants[event.target_body_id])
 
     def remember_physical_pair(self, event, actor_data, actor_handle, verb):
         subject_data = self.mind_data.get(event.subject_mind_id)
@@ -313,20 +343,17 @@ class ItemPlaystylesGameplay:
         interval = getattr(self, '_tea_interval', None)
         if interval is None:
             return
-        event_id, start, room, participants = interval
-        if leaving_body is not None and leaving_body not in {body for body, _, _ in participants}:
+        if leaving_body is not None and leaving_body not in {interval.host.body_id, interval.guest.body_id}:
             return
         self._tea_interval = None
-        if minute <= start:
+        if minute <= interval.start_minute:
             return
-        begin, end = self.format_night_time(start), self.format_night_time(minute)
-        for body, mind, _ in participants:
-            others = ', '.join(name for other, _, name in participants if other != body)
-            if not others:
-                continue
-            self.remember_night_record(mind, event_id + ':tea',
-                f'From {begin} until {end}, you shared tea with {others} in the {room}.',
-                'self', body_id=body)
+        begin, end = self.format_night_time(interval.start_minute), self.format_night_time(minute)
+        for person, template in ((interval.host, TEA_HOST_MEMORY), (interval.guest, TEA_GUEST_MEMORY)):
+            text = template.format(begin=begin, end=end, room=interval.room,
+                                   host=interval.host.name, guest=interval.guest.name)
+            self.remember_night_record(person.mind_id, interval.event_id + ':tea', text,
+                                       'self', body_id=person.body_id)
 
     def apply_slip_retreat(self, event):
         body, room, minute = event.target_body_id, event.room_id, event.minute

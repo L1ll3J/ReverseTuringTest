@@ -319,13 +319,28 @@ class NightPlaystyleTests(unittest.TestCase):
         target = window.room_assignments['Kitchen'][0]
         entry = window.inventory.grant('tea_service')
         start = window.tactical_night.time
+        steps = window.tactical_night.remaining
+        hostname = window.perceived_actor(window.player_name)
         self.assertTrue(window.use_inventory_item(entry.instance_id, window.body_id(target)))
+        self.assertEqual(window.tactical_night.remaining, steps - 1)
+        self.assertNotIn(entry, window.inventory.entries)
         memories = self.memories(target)
         tea = [record.text for record in memories if 'shared tea' in record.text]
         self.assertEqual(len(tea), 1)
         self.assertIn(start, tea[0])
         self.assertIn(window.tactical_night.time, tea[0])
+        self.assertIn(f'{hostname} had offered you a hot cup', tea[0])
+        self.assertIn('a thoroughly enjoyable moment of peaceful company.', tea[0])
+        host_records = [record.text for record in window.history_records if 'shared tea' in record.text]
+        self.assertEqual(len(host_records), 1)
+        self.assertIn('You had offered them a hot cup', host_records[0])
+        for onlooker in window.room_assignments['Kitchen']:
+            if onlooker != target:
+                self.assertFalse(any('shared tea' in record.text for record in self.memories(onlooker)))
         self.assertFalse(any('shared tea' in record.text for record in self.memories('Debra')))
+        self.assertFalse(any('shared tea' in record.text for record in window.public_events))
+        window.round_number += 1
+        self.assertIn(tea[0], [record.text for record in window.build_character_context(target).experiences])
 
     def test_slip_event_has_local_witnesses_and_departure_is_recorded_only_when_it_occurs(self):
         self.open_night()
