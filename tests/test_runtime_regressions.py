@@ -365,9 +365,11 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.speech.side_effect = None
         self.window.interject_conversation()
         self.assertEqual(self.window.interject_input.text(), "I was upstairs.")
-        with patch.object(self.window, "run_multiple_responses") as group:
+        with patch.object(self.window, "run_multiple_responses") as group, patch.object(
+                self.window, "schedule_ready_vote") as ready_vote:
             self.window.send_interjection()
-        group.assert_called_once()
+        group.assert_not_called()
+        ready_vote.assert_called()
         self.assertFalse(self.window.player_reply_required())
         self.assertTrue(self.window.can_call_vote())
         self.assertEqual(self.window.public_dialogue[-1].text, "I was upstairs.")
