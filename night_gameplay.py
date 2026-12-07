@@ -605,9 +605,10 @@ class NightGameplay(NightReplyGameplay):
                  tuple((body, self.identity_state.mind_for_body(body)) for body in audience))
         body_font = QFont(self.message_log.body_font)
         body_font.setPixelSize(night_hud_pixel_size(self.height()))
-        page = RoomSpeechPage(room or "Outside", tuple(self.display_label(body) for body in audience),
+        labels = dict(self.night_local_references(room))
+        page = RoomSpeechPage(room or "Outside", tuple(labels[body] for body in audience),
                               body_font=body_font, title_font=self.speaker_font,
-                              recipients=tuple((body, self.display_label(body)) for body in audience))
+                              recipients=tuple((body, labels[body]) for body in audience))
         page.editor.setPlainText(self._night_speech_draft)
         def save_draft():
             if (self.overlay_host.current_page is page

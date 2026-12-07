@@ -139,6 +139,22 @@ class RoomSpeechTests(unittest.TestCase):
         self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), before)
         self.commit.assert_not_called()
 
+    def test_identical_appearances_use_distinct_local_recipient_labels(self):
+        w = self.window
+        w.identity_state = w.identity_state.clone_appearance(w.body_id('Hank'), w.body_id('Dave'))
+        page = self.compose()
+        labels = dict(w.night_local_references('Kitchen'))
+        choices = {page.recipient.itemData(i): page.recipient.itemText(i)
+                   for i in range(1, page.recipient.count())}
+        self.assertEqual(choices, {body: labels[body] for body in w.room_speech_audience()})
+        self.assertEqual(len(set(choices.values())), 2)
+        self.assertTrue(all(label.startswith('Dave #') for label in choices.values()))
+        target = w.body_id('Hank')
+        page.recipient.setCurrentIndex(page.recipient.findData(target))
+        page.editor.setPlainText('Were you already here?')
+        page.send_button.click()
+        self.assertEqual(self.commit.call_args.kwargs['addressee_body'], target)
+
     def test_composer_controls_fit_from_compact_to_4k(self):
         self.enter('Kitchen')
         w = self.window
