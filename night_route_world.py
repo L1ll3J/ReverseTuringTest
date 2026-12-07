@@ -128,20 +128,21 @@ class NightRouteWorld(NightRoutePerceptions):
         if self.game_over or self.phase != 'action' or self._night_until is None:
             return
         while not self.game_over:
+            if self.settle_observed_night_wait():
+                return
             if not self.drain_night_speeches():
                 return
-            replies_settled = (self._night_reply_delay_until is None
-                               or self._night_world_minute >= self._night_reply_delay_until)
-            should_react = (self._night_world_minute < self._night_until or self._night_finalizing
-                            or self._night_reply_boundary_reaction)
-            if should_react and replies_settled:
-                self._night_reply_boundary_reaction = False
+            should_react = self._night_world_minute < self._night_until or self._night_finalizing
+            if should_react:
                 if self.process_night_reactions():
                     return
             events = self.pending_night_world_events()
-            if not events:
+            crossing = self.next_wait_route_boundary(self._night_until)
+            if not events and crossing is None:
                 break
-            minute = events[0][0]
+            minute = events[0][0] if events else crossing
+            if crossing is not None:
+                minute = min(minute, crossing)
             if minute > self._night_until:
                 if not self._night_finalizing:
                     break
@@ -164,10 +165,14 @@ class NightRouteWorld(NightRoutePerceptions):
                 if not current or current[0][0] != minute:
                     break
                 self.apply_night_world_event(current[0])
+            if self.settle_observed_night_wait():
+                return
         if not self.game_over:
             self.publish_route_observations(self._night_until, inclusive=True)
             self._night_world_minute = self._night_until
             self.night_arrivals.set_clock(self._night_until)
+            if self.settle_observed_night_wait():
+                return
             continuation, self._night_resume = self._night_resume, None
             self._night_until = None
             self._night_finalizing = False

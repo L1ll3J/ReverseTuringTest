@@ -1,4 +1,5 @@
 """Actual post-action controls and private weapon observations without network calls."""
+from tests.night_wait_helpers import end_night
 import unittest
 from unittest.mock import Mock, patch
 
@@ -87,7 +88,7 @@ class WeaponAftermathIntegrationTests(unittest.TestCase):
         self.attack_tactical_target("Hank")
         self.enter_tactical_room("Attic")
         self.attack_tactical_target("Jerry")
-        w.night_action_buttons["end"].click()
+        end_night(w)
         w.ditch_weapon_button.click()
         self.assertEqual([attack["target_label"] for attack in w.night_attacks], ["Hank", "Jerry"])
         self.assertEqual(w.weapon_aftermath.drop.room, "Attic")
@@ -105,7 +106,7 @@ class WeaponAftermathIntegrationTests(unittest.TestCase):
         w.night_action_buttons["detonate"].click()
         self.assertEqual(w.weapon_aftermath.current_rooms[1], "Library")
         self.assertEqual([attack["room"] for attack in w.night_attacks], ["Kitchen", "Kitchen"])
-        w.night_action_buttons["end"].click()
+        end_night(w)
         self.assertIsNotNone(w.weapon_aftermath_panel)
         w.ditch_weapon_button.click()
         self.assertEqual(w.weapon_aftermath.drop.room, "Library")

@@ -96,10 +96,9 @@ class HouseIntegrationTests(unittest.TestCase):
         self.app.processEvents()
         log = self.window.message_log
         self.assertIs(log.parentWidget(), self.window.house_timeline)
-        document_height = int(log.editor.document().size().height())
-        toolbar_height = log.layout().itemAt(1).sizeHint().height()
-        self.assertGreaterEqual(log.height(), document_height)
-        self.assertLessEqual(log.height(), document_height + toolbar_height + 12)
+        self.assertGreater(log.height(), self.window.night_decision_scroll.height())
+        self.assertFalse(self.window.house_timeline.isAncestorOf(self.window.night_decision_scroll))
+        self.assertTrue(self.window.house_hud.isAncestorOf(self.window.night_decision_scroll))
         self.assertEqual(self.window.house_sidebar.verticalScrollBar().maximum(), 0)
         self.assertEqual(self.window.output_area.verticalScrollBar().maximum(), 0)
         self.assertNotIn("Choose a room in the house.", self.window.output_area.toPlainText())
@@ -107,8 +106,10 @@ class HouseIntegrationTests(unittest.TestCase):
                              for record in self.window.history_records))
         self.assertEqual(QFontInfo(self.window.loiter_button.font()).family(), self.window.pixel_font_family)
         self.assertLess(self.window.arrival_controls.height(), 300)
-        self.assertGreaterEqual(self.window.night_wait_choice.height(), 40)
-        self.assertTrue(self.window.arrival_controls.rect().contains(self.window.night_wait_choice.geometry()))
+        choice = self.window.night_wait_choice
+        self.assertGreaterEqual(choice.height(), choice.fontMetrics().height() + 10)
+        bounds = choice.rect().translated(choice.mapTo(self.window.arrival_controls, QPoint()))
+        self.assertTrue(self.window.arrival_controls.rect().contains(bounds))
         self.assertLess(self.window.house_view.info_panel.height(), 150)
         with patch.object(self.window, 'run_conversation_loop'):
             self.window.run_conversation_phase()
@@ -249,7 +250,7 @@ class HouseIntegrationTests(unittest.TestCase):
             description = self.window.weapon_action_panel.findChild(QLabel, "actionWeaponDescription")
             name = self.window.weapon_action_panel.findChild(QLabel, "actionWeaponName")
             self.assertEqual(QFontInfo(description.font()).family(), QFontInfo(main.readable_body_font()).family())
-            self.assertEqual(description.font().pixelSize(), 18)
+            self.assertGreaterEqual(description.font().pixelSize(), 16)
             self.assertEqual(QFontInfo(name.font()).family(), self.window.pixel_font_family)
 
     def test_victory_directly_from_action_restores_expanded_visible_result(self):

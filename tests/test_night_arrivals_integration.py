@@ -13,6 +13,7 @@ from night_decisions import NightReaction
 from npc_items import NPCItemState
 from night_time import format_night_time
 from unlock_ui import UnlockPage
+from tests.night_wait_helpers import wait_until, wait_minutes, end_night
 
 
 def dismiss_unlocks(fixture):
@@ -69,8 +70,6 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.window.show()
         self.app.processEvents()
         dismiss_unlocks(self)
-        # Preserve the fixed-duration waits exercised by the arrival scenarios.
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('5'))
         return self.window.night_arrivals
 
     def enter(self, room, *, settle=True):
@@ -81,6 +80,9 @@ class NightArrivalIntegrationTests(unittest.TestCase):
 
     def act(self, kind, target=None):
         dismiss_unlocks(self)
+        if kind == "end":
+            end_night(self.window)
+            return
         if target is not None:
             index = self.window.night_target.findData(self.window.body_id(target))
             self.assertGreaterEqual(index, 0)
@@ -89,12 +91,8 @@ class NightArrivalIntegrationTests(unittest.TestCase):
 
     def wait_until(self, minute):
         dismiss_unlocks(self)
-        clock = self.window.tactical_night
-        self.assertGreater(minute, clock.minute)
-        self.window.night_wait_choice.addItem('Fixture wait', str(minute - clock.minute))
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.count() - 1)
-        self.assertTrue(self.window.loiter_button.isEnabled())
-        self.window.loiter_button.click()
+        self.assertGreater(minute, self.window.tactical_night.minute)
+        wait_until(self.window, minute)
 
     def equip(self, weapon):
         self.window.selected_weapon = self.weapon(weapon)
@@ -128,7 +126,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         state = self.open_night(normal=False)
         initial_cursor = state.cursor
         due = [event for event in state.events[initial_cursor:] if event.minute <= 19 * 60 + 50]
-        self.window.loiter_button.click()
+        wait_until(self.window, 19 * 60 + 50)
         self.assertEqual(state.cursor, initial_cursor + len(due))
         self.assertEqual(state.clock, '19:50')
         self.assertEqual(self.window.tactical_night.remaining, 6)
@@ -147,7 +145,9 @@ class NightArrivalIntegrationTests(unittest.TestCase):
             before = tuple(self.texts(name))
             self.window.apply_arrival(event)
             self.assertEqual(tuple(self.texts(name)), before)
-        self.assertIn('You waited from 19:45 to 19:50.', self.history())
+        waits = [text for text in self.history() if text.startswith('You waited from ')]
+        self.assertTrue(waits[0].startswith('You waited from 19:45 to '))
+        self.assertTrue(waits[-1].endswith('to 19:50.'))
 
     def test_initial_guests_remember_their_actual_entry_in_both_modes(self):
         for normal in (True, False):
@@ -203,7 +203,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertTrue(any('you took a photograph' in text for text in self.texts('Jerry')))
         self.assertTrue(any('you saw Jerry take a photograph' in text for text in self.history()))
         self.assertEqual(self.window.night_attacks, [])
-        self.window.loiter_button.click()
+        wait_minutes(self.window, 5)
         self.assertIs(self.window.npc_items._photos_by_night[state.night][0], photo)
 
     def test_human_possessing_camera_body_cannot_take_automatic_npc_photo(self):
@@ -363,11 +363,18 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.open_night(normal=False)
         clock = self.window.tactical_night
         old = (self.window.run_id, self.window.round_number, clock.remaining, clock.location)
-        self.window.loiter_button.click()
+        wait_until(self.window, 19 * 60 + 50)
+        before = tuple(self.history())
         self.window.tactical_action('wait', old)
-        self.window.loiter_button.click()
-        self.assertEqual(self.history().count('You waited from 19:45 to 19:50.'), 1)
-        self.assertEqual(self.history().count('You waited from 19:50 to 19:55.'), 1)
+        self.assertEqual(tuple(self.history()), before)
+        wait_until(self.window, 19 * 60 + 55)
+        intervals = [text for text in self.history() if text.startswith('You waited from ')]
+        self.assertTrue(intervals)
+        self.assertEqual(len(intervals), len(set(intervals)))
+        self.assertTrue(intervals[0].startswith('You waited from 19:45 to '))
+        self.assertTrue(intervals[-1].endswith('to 19:55.'))
+        for previous, following in zip(intervals, intervals[1:]):
+            self.assertEqual(previous[-6:-1], following[16:21])
         self.assertEqual(clock.remaining, 6)
         self.assertFalse(any('Alex was already' in text for text in self.texts('Dave')))
 
@@ -377,7 +384,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.window.identity_state = self.window.identity_state.clone_appearance(
             self.window.body_id('Dave'), self.window.body_id('Debra'))
         event = state.events[state.cursor]
-        self.window.loiter_button.click()
+        wait_until(self.window, event.minute)
         observation = next(record for record in self.window.mind_data[mind]['experiences']
                            if record.text == f'At {event.time}, you saw Debra enter the Kitchen.')
         self.window.exchange_player_mind(body)
@@ -409,7 +416,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
             self.assertGreaterEqual(point.y(), 0)
             self.assertLessEqual(point.x() + control.width(), viewport.width())
             self.assertLessEqual(point.y() + control.height(), viewport.height())
-            self.assertGreaterEqual(control.height(), 44)
+            self.assertGreaterEqual(control.height(), control.fontMetrics().height() + 10)
             self.assertTrue(control.isEnabled())
 
     def hidden_dead_target_night(self, weapon='blackmagic'):
@@ -505,7 +512,7 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.open_night(initial_count=1, normal=False, plan={
             'Hank':'Kitchen', 'Dave':'Attic', 'Jerry':'Library', 'Debra':'Basement', 'Owen':'Cellar'})
         self.assertIn('Dave', self.window.night_weapon_targets())
-        self.window.loiter_button.click()
+        wait_minutes(self.window, 5)
         self.assertFalse(self.window.characters['Dave']['alive'])
         self.assertIn('Dave', self.window.night_weapon_targets())
         self.enter('Attic')

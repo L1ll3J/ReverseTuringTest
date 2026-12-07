@@ -19,12 +19,13 @@ from message_view import DisplayRecord, MessageLog
 from house_view import HouseView, RoomObservation, ROOM_LABELS, ARTWORK_SIZE
 from house_routes import room_observation_name
 from night_behavior import NightBehavior
-from night_gameplay import NightGameplay
+from night_gameplay import NightGameplay, NightHudColumn
 from night_intents import MovementIntentSlot
 from night_arrivals import NightArrivals, assign_guest_rooms, flight_destination, room_capacity
 from weapon_aftermath import (WeaponAftermath, NightFacts, OBJECT_NAMES, OBJECT_DESCRIPTIONS,
                               PUBLIC_FINDING, PRIVATE_FINDING)
 from overlay_host import OverlayHost
+from night_end_ui import EndNightConfirmationPage
 from unlock_ui import UnlockPage, unlock_presentation
 from npc_items import NPCItemState, NPC_ITEM_REGISTRY
 from items import ITEM_CATALOGUE, Inventory, DraftState, InventoryError
@@ -308,6 +309,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.transcript_page = None
         self.help_page = None
         self.pending_room_action = None
+        self.end_night_confirmation_page = None
         self.run_weapons = ()
         self.run_item_pool = ()
         self.progress_sequence = 0
@@ -1523,6 +1525,8 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
                 self.skip_loan_offer(offer.offer_id)
         if title == "Inventory":
             self.inventory_page = None
+        elif title == "End night?":
+            self.end_night_confirmation_page = None
         elif title == "Transcript":
             self.transcript_page = None
         elif title == "How to Play":
@@ -2044,7 +2048,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.arrival_status.hide()
         self.house_sidebar_layout.addWidget(self.house_view.info_panel)
         self.house_sidebar_layout.addStretch(1)
-        self.house_timeline = QWidget()
+        self.house_timeline = NightHudColumn(200)
         self.house_timeline.setObjectName("houseTimeline")
         self.house_timeline_layout = QVBoxLayout(self.house_timeline)
         self.house_timeline_layout.setContentsMargins(0, 0, 0, 0)
@@ -2056,7 +2060,17 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         room_layout.insertWidget(0, self.house_timeline)
         self.house_timeline.hide()
         self.house_sidebar.setWidget(self.house_sidebar_content)
-        room_layout.addWidget(self.house_sidebar)
+        self.house_sidebar.setMinimumHeight(0)
+        self.house_sidebar.setMinimumWidth(0)
+        self.house_sidebar.setMaximumWidth(16777215)
+        self.house_sidebar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+        self.house_hud = NightHudColumn(260)
+        self.house_hud.setObjectName("nightHud")
+        self.house_hud_layout = QVBoxLayout(self.house_hud)
+        self.house_hud_layout.setContentsMargins(0, 0, 0, 0)
+        self.house_hud_layout.setSpacing(8)
+        self.house_hud_layout.addWidget(self.house_sidebar, 1)
+        room_layout.addWidget(self.house_hud)
 
         self.secondary_output_area = QLabel(self)
         self.secondary_output_area.setAlignment(Qt.AlignCenter)
@@ -2506,7 +2520,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.weapon_action_panel = QFrame(self.centralWidget())
         self.weapon_action_panel.setObjectName("weaponActionPanel")
         self.weapon_action_panel.setVisible(False)         # only shown during Action Phase
-        self.weapon_action_panel.setFixedWidth(260)        # card width; tweak as needed
+        self.weapon_action_panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.weapon_action_panel.setStyleSheet("""
             #weaponActionPanel {
                 border: none;
@@ -2544,7 +2558,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         in_sidebar = self.message_log.parentWidget() is self.house_timeline
         if compact and not in_sidebar:
             self.layout.removeWidget(self.message_log)
-            self.house_timeline_layout.insertWidget(1, self.message_log, 0)
+            self.house_timeline_layout.insertWidget(1, self.message_log, 1)
         elif not compact and in_sidebar:
             self.house_timeline_layout.removeWidget(self.message_log)
             self.layout.insertWidget(self.layout.indexOf(self.conversation_stage) + 1,
@@ -3132,12 +3146,50 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             self.transcript_page = page
             self.history_record_added.connect(page.append_record)
 
-    def open_overlay_page(self, page, title, help_text=""):
-        fit_window_to_screen(self.overlay_host, 800, 700)
+    def open_overlay_page(self, page, title, help_text="", *, preferred_size=(800, 700)):
+        fit_window_to_screen(self.overlay_host, *preferred_size)
         if not self.separate_surface_open() and self.overlay_host.open_page(page, title=title, help_text=help_text):
             return True
         page.deleteLater()
         return False
+
+    def request_end_night(self, stamp):
+        clock = self.tactical_night
+        if (clock is None or self.overlay_host.current_page is not None
+                or stamp != (self.run_id, self.round_number, clock.remaining, clock.location)
+                or not self.tactical_available()):
+            return
+        usable_attack = (clock.remaining == 0
+            and (clock.can_perform('attack', weapon_id=self.tactical_weapon())
+                 or bool(self.item_rules.bonus_actions))
+            and any(body != self.body_id(self.player_name)
+                    for body, _mind, _name in self.night_people(clock.location)))
+        if clock.remaining == 0 and not usable_attack:
+            self.tactical_action('end', stamp)
+            return
+        identity = self.night_movement_stamp()
+        page = EndNightConfirmationPage(clock.remaining, body_font=self.message_log.body_font,
+                                        title_font=self.speaker_font)
+
+        def cancel():
+            if self.overlay_host.current_page is page:
+                self.overlay_host.close_page()
+
+        def confirm():
+            if self.overlay_host.current_page is not page:
+                return
+            current = self.tactical_night
+            if (current is not clock or not self.tactical_available()
+                    or identity != self.night_movement_stamp()):
+                self.overlay_host.close_page()
+                return
+            self.overlay_host.close_page()
+            self.tactical_action('end', stamp)
+
+        page.cancelled.connect(cancel)
+        page.confirmed.connect(confirm)
+        if self.open_overlay_page(page, 'End night?', preferred_size=(560, 260)):
+            self.end_night_confirmation_page = page
 
     def separate_surface_open(self):
         return any(surface is not None and surface.isVisible()
@@ -3164,8 +3216,12 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
 
         self.weapon_action_panel.show()
 
-        card_w, card_h, icon_sz = 240, 260, 120
-        self.weapon_action_panel.setMinimumHeight(card_h)
+        compact = self._weapon_panel_compact = self.height() < 900
+        tiny = self._weapon_panel_tiny = self.height() < 650
+        card_w = min(280, self.house_hud.width() - 8) if compact else 260
+        self._weapon_panel_width = card_w
+        card_h, icon_sz = (56, 32) if tiny else (116, 32) if compact else (270, 120)
+        self.weapon_action_panel.setFixedHeight(card_h)
 
         # --- Card ---
         card = QFrame(self.weapon_action_panel)
@@ -3191,6 +3247,14 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         v = QVBoxLayout(card)
         v.setContentsMargins(10, 10, 10, 10)
         v.setSpacing(8)
+        if compact:
+            row = QHBoxLayout()
+            row.setSpacing(10)
+            v.addLayout(row)
+            text_layout = QVBoxLayout()
+            text_layout.setSpacing(5)
+        else:
+            text_layout = v
 
         # Image
         img = QLabel(card)
@@ -3201,15 +3265,20 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             ph = QPixmap(icon_sz, icon_sz); ph.fill(Qt.transparent); pix = ph
         img.setPixmap(pix.scaled(icon_sz, icon_sz, Qt.KeepAspectRatio, Qt.FastTransformation))
         img.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        v.addWidget(img, alignment=Qt.AlignHCenter)
+        if compact:
+            row.addWidget(img, alignment=Qt.AlignVCenter)
+            row.addLayout(text_layout, 1)
+        else:
+            v.addWidget(img, alignment=Qt.AlignHCenter)
 
         # Name
         name = QLabel(wpn["name"], card)
         name.setObjectName("actionWeaponName")
-        name.setAlignment(Qt.AlignHCenter)
-        name.setStyleSheet("font-size:18px;font-weight:600;color:white;border:none;background:transparent;")
+        name.setAlignment(Qt.AlignLeft if compact else Qt.AlignHCenter)
+        name.setWordWrap(True)
+        name.setStyleSheet(f"font-size:{12 if compact else 18}px;font-weight:600;color:white;border:none;background:transparent;")
         name.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        v.addWidget(name)
+        text_layout.addWidget(name)
 
         # Description (depends on weapon)
         if wpn["id"] == "pen":
@@ -3232,12 +3301,15 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         description_font = readable_body_font()
         desc.setFont(description_font)
         desc.setWordWrap(True)
-        desc.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        desc.setAlignment((Qt.AlignLeft if compact else Qt.AlignHCenter) | Qt.AlignTop)
         description_color = "#EF5350" if wpn["id"] == "knife" and self.knife_used_bloodlust else "#A0A0A0"
-        desc.setStyleSheet(f'font-family: "{description_font.family()}"; font-size: 18px; '
+        desc.setStyleSheet(f'font-family: "{description_font.family()}"; font-size:{16 if compact else 18}px; '
                           f'color:{description_color};border:none;background:transparent;')
         desc.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        v.addWidget(desc, stretch=1)
+        text_layout.addWidget(desc, stretch=1)
+        desc.setVisible(not tiny)
+        card.setAccessibleName(wpn["name"])
+        card.setAccessibleDescription(desc_text)
 
         # Click behavior
         def on_card_click(_evt=None):
@@ -3271,8 +3343,15 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         if not getattr(self, "weapon_action_panel", None):
             return
         # Fit the composition to the proportional artwork instead of the monitor width.
-        self.house_sidebar.setFixedWidth(max(280, min(320, int(self.width() * 0.16))))
-        self.house_timeline.setFixedWidth(max(240, min(420, int(self.width() * 0.22))))
+        self.house_hud.set_preferred_width(max(260 if self.width() < 1000 else 300,
+                                              min(360, int(self.width() * 0.17))))
+        self.house_timeline.set_preferred_width(max(200, min(420, int(self.width() * 0.20))))
+        compact = self.height() < 900
+        card_width = min(280, self.house_hud.width() - 8) if compact else 260
+        if self.phase == "action" and (compact != getattr(self, "_weapon_panel_compact", compact)
+                                      or (self.height() < 650) != getattr(self, "_weapon_panel_tiny", self.height() < 650)
+                                      or card_width != getattr(self, "_weapon_panel_width", card_width)):
+            self.build_weapon_action_panel()
         if hasattr(self, 'night_decision_scroll'):
             self.resize_night_decisions()
         height = max(1, self.room_buttons_widget.contentsRect().height() - 16)
@@ -3529,6 +3608,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             return
         self._arrival_memory_receipts.add(receipt)
         if mind_id == self.player_owner_id:
+            self.notice_wait_activity()
             self.record_history(text, display=True)
             if observed_dead_body_id is not None:
                 self.observe_night_death(observed_dead_body_id)
@@ -6056,9 +6136,11 @@ class HowToPlayPage(QWidget):
             'items off before another run.'
             '\n\n'
             'At night\nYou have six tactical steps during the evening, before the house settles around 01:00. '
-            'Moving costs one step and takes a few minutes. Waiting spends no steps and can advance to a later '
-            'time or the next arrival. Entering a room does not attack anyone. Choose a person in your room '
-            'and use an action in the sidebar. Speaking to people within earshot takes one minute and no steps. '
+            'Moving costs one step and takes a few minutes. Waiting spends no steps. Choose Wait for activity, '
+            'or Until... and enter a clock time. A new event you can perceive interrupts either wait so you can act. '
+            'Entering a room does not attack anyone. Choose a person in your room and use an action in the sidebar. '
+            'Speaking to people within earshot takes one minute and no steps. If someone addresses you, '
+            'you can Speak or carry on with another action. '
             'Weapon cards explain attack costs and drawbacks. '
             'Arrivals, photographs and discoveries happen while time passes. People remember the entries, '
             'departures and events they actually see. Everyone begins outside; watching the front door does not reveal '

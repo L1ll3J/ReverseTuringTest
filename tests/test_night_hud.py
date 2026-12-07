@@ -1,0 +1,173 @@
+"""Actual night HUD hierarchy, responsive geometry and contextual information."""
+import unittest
+from unittest.mock import patch
+
+from PyQt5.QtCore import QEvent, QPoint, QTime
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QApplication, QLabel
+
+import test_tactical_weapon_contracts as fixtures
+
+
+class NightHUDTests(unittest.TestCase):
+    setUpClass = fixtures.TacticalWeaponContracts.__dict__['setUpClass']
+    setUp = fixtures.TacticalWeaponContracts.setUp
+    tearDown = fixtures.TacticalWeaponContracts.tearDown
+    weapon = fixtures.TacticalWeaponContracts.weapon
+    open_night = fixtures.TacticalWeaponContracts.open_night
+    enter = fixtures.TacticalWeaponContracts.enter
+
+    def open_room(self, weapon='bare'):
+        self.open_night(weapon)
+        self.enter('Kitchen')
+        self.window.showNormal()
+        self.window.resize(1280, 720)
+        self.app.processEvents()
+        QTest.qWait(20)
+        return self.window
+
+    def assert_controls_fit(self, width, height):
+        window = self.window
+        window.resize(width, height)
+        self.app.processEvents()
+        QTest.qWait(20)
+        self.assertEqual((window.width(), window.height()), (width, height))
+        viewport = window.night_decision_scroll.viewport()
+        controls = [button for button in window.night_action_buttons.values() if not button.isHidden()]
+        controls.extend((window.night_inventory_button, window.night_wait_choice, window.loiter_button))
+        if window.night_wait_time.isVisible():
+            controls.append(window.night_wait_time)
+        for control in controls:
+            with self.subTest(control=control.objectName() or control.accessibleName()):
+                window.night_decision_scroll.ensureWidgetVisible(control)
+                self.app.processEvents()
+                rectangle = control.rect().translated(control.mapTo(viewport, QPoint()))
+                self.assertTrue(viewport.rect().contains(rectangle), (rectangle, viewport.rect()))
+                if hasattr(control, 'text'):
+                    self.assertLessEqual(control.fontMetrics().horizontalAdvance(control.text()), control.width() - 16)
+        if height >= 720:
+            self.assertEqual(window.night_decision_scroll.verticalScrollBar().maximum(), 0)
+
+    def test_grouped_dock_is_on_the_right_and_log_uses_the_left(self):
+        window = self.open_room('knife')
+        self.assertTrue(window.house_hud.isAncestorOf(window.night_decision_scroll))
+        self.assertFalse(window.house_timeline.isAncestorOf(window.night_decision_scroll))
+        self.assertTrue(window.house_timeline.isAncestorOf(window.message_log))
+        self.assertTrue(window.night_speech_group.isAncestorOf(window.night_action_buttons['room_speech']))
+        self.assertTrue(window.night_actions_group.isAncestorOf(window.night_action_buttons['attack']))
+        self.assertTrue(window.night_actions_group.isAncestorOf(window.night_inventory_button))
+        self.assertTrue(window.night_time_group.isAncestorOf(window.loiter_button))
+        self.assertTrue(window.night_time_group.isAncestorOf(window.night_action_buttons['end']))
+        left = window.message_log.mapTo(window, QPoint()).x() + window.message_log.width()
+        right = window.house_hud.mapTo(window, QPoint()).x()
+        self.assertLess(left, right)
+        before = window.night_decision_scroll.mapTo(window, QPoint())
+        for index in range(20):
+            window.record_history('Visible observation ' + str(index), display=True)
+        self.app.processEvents()
+        self.assertEqual(window.night_decision_scroll.mapTo(window, QPoint()), before)
+
+    def test_all_weapon_controls_fit_large_to_small_resizes(self):
+        for weapon in ('bare', 'knife', 'c4', 'blackmagic'):
+            with self.subTest(weapon=weapon):
+                window = self.open_room(weapon)
+                for width, height in ((2560, 1440), (1920, 1080), (1280, 720), (800, 600)):
+                    with self.subTest(size=(width, height)):
+                        self.assert_controls_fit(width, height)
+                window.restart_game()
+                window.start_game()
+
+    def test_custom_clock_is_inline_and_current_location_survives_inspection(self):
+        window = self.open_room()
+        window.night_wait_choice.setCurrentIndex(window.night_wait_choice.findData('time'))
+        window.night_wait_time.setTime(QTime(0, 30))
+        self.app.processEvents()
+        self.assertTrue(window.night_wait_time.isVisible())
+        self.assertEqual(window.night_wait_time.displayFormat(), 'HH:mm')
+        self.assert_controls_fit(1280, 720)
+        QApplication.sendEvent(window.house_view.buttons['cellar'], QEvent(QEvent.Enter))
+        self.app.processEvents()
+        self.assertEqual(window.house_view.info_title.text(), 'CELLAR')
+        self.assertEqual(window.arrival_status.text(), 'In the Kitchen.')
+        QApplication.sendEvent(window.house_view.buttons['cellar'], QEvent(QEvent.Leave))
+        QApplication.sendEvent(window.house_view.buttons['kitchen'], QEvent(QEvent.Enter))
+        self.assertIn('You are here.', window.house_view.info_body.text())
+        self.assertNotIn('Unavailable.', window.house_view.info_body.text())
+        self.assertIn('You are here.', window.house_view.buttons['kitchen'].accessibleDescription())
+        self.assertFalse(window.house_view.buttons['kitchen'].isEnabled())
+
+    def test_addressed_notice_uses_speak_without_a_separate_reply_fork(self):
+        window = self.open_room()
+        body = window.body_id('Hank')
+        window.commit_room_speech(body, 'Alex, what did you hear?', 'hud-question',
+                                 window._night_world_minute, addressee_body=window.body_id(window.player_name))
+        self.assertTrue(window.pause_for_night_reply(active_settled=True))
+        self.assertTrue(window.night_reply_panel.isVisible())
+        self.assertEqual(window.night_reply_label.text(), 'Hank addressed you.')
+        self.assertTrue(window.night_speech_group.isAncestorOf(window.night_reply_label))
+        self.assertFalse(hasattr(window, 'night_reply_button'))
+        self.assertFalse(hasattr(window, 'night_reply_pass_button'))
+        for size in ((1280, 720), (800, 600)):
+            self.assert_controls_fit(*size)
+            window.night_decision_scroll.ensureWidgetVisible(window.night_reply_label)
+            self.app.processEvents()
+            viewport = window.night_decision_scroll.viewport()
+            rectangle = window.night_reply_label.rect().translated(window.night_reply_label.mapTo(viewport, QPoint()))
+            self.assertTrue(viewport.rect().contains(rectangle))
+
+    def test_addressed_notice_does_not_move_speak_or_other_controls(self):
+        window = self.open_room()
+        speaker = window.body_id('Hank')
+        for width, height in ((1280, 720), (2560, 1440), (800, 600)):
+            self.assert_controls_fit(width, height)
+            controls = (window.night_action_buttons['room_speech'],
+                        window.night_action_buttons['attack'], window.loiter_button,
+                        window.night_inventory_button)
+            before = [control.mapTo(window, QPoint()) for control in controls]
+            window.commit_room_speech(speaker, 'Alex, what did you hear?',
+                                     'stationary-' + str(width), window._night_world_minute,
+                                     addressee_body=window.body_id(window.player_name))
+            self.assertTrue(window.pause_for_night_reply(active_settled=True))
+            self.app.processEvents()
+            QTest.qWait(20)
+            self.assertEqual([control.mapTo(window, QPoint()) for control in controls], before)
+            self.assert_controls_fit(width, height)
+            window.dismiss_night_reply()
+            window.refresh_night_actions()
+            self.app.processEvents()
+            QTest.qWait(20)
+            self.assertEqual([control.mapTo(window, QPoint()) for control in controls], before)
+
+    def test_spent_attack_removes_its_target_but_keeps_other_groups(self):
+        window = self.open_room()
+        with patch.object(window, 'enqueue_unlock_celebrations'):
+            window.night_action_buttons['attack'].click()
+        self.app.processEvents()
+        self.assertTrue(window.night_action_buttons['attack'].isHidden())
+        self.assertTrue(window.night_target.isHidden())
+        self.assertTrue(window.night_inventory_button.isVisible())
+        self.assertTrue(window.night_action_buttons['end'].isVisible())
+        self.assert_controls_fit(1280, 720)
+
+    def test_unboxed_controls_and_compact_weapon_keep_their_full_text(self):
+        window = self.open_room('knife')
+        self.assertFalse(any(label.text() in {'Speech', 'Actions', 'Time'}
+                             for label in window.house_hud.findChildren(QLabel)))
+        target = window.night_target
+        attack = window.night_action_buttons['attack']
+        self.assertEqual(target.mapTo(window, QPoint()).y(), attack.mapTo(window, QPoint()).y())
+        self.assertGreaterEqual(window.night_inventory_button.width(), window.house_hud.width() - 2)
+        description = window.weapon_action_panel.findChild(QLabel, 'actionWeaponDescription')
+        self.assertGreaterEqual(description.height(), description.heightForWidth(description.width()))
+        self.assertEqual(window.house_sidebar.verticalScrollBar().maximum(), 0)
+        self.assert_controls_fit(800, 600)
+        description = window.weapon_action_panel.findChild(QLabel, 'actionWeaponDescription')
+        self.assertTrue(description.isHidden())
+        card = description.parentWidget()
+        self.assertIn('Cleanup: 2 steps.', card.accessibleDescription())
+        self.assertIn('Cleaning up costs 2 steps.', card.toolTip())
+        self.assertEqual(window.house_sidebar.verticalScrollBar().maximum(), 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -115,7 +115,7 @@ def room_paths() -> dict[str, QPainterPath]:
     return result
 
 
-def observation_text(observation: RoomObservation) -> str:
+def observation_text(observation: RoomObservation, *, current=False) -> str:
     lines = []
     if observation.observed_at is not None:
         lines.append("Seen at " + observation.observed_at)
@@ -133,6 +133,8 @@ def observation_text(observation: RoomObservation) -> str:
         lines.append("Light observed " + ("on." if observation.light_on else "off."))
     if observation.crime_scene:
         lines.append("Crime scene: closed tonight.")
+    elif current:
+        lines.append("You are here.")
     elif not observation.available:
         lines.append("Unavailable.")
     return "\n".join(lines)
@@ -334,7 +336,7 @@ class HouseView(QWidget):
             record = self.observations[room_id]
             button.setEnabled(record.available)
             button.setCursor(Qt.PointingHandCursor if record.available else Qt.ArrowCursor)
-            button.setAccessibleDescription(observation_text(record))
+            button.setAccessibleDescription(observation_text(record, current=room_id == self.current_location))
             button.update()
         if self.info_room is not None:
             self._show_observation(self.info_room)
@@ -360,6 +362,10 @@ class HouseView(QWidget):
         if node_id is not None and node_id not in NODE_LABELS:
             raise ValueError("Unknown house location")
         self.current_location = node_id
+        if self.info_room is not None:
+            self._show_observation(self.info_room)
+        for room_id, button in self.buttons.items():
+            button.setAccessibleDescription(observation_text(self.observations[room_id], current=room_id == node_id))
         self._refresh_route_preview()
 
     def _refresh_route_preview(self):
@@ -395,7 +401,7 @@ class HouseView(QWidget):
         self.info_room = room_id
         self.info_title.setText(NODE_LABELS[room_id].upper())
         self.info_body.setText("The lawn outside the house." if room_id == "outside"
-                               else observation_text(self.observations[room_id]))
+                               else observation_text(self.observations[room_id], current=room_id == self.current_location))
         self._place_info()
 
     def _place_info(self):

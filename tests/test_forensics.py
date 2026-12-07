@@ -11,6 +11,7 @@ from night_arrivals import NightArrivals
 import main as game
 from fatality_records import FatalityLedger, FatalityRecord
 from game_rules import DeathCause
+from tests.night_wait_helpers import wait_until, wait_minutes
 from night_time import EVENING_START, NIGHT_DEADLINE, format_night_time
 
 
@@ -183,9 +184,7 @@ class ForensicNightTests(unittest.TestCase):
         self.arm_optional("booby_trap", room="Kitchen")
         self.open_night()
         window = self.window
-        window.night_wait_choice.addItem("Until guests arrive", "60")
-        window.night_wait_choice.setCurrentIndex(window.night_wait_choice.count() - 1)
-        self.action("wait")
+        wait_minutes(window, 60)
         record, = window.fatalities.records
         arrival = next(event for event in window.night_arrivals.events if event.body_id == record.body_id)
         self.assertEqual((record.minute, record.cause), (arrival.minute, DeathCause.TRAP))
@@ -210,7 +209,7 @@ class ForensicNightTests(unittest.TestCase):
         window.selected_weapon = self.weapon("c4")
         self.enter("Kitchen")
         self.action("plant")
-        self.action("wait")
+        wait_minutes(window, 1)
         minute = window.tactical_night.minute
         self.action("detonate")
         records = window.fatalities.records
@@ -227,7 +226,7 @@ class ForensicNightTests(unittest.TestCase):
         window.selected_weapon = self.weapon("c4")
         self.enter("Kitchen")
         self.action("plant")
-        self.action("wait")
+        wait_minutes(window, 1)
         minute = window.tactical_night.minute
         self.action("detonate")
         self.assertTrue(window.player_alive)
@@ -275,9 +274,7 @@ class ForensicNightTests(unittest.TestCase):
         with patch.object(game, "NightArrivals", side_effect=schedule):
             night_fixture.NightBehaviorTests.open_night(self)
         window = self.window
-        window.night_wait_choice.addItem("Until midnight", str(1440 - window.tactical_night.minute))
-        window.night_wait_choice.setCurrentIndex(window.night_wait_choice.count() - 1)
-        self.action("wait")
+        wait_until(window, 1440)
         self.enter("Kitchen")
         self.action("attack", "Dave")
         record, = window.fatalities.records

@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import test_tactical_weapon_contracts as fixtures
 from night_decisions import NightReaction
+from tests.night_wait_helpers import wait_minutes
 
 
 class WeaponReportAccountsTests(unittest.TestCase):
@@ -21,9 +22,7 @@ class WeaponReportAccountsTests(unittest.TestCase):
     texts = fixtures.TacticalWeaponContracts.texts
 
     def wait_for_encounters(self):
-        self.window.night_wait_choice.addItem('Five minutes for fixture', '5')
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.count() - 1)
-        self.action('wait')
+        wait_minutes(self.window, 5)
 
     def records(self, name, source=None):
         return [r.text for r in self.window.characters[name]['experiences'] if source is None or r.source == source]

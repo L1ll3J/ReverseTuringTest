@@ -5,6 +5,7 @@ Run with: python -m unittest discover -s tests -v
 
 from dataclasses import replace
 from night_arrivals import NightArrivals
+from tests.night_wait_helpers import wait_until, wait_minutes, end_night
 import contextlib
 import itertools
 import os
@@ -1133,15 +1134,16 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.window.choose_room('Kitchen')
         self.assertEqual(self.window.tactical_night.time, '19:46')
         self.assertNotIn(1, self.window.npc_items._photos_by_night)
-        self.window.night_wait_choice.addItem('One minute for camera deadline', '1')
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.count() - 1)
-        self.window.loiter_button.click()
+        wait_minutes(self.window, 1)
         photo, = self.window.npc_items._photos_by_night[1]
         self.assertEqual(photo.captured_at, '19:47')
         self.assertEqual(set(photo.occupants), {'Alex', 'Hank'})
         return photo
 
     def tactical_press(self, kind, target=None):
+        if kind == "end":
+            end_night(self.window)
+            return
         if target is not None:
             self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id(target)))
         self.assertTrue(self.window.night_action_buttons[kind].isEnabled())
@@ -1168,9 +1170,7 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.assertEqual(self.window.output_area.toPlainText().count("genuine photograph"), 1)
         self.window.run_action_phase()
         self.window.choose_room(self.window.night_rooms[0])
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('bedtime'))
-        self.assertTrue(self.window.loiter_button.isEnabled())
-        self.window.loiter_button.click()
+        wait_until(self.window, self.window.night_arrivals.deadline_minute)
         self.assertEqual(self.window.tactical_night.minute, self.window.night_arrivals.deadline_minute)
         self.assertEqual(self.window.npc_items._photos_by_night.get(2, ()), ())
 
@@ -1188,9 +1188,7 @@ class RuntimeRegressionTests(unittest.TestCase):
         self.assertEqual(set(photo.occupants), {"Alex", "Hank"})
         self.window.run_action_phase()
         self.window.choose_room(self.window.night_rooms[0])
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('bedtime'))
-        self.assertTrue(self.window.loiter_button.isEnabled())
-        self.window.loiter_button.click()
+        wait_until(self.window, self.window.night_arrivals.deadline_minute)
         self.assertEqual(self.window.tactical_night.minute, self.window.night_arrivals.deadline_minute)
         self.assertEqual(self.window.npc_items._photos_by_night.get(2, ()), ())
 

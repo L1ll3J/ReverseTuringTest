@@ -1,4 +1,5 @@
 """Knife tradeoffs through clock actions, physical entries and the real reward controls."""
+from tests.night_wait_helpers import end_night
 from dataclasses import replace
 import unittest
 from unittest.mock import patch
@@ -63,6 +64,9 @@ class KnifeCleanupTests(unittest.TestCase):
         self.app.processEvents()
 
     def action(self, kind, target=None):
+        if kind == "end":
+            end_night(self.window)
+            return
         w = self.window
         if target is not None:
             index = w.night_target.findData(w.body_id(target))
@@ -135,7 +139,7 @@ class KnifeCleanupTests(unittest.TestCase):
                 for kind in ("cleanup" if after_attack else "attack", "end"):
                     control = self.window.night_action_buttons[kind]
                     self.assertTrue(control.isVisible())
-                    self.assertGreaterEqual(control.height(), 38)
+                    self.assertGreaterEqual(control.height(), control.fontMetrics().height() + 10)
 
     def test_cleanup_removes_morning_blood_preserves_kill_witness_and_is_unseen_after_flight(self):
         self.start()

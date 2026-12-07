@@ -247,12 +247,13 @@ class NightBehavior(NightRouteWorld):
         self.initialize_outdoor_world()
         self.initialize_route_journal()
 
-    def remember_night_record(self, mind, event_id, text, source, *, body_id=None, display_detail=False):
+    def remember_night_record(self, mind, event_id, text, source, *, body_id=None, display_detail=False, minute=None):
         receipt = event_id, mind, source
         if receipt in self._night_observation_receipts:
             return False
         self._night_observation_receipts.add(receipt)
         if mind == self.player_owner_id:
+            self.notice_wait_activity(minute)
             self.record_history(text, display=True,
                 group_id=getattr(self, '_night_display_group', None) if display_detail else None)
         elif mind in self.mind_data:
@@ -272,7 +273,7 @@ class NightBehavior(NightRouteWorld):
         if mind is None:
             return
         if persist:
-            self.remember_night_record(mind, event_id, text, source, body_id=body)
+            self.remember_night_record(mind, event_id, text, source, body_id=body, minute=minute)
         if dead_body is not None:
             self._night_personal_dead.setdefault(mind, set()).add(dead_body)
         if mind == self.player_owner_id or not react:
@@ -383,6 +384,7 @@ class NightBehavior(NightRouteWorld):
         self.remember_room_entry(event.event_id, event.body_id, room, event.time)
         if observed:
             self.project_arrival(event)
+            self.notice_wait_activity(minute)
             self.record_history(f'At {event.time}, {self.perceived_name(event.body_id)} entered the {room}.', display=True)
         terminal = self.resolve_room_entry_items(f'{self.run_id}:{event.event_id}:entry:{room}', room,
                                                 {event.body_id}, disclose=observed)
@@ -503,6 +505,7 @@ class NightBehavior(NightRouteWorld):
                 self.notice_night_event(listener_body, event_id + ':heard', minute, text, persist=False,
                     origins=speech_origins)
         if heard_by_player:
+            self.notice_wait_activity(minute)
             self.record_history(utterance, kind='speech', speaker=name, speaker_id=body, display=True)
         self.trace_action('night_speech_committed', event_id=event_id, speaker_body_id=body,
                           speaker_mind_id=mind, minute=minute, room=room,
@@ -655,6 +658,7 @@ class NightBehavior(NightRouteWorld):
                 f'At {time}, you reached the outside of the house and stayed there.', 'self', body_id=transit.body_id)
             if (minute >= self.night_arrivals.player_start_minute
                     and self.night_arrivals.committed_room is None and not self._night_player_in_transit):
+                self.notice_wait_activity(minute)
                 self.record_history(f'At {time}, {self.perceived_name(transit.body_id)} came outside.', display=True)
             self.notice_outdoor_encounters(transit.event_id, transit.body_id, minute)
             return
