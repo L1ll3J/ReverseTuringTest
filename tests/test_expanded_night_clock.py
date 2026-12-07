@@ -116,11 +116,13 @@ class EveningGameplayTests(unittest.TestCase):
             reactions.assert_not_called()
             self.assertTrue(all(w.characters[name]['experiences'] for name in w.characters))
 
-    def test_past_wait_choice_is_disabled_but_later_deadline_can_still_be_selected(self):
+    def test_expired_cap_advances_to_next_minute_and_deadline_remains_selectable(self):
         w = self.evening()
         self.wait(24 * 60)
-        self.assertFalse(w.loiter_button.isEnabled())
-        self.assertTrue(w.night_wait_choice.isEnabled())
+        self.assertTrue(w.loiter_button.isEnabled())
+        self.assertEqual(w.selected_wait_minute(), 1441)
+        self.assertEqual(w.night_wait_picker.cap_button.text(), 'No later than 00:01')
+        self.assertTrue(w.night_wait_picker.cap_button.isEnabled())
         set_wait_until(w, w.night_arrivals.deadline_minute)
         self.assertTrue(w.loiter_button.isEnabled())
         wait_until(w, w.night_arrivals.deadline_minute)
@@ -132,8 +134,8 @@ class EveningGameplayTests(unittest.TestCase):
     def test_activity_wait_inside_does_not_reveal_a_hidden_arrival_time(self):
         w = self.evening()
         w.choose_room('Kitchen')
-        self.assertEqual(w.night_wait_choice.findData('next'), -1)
-        self.assertEqual(w.night_wait_choice.currentData(), 'activity')
+        self.assertFalse(hasattr(w, 'night_wait_choice'))
+        self.assertEqual(w.night_wait_picker.cap_button.text(), 'No later than 01:00')
         self.assertTrue(w.loiter_button.isEnabled())
         self.assertEqual(w.selected_wait_minute(), w.night_arrivals.deadline_minute)
         set_wait_until(w, w.tactical_night.minute + 5)
@@ -143,18 +145,21 @@ class EveningGameplayTests(unittest.TestCase):
         w = self.evening()
         self.wait(24 * 60)
         self.assertTrue(w.night_arrivals.complete)
-        self.assertEqual(w.night_wait_choice.findData('next'), -1)
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('activity'))
+        set_wait_until(w, w.night_arrivals.deadline_minute)
         self.assertTrue(w.loiter_button.isEnabled())
         self.assertEqual(w.selected_wait_minute(), w.night_arrivals.deadline_minute)
 
-    def test_invalid_wait_selection_is_disabled_without_advancing_the_world(self):
+    def test_past_clock_buttons_are_disabled_without_advancing_the_world(self):
         w = self.evening()
+        self.wait(24 * 60)
         before = (w.tactical_night.minute, w.tactical_night.remaining)
-        w.night_wait_choice.setCurrentIndex(-1)
-        self.assertIsNone(w.selected_wait_minute())
-        self.assertFalse(w.loiter_button.isEnabled())
-        w.loiter_button.click()
+        picker = w.night_wait_picker
+        picker.cap_button.click()
+        for hour in (19, 20, 21, 22, 23):
+            self.assertFalse(picker.hour_buttons[hour].isEnabled())
+            picker.hour_buttons[hour].click()
+        self.assertEqual(picker.stage, 'hour')
+        self.assertEqual(w.selected_wait_minute(), 1441)
         self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), before)
 
     def test_end_night_reaches_one_am_and_persists_real_final_locations(self):

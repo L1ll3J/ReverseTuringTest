@@ -126,8 +126,10 @@ class PeopleFirstHUDTests(unittest.TestCase):
                 self.app.processEvents()
                 QTest.qWait(20)
                 self.assertEqual((w.width(), w.height()), (width, height))
-                viewport = w.night_decision_scroll.viewport()
                 for control in (w.night_target, w.loiter_button, w.night_action_buttons['end']):
+                    viewport = (w.night_decision_scroll.viewport() if control is w.night_target
+                                else w.night_time_group)
+                    self.assertTrue(viewport.isAncestorOf(control))
                     rectangle = control.rect().translated(control.mapTo(viewport, QPoint()))
                     self.assertTrue(viewport.rect().contains(rectangle), (rectangle, viewport.rect()))
                 self.assertEqual(w.night_decision_scroll.verticalScrollBar().maximum(), 0)

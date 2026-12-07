@@ -110,7 +110,9 @@ class NightArrivalIntegrationTests(unittest.TestCase):
         self.assertEqual(sum(map(len, self.window.room_assignments.values())), 2)
         self.assertTrue(all(not fact.known_names and fact.unknown_remainder
                             for fact in self.window.house_view.observations.values()))
-        self.assertEqual(self.window.arrival_clock.text(), '19:45  6/6 steps')
+        self.assertEqual(self.window.arrival_clock.text(), '19:45')
+        self.assertEqual(self.window.night_step_meter.remaining, 6)
+        self.assertEqual(self.window.night_step_meter.accessibleName(), '6 of 6 steps remaining')
         self.assertFalse(self.window.npc_items._photos_by_night)
         state = self.open_night(initial_count=1, normal=False)
         self.assertEqual(state.clock, '19:45')

@@ -30,11 +30,18 @@ class NightSidebarUITests(unittest.TestCase):
         self.app.processEvents()
 
     def assert_in_sidebar(self, widget):
-        area = (self.window.night_decision_scroll if self.window.night_decision_scroll.isAncestorOf(widget)
-                else self.window.house_sidebar)
-        area.ensureWidgetVisible(widget)
+        if self.window.night_decision_scroll.isAncestorOf(widget):
+            area = self.window.night_decision_scroll
+        elif self.window.house_sidebar.isAncestorOf(widget):
+            area = self.window.house_sidebar
+        else:
+            self.assertTrue(self.window.night_time_group.isAncestorOf(widget))
+            area = None
+        if area is not None:
+            area.ensureWidgetVisible(widget)
         self.app.processEvents()
-        viewport = area.viewport()
+        viewport = area.viewport() if area is not None else self.window.night_time_group
+        self.assertTrue(viewport.isAncestorOf(widget))
         point = widget.mapTo(viewport, QPoint())
         self.assertTrue(viewport.rect().contains(widget.rect().translated(point)),
                         (widget.objectName(), point, widget.size(), viewport.size()))
@@ -46,11 +53,11 @@ class NightSidebarUITests(unittest.TestCase):
                 w.resize(width, height)
                 self.app.processEvents()
                 self.hover('attic')
-                for widget in (w.loiter_button, w.night_wait_choice):
+                for widget in (w.loiter_button, w.night_wait_picker.cap_button):
                     self.assert_in_sidebar(widget)
-                self.assertLessEqual(w.night_wait_choice.minimumSizeHint().width(),
-                                     w.night_decision_scroll.viewport().width())
-                if height >= 720:
+                self.assertLessEqual(w.night_wait_picker.minimumSizeHint().width(),
+                                     w.night_time_group.width())
+                if height >= 720 and w.house_sidebar.height() > 0:
                     self.assert_in_sidebar(w.house_view.route_caption)
 
     def test_zero_ap_still_allows_selecting_and_performing_free_wait(self):
@@ -58,13 +65,15 @@ class NightSidebarUITests(unittest.TestCase):
         for room in ('Kitchen', 'Outside') * 3:
             w.tactical_move(room)
         self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (0, 1146))
-        self.assertTrue(w.night_wait_choice.isEnabled())
+        self.assertTrue(w.night_wait_picker.cap_button.isEnabled())
         set_wait_until(w, 1161)
         self.assertTrue(w.loiter_button.isEnabled())
         self.assertEqual(w.loiter_button.text(), 'Wait')
-        self.assertEqual(w.night_wait_time.time().toString('HH:mm'), '19:21')
+        self.assertEqual(w.night_wait_picker.cap_button.text(), 'No later than 19:21')
         self.assertNotIn('free', w.arrival_status.text().lower())
-        self.assertIn('0/6 steps', w.arrival_clock.text())
+        self.assertEqual(w.arrival_clock.text(), '19:06')
+        self.assertEqual(w.night_step_meter.remaining, 0)
+        self.assertEqual(w.night_step_meter.accessibleName(), '0 of 6 steps remaining')
         wait_until(w, 1161)
         self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (0, 1161))
         self.assertTrue(w.night_arrivals.complete)
