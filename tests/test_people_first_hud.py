@@ -132,6 +132,26 @@ class PeopleFirstHUDTests(unittest.TestCase):
                     self.assertTrue(viewport.rect().contains(rectangle), (rectangle, viewport.rect()))
                 self.assertEqual(w.night_decision_scroll.verticalScrollBar().maximum(), 0)
 
+    def test_expanded_weapon_text_reflows_after_large_small_large_resizes(self):
+        w = self.open_room()
+        for weapon_id in WEAPON_WHISPERS:
+            w.selected_weapon = self.weapon(weapon_id)
+            w.build_weapon_action_panel()
+            w.refresh_night_actions()
+            disclosure = w.night_weapon_disclosure
+            disclosure.toggle.setChecked(True)
+            for width, height in ((1920, 1080), (1280, 720), (800, 600), (2560, 1440)):
+                with self.subTest(weapon=weapon_id, size=(width, height)):
+                    w.resize(width, height)
+                    self.app.processEvents()
+                    QTest.qWait(20)
+                    self.assertTrue(disclosure.toggle.isChecked())
+                    for label in (disclosure.description, disclosure.rules):
+                        self.assertTrue(label.sizePolicy().hasHeightForWidth())
+                        self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
+                        rectangle = label.rect().translated(label.mapTo(disclosure, QPoint()))
+                        self.assertTrue(disclosure.rect().contains(rectangle))
+
     def test_weapon_change_rebuild_and_run_reset_start_with_compact_details(self):
         w = self.open_room('knife')
         old = w.night_weapon_disclosure

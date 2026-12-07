@@ -191,7 +191,9 @@ class NightWeaponDisclosure(QWidget):
                  prepare=None, expanded=False):
         super().__init__()
         self.setMinimumWidth(0)
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        wrapped_policy = QSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        wrapped_policy.setHeightForWidth(True)
+        self.setSizePolicy(wrapped_policy)
         self.setAccessibleName(weapon['name'])
         self.setAccessibleDescription(rules)
         layout = QVBoxLayout(self)
@@ -227,7 +229,7 @@ class NightWeaponDisclosure(QWidget):
         self.description.setTextFormat(Qt.PlainText)
         self.description.setWordWrap(True)
         self.description.setMinimumWidth(0)
-        self.description.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.description.setSizePolicy(wrapped_policy)
         family = body_font.family().replace('"', '')
         self.description.setStyleSheet(f'font-family:"{family}"; font-size:16px; color:#aaa79f; background:transparent; border:none;')
         text.addWidget(self.description)
@@ -241,7 +243,7 @@ class NightWeaponDisclosure(QWidget):
         self.rules.setTextFormat(Qt.PlainText)
         self.rules.setWordWrap(True)
         self.rules.setMinimumWidth(0)
-        self.rules.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.rules.setSizePolicy(wrapped_policy)
         self.rules.setStyleSheet(f'font-family:"{family}"; font-size:15px; color:#bbb8ad; border:none; background:transparent;')
         details_layout.addWidget(self.rules)
         if prepare is not None:

@@ -3235,6 +3235,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             rules = 'C4 is cooling down tonight. You can use your bare hands. ' + rules
         self.weapon_action_panel.setMinimumHeight(0)
         self.weapon_action_panel.setMaximumHeight(16777215)
+        self.weapon_action_panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         card = NightWeaponDisclosure(wpn, description, rules, title_font=self.speaker_font,
             body_font=readable_body_font(), image_path=resource_path(wpn.get('image', '')),
             prepare=self.open_pen_editor if weapon_id == 'pen' else None, expanded=expanded)
