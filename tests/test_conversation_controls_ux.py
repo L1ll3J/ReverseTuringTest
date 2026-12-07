@@ -37,6 +37,10 @@ class ConversationControlsUXTests(unittest.TestCase):
     def test_text_controls_fit_and_input_is_borderless_and_centred(self):
         self.open_input()
         self.app.processEvents()
+        self.assertEqual(self.window.recipient_selector.itemText(0), 'Everyone')
+        self.assertIsNone(self.window.recipient_selector.itemData(0))
+        self.window.refresh_recipient_choices()
+        self.assertEqual(self.window.recipient_selector.itemText(0), 'Everyone')
         for button in (self.window.say_button, self.window.game_menu_button, self.window.inventory_button):
             with self.subTest(button=button.text()):
                 self.assertIn("border: none", button.styleSheet())

@@ -69,7 +69,7 @@ class NightSidebarUITests(unittest.TestCase):
         set_wait_until(w, 1161)
         self.assertTrue(w.loiter_button.isEnabled())
         self.assertEqual(w.loiter_button.text(), 'Wait')
-        self.assertEqual(w.night_wait_picker.cap_button.text(), 'No later than 19:21')
+        self.assertEqual(w.night_wait_picker.cap_button.text(), '19:21')
         self.assertNotIn('free', w.arrival_status.text().lower())
         self.assertEqual(w.arrival_clock.text(), '19:06')
         self.assertEqual(w.night_step_meter.remaining, 0)

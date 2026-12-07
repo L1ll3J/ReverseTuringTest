@@ -2,6 +2,8 @@
 import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
+from PyQt5.QtCore import QPoint
+from PyQt5.QtTest import QTest
 
 import test_item_integration as fixtures
 import test_night_behavior as behavior
@@ -84,7 +86,8 @@ class RoomSpeechTests(unittest.TestCase):
         w = self.window
         before = w.tactical_night.minute, w.tactical_night.remaining
         page.editor.setPlainText("Stay here with me.")
-        page.cancel_button.click()
+        self.assertFalse(hasattr(page, 'cancel_button'))
+        w.overlay_host.close_button.click()
         self.assertIsNone(w.overlay_host.current_page)
         self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), before)
         self.commit.assert_not_called()
@@ -106,6 +109,56 @@ class RoomSpeechTests(unittest.TestCase):
         page.submitted.emit("A duplicate signal.")
         self.commit.assert_called_once()
         self.assertEqual(clock.remaining, remaining)
+
+    def test_recipient_is_explicit_and_keeps_all_actual_listeners(self):
+        page = self.compose()
+        w = self.window
+        self.assertEqual(page.send_button.text(), 'Say')
+        self.assertIsNone(page.recipient.currentData())
+        target = w.body_id('Dave')
+        page.recipient.setCurrentIndex(page.recipient.findData(target))
+        actual_commit = NightBehavior.commit_room_speech.__get__(w, type(w))
+        words = 'Dave, were you here already?'
+        with patch.object(w, 'commit_room_speech', wraps=actual_commit) as commit:
+            page.editor.setPlainText(words)
+            page.send_button.click()
+        self.assertEqual(commit.call_args.kwargs['addressee_body'], target)
+        for name in ('Dave', 'Hank'):
+            line = next(line for line in w._night_local_dialogue[w.mind_id(name)] if line.text == words)
+            self.assertEqual(line.addressee, w.display_label(target))
+        self.assertFalse(any(words in record.text for record in w.characters['Debra']['experiences']))
+
+    def test_invalid_recipient_cannot_spend_or_commit(self):
+        page = self.compose()
+        w = self.window
+        before = w.tactical_night.minute, w.tactical_night.remaining
+        page.recipient.addItem('Not here', w.body_id('Debra'))
+        page.recipient.setCurrentIndex(page.recipient.count() - 1)
+        page.editor.setPlainText('You cannot hear me.')
+        page.send_button.click()
+        self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), before)
+        self.commit.assert_not_called()
+
+    def test_composer_controls_fit_from_compact_to_4k(self):
+        self.enter('Kitchen')
+        w = self.window
+        sizes = ((800, 600, 16), (1920, 1080, 16), (2560, 1440, 20), (3840, 2160, 28))
+        for width, height, pixels in sizes:
+            with self.subTest(size=(width, height)):
+                w.showNormal()
+                w.resize(width, height)
+                self.app.processEvents()
+                QTest.qWait(30)
+                w.night_action_buttons['room_speech'].click()
+                page = w.overlay_host.current_page
+                self.app.processEvents()
+                QTest.qWait(30)
+                self.assertEqual(page.editor.font().pixelSize(), pixels)
+                self.assertGreaterEqual(page.editor.height(), 120)
+                for control in (page.editor, page.recipient, page.send_button):
+                    rect = control.rect().translated(control.mapTo(page, QPoint()))
+                    self.assertTrue(page.rect().contains(rect))
+                w.overlay_host.close_button.click()
 
     def test_zero_step_speech_can_be_initiated_repeatedly_through_actual_controls(self):
         self.enter("Kitchen")
@@ -222,3 +275,22 @@ class RoomSpeechTests(unittest.TestCase):
         self.assertIsNone(w.overlay_host.current_page)
         self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), before)
         self.commit.assert_not_called()
+
+    def test_closed_draft_restores_until_sent_and_clears_next_night(self):
+        page = self.compose()
+        w = self.window
+        words = 'An unfinished account of this evening.'
+        page.editor.setPlainText(words)
+        w.overlay_host.close_button.click()
+        w.open_room_speech()
+        restored = w.overlay_host.current_page
+        self.assertEqual(restored.editor.toPlainText(), words)
+        restored.send_button.click()
+        w.open_room_speech()
+        fresh = w.overlay_host.current_page
+        self.assertEqual(fresh.editor.toPlainText(), '')
+        fresh.editor.setPlainText('Do not bring this into tomorrow.')
+        w.overlay_host.close_button.click()
+        w.round_number += 1
+        self.open_night()
+        self.assertEqual(w._night_speech_draft, '')
