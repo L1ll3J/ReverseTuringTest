@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QStyle, QStyleOptionButton
 
 import test_night_hud as fixtures
 import test_outdoor_night_world as outdoor
@@ -97,6 +97,38 @@ class PeopleFirstHUDTests(unittest.TestCase):
         self.assertEqual(picker.currentData(), 'two')
         self.assertTrue(picker.buttons[1].isChecked())
         self.assertIn('#2', picker.buttons[1].text())
+
+    def test_replaced_compact_rows_keep_full_font_contents_after_resize(self):
+        w = self.open_room()
+        picker = NightPeoplePicker(w.interject_input.font())
+        self.addCleanup(picker.deleteLater)
+        picker.show()
+        for pixels in (12, 14):
+            with self.subTest(pixels=pixels):
+                picker.set_pixel_size(pixels)
+                picker.set_people([('Jerry', 'jerry'), ('Dave', 'dave')])
+                picker.set_people([('Hank', 'hank'), ('Debra', 'debra')])
+                # The ordinary refresh does not change an already-current scale.
+                picker.set_pixel_size(pixels)
+                for scale in (pixels, 16, pixels):
+                    picker.set_pixel_size(scale)
+                    picker.resize(260, picker.sizeHint().height())
+                    self.app.processEvents()
+                    for index, button in enumerate(picker.buttons):
+                        picker.setCurrentIndex(index)
+                        button.setFocus(Qt.OtherFocusReason)
+                        for enabled in (True, False):
+                            button.setEnabled(enabled)
+                            self.app.processEvents()
+                            option = QStyleOptionButton()
+                            button.initStyleOption(option)
+                            contents = button.style().subElementRect(
+                                QStyle.SE_PushButtonContents, option, button)
+                            self.assertGreaterEqual(contents.height(), button.fontMetrics().height(),
+                                (scale, enabled, contents, button.fontMetrics().height()))
+                            self.assertEqual(button.font().pixelSize(), scale)
+                        button.setEnabled(True)
+                self.assertEqual(picker.currentData(), 'debra')
 
     def test_spent_weapon_keeps_people_without_an_attack_affordance(self):
         w = self.open_room('bare')

@@ -170,22 +170,13 @@ class NightPeoplePicker(QWidget):
         index = len(self._entries)
         self._entries.append((text, data))
         button = PersonButton(text, self)
-        button.setFont(self._font)
         button.setCheckable(True)
-        button.setFixedHeight(self._row_height)
         button.setMinimumWidth(0)
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         button.setCursor(Qt.PointingHandCursor)
         button.setAccessibleName(text)
         button.setToolTip(text)
-        family = self._font.family().replace('"', '')
-        button.setStyleSheet(
-            f'QPushButton {{ font-family:"{family}"; font-size:{self._font.pixelSize()}px; color:#e5e3dc; '
-            'background:transparent; border:none; border-bottom:1px solid #30302c; padding:7px 32px 7px 12px; text-align:left; } '
-            'QPushButton:enabled:hover { background:#1b1b18; color:white; } '
-            'QPushButton:checked { color:#11110e; background:#dddacf; border-left:3px solid #f3f1e7; } '
-            'QPushButton:focus { border-bottom:2px solid #bab7aa; } '
-            'QPushButton:disabled { color:#a5a39a; background:transparent; border-color:#252521; }')
+        self._style_button(button)
         generation = self._generation
         button.clicked.connect(lambda _checked=False, i=index, token=generation:
                                self._choose(i, token))
@@ -194,6 +185,19 @@ class NightPeoplePicker(QWidget):
         if self._index == -1:
             self.setCurrentIndex(0)
         self._layout_buttons()
+
+    def _style_button(self, button):
+        button.setFont(self._font)
+        button.setFixedHeight(self._row_height)
+        family = self._font.family().replace('"', '')
+        padding = 3 if self._font.pixelSize() < 16 else 7
+        button.setStyleSheet(
+            f'QPushButton {{ font-family:"{family}"; font-size:{self._font.pixelSize()}px; color:#e5e3dc; '
+            f'background:transparent; border:none; border-bottom:1px solid #30302c; padding:{padding}px 32px {padding}px 12px; text-align:left; }} '
+            'QPushButton:enabled:hover { background:#1b1b18; color:white; } '
+            'QPushButton:checked { color:#11110e; background:#dddacf; border-left:3px solid #f3f1e7; } '
+            'QPushButton:focus { border-bottom:2px solid #bab7aa; } '
+            'QPushButton:disabled { color:#a5a39a; background:transparent; border-color:#252521; }')
 
     def set_people(self, entries):
         entries = list(entries)
@@ -256,13 +260,7 @@ class NightPeoplePicker(QWidget):
         self._font.setPixelSize(pixels)
         self._row_height = pixels + (14 if pixels < 16 else 24)
         for button in self.buttons:
-            button.setFont(self._font)
-            old_pixels = getattr(self, '_last_pixels', 16)
-            old_padding = 3 if old_pixels < 16 else 7
-            padding = 3 if pixels < 16 else 7
-            button.setStyleSheet(button.styleSheet().replace(f'font-size:{old_pixels}px', f'font-size:{pixels}px').replace(f'padding:{old_padding}px 32px', f'padding:{padding}px 32px'))
-            button.setFixedHeight(self._row_height)
-        self._last_pixels = pixels
+            self._style_button(button)
         self._layout_buttons()
 
     def _layout_buttons(self):
