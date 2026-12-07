@@ -62,6 +62,11 @@ class NightRoutePerceptions(NightEvidence):
         self._route_recall_boundaries = {}
         self._route_threshold_receipts = set()
 
+    def seal_route_decision_boundary(self):
+        journal = getattr(self, 'night_journeys', None)
+        if journal is not None:
+            journal.seal_decision_boundary(self._night_world_minute)
+
     def register_route_journey(self, journey_id, body, origin, destination, depart_minute, arrival_minute):
         journal = getattr(self, 'night_journeys', None)
         if journal is None:

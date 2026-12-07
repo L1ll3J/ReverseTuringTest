@@ -112,6 +112,7 @@ class NightReplyGameplay(NightWaitGameplay):
         elif minute > clock.minute:
             clock.advance_to(minute)
         self.record_completed_night_wait(minute)
+        self.seal_route_decision_boundary()
         self._night_until = None
         self._night_resume = None
         self._night_finalizing = False

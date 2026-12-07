@@ -107,7 +107,7 @@ def _encounter(observer, other, minute, node, edge):
 
 
 def project_encounters(first, second, *, first_cancelled_at=None,
-                       second_cancelled_at=None, until=None):
+                       second_cancelled_at=None, until=None, after=None):
     """Return each observer's first visible contact, using only local geometry.
 
     Opposing travelers see each other while sharing a passage. In the same
@@ -118,6 +118,7 @@ def project_encounters(first, second, *, first_cancelled_at=None,
     if not isinstance(first, FrozenJourney) or not isinstance(second, FrozenJourney):
         raise ValueError("Encounter projection requires frozen journeys")
     limit = _minute(until) if until is not None else max(first.arrival_minute, second.arrival_minute)
+    boundary = _minute(after) if after is not None else None
     cancellations = tuple(_minute(value) if value is not None else None
                           for value in (first_cancelled_at, second_cancelled_at))
     if (first.night != second.night or first.body_id == second.body_id
@@ -130,6 +131,10 @@ def project_encounters(first, second, *, first_cancelled_at=None,
     def add(observer, other, minute, node=None, edge=None):
         if minute > limit or any(cutoff is not None and minute >= cutoff for cutoff in cancellations):
             return
+        # A later decision cannot revisit an instantaneous position already
+        # presented. A shared passage can remain visible beyond that boundary.
+        if boundary is not None and (minute < boundary or minute == boundary and edge is None):
+            return
         candidates.append(_encounter(observer, other, minute, node, edge))
 
     first_nodes, second_nodes = _nodes(first), _nodes(second)
@@ -141,7 +146,8 @@ def project_encounters(first, second, *, first_cancelled_at=None,
         for c, d, start_b, end_b in _segments(second):
             if frozenset((a, b)) != frozenset((c, d)):
                 continue
-            low, high = max(start_a, start_b), min(end_a, end_b)
+            low = max(start_a, start_b) if boundary is None else max(start_a, start_b, boundary)
+            high = min(end_a, end_b)
             if low > high:
                 continue
             edge = tuple(sorted((a, b)))
@@ -181,6 +187,21 @@ class JourneyJournal:
         self._journeys = {}
         self._cancelled = {}
         self._emitted = set()
+        self._decision_epoch = 0
+        self._decision_boundary = None
+        self._journey_epochs = {}
+
+    def seal_decision_boundary(self, minute):
+        """Order the next decision after the physical scene already presented.
+
+        This is a causal boundary, not elapsed time. Journeys started within
+        one uninterrupted world batch may still meet at the same instant.
+        """
+        minute = _minute(minute)
+        if self._decision_boundary is not None and minute < self._decision_boundary:
+            raise ValueError("A presented journey boundary cannot move backwards")
+        self._decision_epoch += 1
+        self._decision_boundary = minute
 
     @property
     def journeys(self):
@@ -198,6 +219,7 @@ class JourneyJournal:
                 raise ValueError("That journey receipt already identifies different movement")
             return existing
         self._journeys[journey.journey_id] = journey
+        self._journey_epochs[journey.journey_id] = self._decision_epoch, self._decision_boundary
         return journey
 
     def cancel(self, journey_id, minute):
@@ -228,10 +250,14 @@ class JourneyJournal:
         pending = []
         for index, first in enumerate(journeys):
             for second in journeys[index + 1:]:
+                first_epoch = self._journey_epochs[first.journey_id]
+                second_epoch = self._journey_epochs[second.journey_id]
+                boundary = (max(first_epoch, second_epoch)[1]
+                            if first_epoch[0] != second_epoch[0] else None)
                 pending.extend(project_encounters(
                     first, second, until=until,
                     first_cancelled_at=self._cancelled.get(first.journey_id),
-                    second_cancelled_at=self._cancelled.get(second.journey_id)))
+                    second_cancelled_at=self._cancelled.get(second.journey_id), after=boundary))
         pending.sort(key=lambda event: (event.minute, event.receipt_id))
         fresh = tuple(event for event in pending if event.receipt_id not in self._emitted
                       and (inclusive or event.minute < until))
