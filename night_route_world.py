@@ -176,6 +176,7 @@ class NightRouteWorld(NightRoutePerceptions):
             continuation, self._night_resume = self._night_resume, None
             self._night_until = None
             self._night_finalizing = False
+            self.seal_route_decision_boundary()
             self._night_work_busy = False
             self._tactical_busy = False
             if continuation is not None:
