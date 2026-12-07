@@ -10,6 +10,7 @@ from test_outdoor_night_world import OutdoorNightWorldTests
 from night_behavior import NightBehavior
 from night_decisions import NightReaction
 from house_routes import canonical_route
+from tests.night_wait_helpers import wait_until, set_wait_until
 from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
@@ -58,12 +59,13 @@ class NightSidebarUITests(unittest.TestCase):
             w.tactical_move(room)
         self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (0, 1146))
         self.assertTrue(w.night_wait_choice.isEnabled())
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('15'))
+        set_wait_until(w, 1161)
         self.assertTrue(w.loiter_button.isEnabled())
-        self.assertEqual(w.loiter_button.text(), 'Wait outside')
+        self.assertEqual(w.loiter_button.text(), 'Wait')
+        self.assertEqual(w.night_wait_time.time().toString('HH:mm'), '19:21')
         self.assertNotIn('free', w.arrival_status.text().lower())
-        self.assertIn('0 steps remaining.', w.arrival_status.text())
-        w.loiter_button.click()
+        self.assertIn('0/6 steps', w.arrival_clock.text())
+        wait_until(w, 1161)
         self.assertEqual((w.tactical_night.remaining, w.tactical_night.minute), (0, 1161))
         self.assertTrue(w.night_arrivals.complete)
 

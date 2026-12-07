@@ -31,6 +31,7 @@ from game_rules import MUFFLED_SPEECH, MUFFLE_EXPIRED, BANANA_DISPOSITION
 from items import DraftState, eligible_item_pool
 from night_arrivals import NightArrivals
 from progression import ProfileError, ProfileStore, ProgressEvent
+from tests.night_wait_helpers import wait_until, end_night
 
 
 class ArrivalFixtureRng:
@@ -153,7 +154,15 @@ class ItemIntegrationTests(unittest.TestCase):
             self.window.draft_page.take_buttons[offer.options.index(item_id)].click()
 
     def action(self, kind, target=None):
-        """Choose an actual tactical control without advancing any unrelated decision."""
+        """Choose a control; fixture waits deliberately resume to a five-minute endpoint."""
+        if kind == "end":
+            end_night(self.window)
+            return
+        if kind == "wait":
+            clock = self.window.tactical_night
+            self.assertGreater(self.window.night_arrivals.deadline_minute, clock.minute)
+            wait_until(self.window, min(clock.minute + 5, self.window.night_arrivals.deadline_minute))
+            return
         if target is not None:
             index = self.window.night_target.findData(self.window.body_id(target))
             self.assertGreaterEqual(index, 0, f"{target} must actually be in the current room")

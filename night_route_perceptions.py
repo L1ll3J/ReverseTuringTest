@@ -1,6 +1,7 @@
 """Perceive actual route encounters without exposing plans or hidden destinations."""
 from dataclasses import replace
 from fractions import Fraction
+from math import ceil
 
 from house_routes import node_id, node_label
 from night_journeys import FrozenJourney, JourneyJournal
@@ -92,7 +93,8 @@ class NightRoutePerceptions(NightEvidence):
             if observer == trip.body_id:
                 continue
             if minute >= self._route_recall_boundaries.get(mind, Fraction(0)):
-                self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer, display_detail=True)
+                self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer,
+                                           display_detail=True, minute=minute)
                 self._night_known_names.setdefault(mind, {})[trip.body_id] = trip.appearance_name
                 self.observe_night_blood(observer, trip.body_id, int(minute),
                     observer_mind=mind, subject_name=trip.appearance_name)
@@ -115,6 +117,38 @@ class NightRoutePerceptions(NightEvidence):
         for mind in self.mind_data:
             if mind != self.player_owner_id:
                 self._route_recall_boundaries[mind] = Fraction(self._night_world_minute)
+
+    def next_wait_route_boundary(self, until):
+        """Find a visible outside crossing without consuming journal observations.
+
+        A waiting player is stationary, so their new route perceptions come from
+        guests crossing the outside threshold, not remote indoor intersections.
+        """
+        if (self.active_night_wait() is None or self._night_player_in_transit
+                or self.night_arrivals.committed_room is not None):
+            return None
+        journal = getattr(self, 'night_journeys', None)
+        if journal is None:
+            return None
+        player = self.body_id(self.player_name)
+        if not any(body == player for body, _, _ in self.night_people(None)):
+            return None
+        boundaries = []
+        for trip in journal.journeys:
+            if trip.origin_id == 'outside' or 'outside' not in trip.route[:-1]:
+                continue
+            if trip.journey_id + ':outside-threshold' in self._route_threshold_receipts:
+                continue
+            body = next((body for body in self.body_states() if body.body_id == trip.body_id), None)
+            if (body is None or not body.alive
+                    or self.identity_state.mind_for_body(trip.body_id) != trip.mind_id):
+                continue
+            index = trip.route.index('outside')
+            minute = trip.depart_minute + (trip.arrival_minute - trip.depart_minute) * index / (len(trip.route) - 1)
+            boundary = ceil(minute)
+            if (self._night_world_minute <= boundary <= until and trip in journal.active_at(minute)):
+                boundaries.append(boundary)
+        return min(boundaries) if boundaries else None
 
     def publish_route_observations(self, until, *, inclusive=True):
         journal = getattr(self, 'night_journeys', None)
@@ -153,7 +187,7 @@ class NightRoutePerceptions(NightEvidence):
                     f'you saw {event.other_appearance_name} moving from '
                     f'{node_label(event.visible_origin_id)} towards {node_label(event.visible_destination_id)}.')
             self.remember_night_record(event.observer_mind_id, event.receipt_id, text, 'eyewitness',
-                                       body_id=event.observer_body_id, display_detail=True)
+                                       body_id=event.observer_body_id, display_detail=True, minute=event.minute)
             self._night_known_names.setdefault(event.observer_mind_id, {})[
                 event.other_body_id] = event.other_appearance_name
             self.observe_night_blood(event.observer_body_id, event.other_body_id, minute,

@@ -2,6 +2,7 @@
 import unittest
 
 from PyQt5.QtCore import QPoint
+from tests.night_wait_helpers import wait_until, set_wait_until
 
 import test_item_integration as fixtures
 import test_night_arrivals_integration as arrivals
@@ -18,17 +19,19 @@ class NightDecisionUITests(unittest.TestCase):
     open_night = arrivals.NightArrivalIntegrationTests.open_night
     fleeing_question = NightReplyGameplayTests.fleeing_question
 
-    def test_initial_wait_prefers_next_arrival_and_inside_removes_it_with_a_valid_fallback(self):
+    def test_activity_is_default_inside_and_outside_and_custom_time_remains_explicit(self):
         w = self.opening()
-        self.assertEqual(w.night_wait_choice.currentData(), 'next')
-        w.tactical_move('Kitchen')
+        self.assertEqual(w.night_wait_choice.currentData(), 'activity')
+        self.assertEqual(w.night_wait_choice.count(), 2)
         self.assertEqual(w.night_wait_choice.findData('next'), -1)
-        self.assertEqual(w.night_wait_choice.currentData(), '5')
+        w.tactical_move('Kitchen')
+        self.assertEqual(w.night_wait_choice.currentData(), 'activity')
         self.assertTrue(w.loiter_button.isEnabled())
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('15'))
+        target = w.tactical_night.minute + 15
+        set_wait_until(w, target)
         w.tactical_move('Outside')
-        self.assertGreaterEqual(w.night_wait_choice.findData('next'), 0)
-        self.assertEqual(w.night_wait_choice.currentData(), '15')
+        self.assertEqual(w.night_wait_choice.currentData(), 'time')
+        self.assertEqual(w.selected_wait_minute(), target)
 
     def test_transient_empty_or_unknown_wait_selection_is_safe_and_recoverable(self):
         w = self.opening()
@@ -39,23 +42,19 @@ class NightDecisionUITests(unittest.TestCase):
         w.night_wait_choice.setCurrentIndex(w.night_wait_choice.count() - 1)
         self.assertIsNone(w.selected_wait_minute())
         self.assertFalse(w.loiter_button.isEnabled())
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('5'))
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('activity'))
         self.assertTrue(w.loiter_button.isEnabled())
         self.assertGreater(w.selected_wait_minute(), w.tactical_night.minute)
 
-    def test_last_pending_departure_removes_next_and_keeps_timed_wait_available(self):
+    def test_wait_modes_remain_available_after_all_guests_have_entered(self):
         w = self.opening()
-        for _ in range(10):
-            if w.night_wait_choice.currentData() != 'next':
-                break
-            self.assertTrue(w.loiter_button.isEnabled())
-            w.loiter_button.click()
-        self.assertEqual(w.night_wait_choice.findData('next'), -1)
-        self.assertEqual(w.night_wait_choice.currentData(), '5')
-        self.assertTrue(w.loiter_button.isEnabled())
-        w.loiter_button.click()
+        wait_until(w, max(event.minute for event in w.night_arrivals.events) + 1)
         self.assertTrue(w.night_arrivals.complete)
+        self.assertEqual(w.night_wait_choice.count(), 2)
         self.assertEqual(w.night_wait_choice.findData('next'), -1)
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('activity'))
+        self.assertTrue(w.loiter_button.isEnabled())
+        set_wait_until(w, w.tactical_night.minute + 5)
         self.assertTrue(w.loiter_button.isEnabled())
 
     def test_spent_stopwatch_attack_hides_unused_target_selector(self):
@@ -104,7 +103,7 @@ class NightDecisionUITests(unittest.TestCase):
 
     def use_targeted_inventory_item_during_question(self, item_id):
         w, minute = self.fleeing_question()
-        w.night_reply_button.click()
+        w.night_action_buttons['room_speech'].click()
         stale_reply = w.overlay_host.current_page
         stale_reply.cancelled.emit()
         entry = w.inventory.grant(item_id)
@@ -120,7 +119,7 @@ class NightDecisionUITests(unittest.TestCase):
         stale_reply.submitted.emit('This belonged to the previous scene.')
         self.assertEqual((len(w.history_records), w.tactical_night.minute, w.tactical_night.remaining), before)
         self.assertFalse(w._night_reply_paused)
-        self.assertIsNone(w.night_reply_budget.pending)
+        self.assertIsNone(w.night_reply_opportunity)
         self.assertTrue(w.tactical_available())
         return w
 
@@ -144,14 +143,14 @@ class NightDecisionUITests(unittest.TestCase):
         self.assertTrue(w.item_rules.is_muffled(target_body))
         self.assertTrue(w.player_alive)
 
-    def test_short_log_and_choices_stay_together_and_long_log_keeps_its_reading_position(self):
+    def test_full_height_log_is_separate_from_right_choices_and_keeps_reading_position(self):
         w, _ = self.fleeing_question()
         w.resize(2560, 1440)
         self.app.processEvents()
-        log_bottom = w.message_log.mapTo(w.house_timeline, QPoint()).y() + w.message_log.height()
-        controls_top = w.night_decision_scroll.mapTo(w.house_timeline, QPoint()).y()
-        self.assertLessEqual(controls_top - log_bottom, 12)
-        self.assertLess(w.message_log.height(), 300)
+        self.assertIs(w.message_log.parentWidget(), w.house_timeline)
+        self.assertFalse(w.house_timeline.isAncestorOf(w.night_decision_scroll))
+        self.assertTrue(w.house_hud.isAncestorOf(w.night_decision_scroll))
+        self.assertGreater(w.message_log.height(), w.night_decision_scroll.height())
         w.resize(1280, 720)
         self.app.processEvents()
         self.assertEqual(w.night_decision_scroll.verticalScrollBar().maximum(), 0)
@@ -180,12 +179,12 @@ class NightDecisionUITests(unittest.TestCase):
                 self.app.processEvents()
                 self.assertEqual((w.width(), w.height()), (width, height))
                 viewport = w.night_decision_scroll.viewport()
-                for widget in (w.night_reply_label, w.night_reply_button,
+                for widget in (w.night_reply_label, w.night_action_buttons['room_speech'],
                                w.night_target, w.night_action_buttons['attack']):
                     point = widget.mapTo(viewport, QPoint())
                     self.assertTrue(viewport.rect().contains(widget.rect().translated(point)),
                                     (widget.objectName(), point, widget.size(), viewport.size()))
-                self.assertGreaterEqual(w.night_action_buttons['attack'].height(), 38)
+                self.assertGreaterEqual(w.night_action_buttons['attack'].height(), w.night_action_buttons['attack'].fontMetrics().height() + 10)
                 self.assertTrue(w.can_use_items())
                 self.assertTrue(w.tactical_available())
 

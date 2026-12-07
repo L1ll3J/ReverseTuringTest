@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import test_item_integration as fixtures
 from PyQt5.QtTest import QTest
+from tests.night_wait_helpers import wait_minutes
 
 import main as game
 from ai_runtime import AIRequestError
@@ -46,8 +47,6 @@ class NightBehaviorTests(unittest.TestCase):
                 self.window.run_action_phase()
         if self.window.item_drafts is not None and self.window.item_drafts.pending_offer is not None:
             self.window.skip_item_offer(self.window.item_drafts.pending_offer.offer_id)
-        # These scenarios exercise fixed-duration waits independently of the UI default.
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('5'))
         return self.window.night_arrivals
 
     def enter(self, room):
@@ -67,9 +66,7 @@ class NightBehaviorTests(unittest.TestCase):
         return [record for record in records if source is None or record.source == source]
 
     def wait_minutes(self, minutes):
-        self.window.night_wait_choice.addItem(f'{minutes} minutes for fixture', str(minutes))
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.count() - 1)
-        self.action('wait')
+        wait_minutes(self.window, minutes)
 
     def wait_until(self, condition, *, seconds=4):
         deadline = monotonic() + seconds
@@ -200,7 +197,7 @@ class NightBehaviorTests(unittest.TestCase):
         self.conversation()
         self.arm_optional('booby_trap', room='Kitchen')
         self.open_night()
-        self.action('wait')
+        self.wait_minutes(5)
         self.assertFalse(self.window.characters['Hank']['alive'])
         sound, = [record for record in self.memories('Jerry', source='hearing') if 'explosion' in record.text]
         self.assertIn('At 19:47', sound.text)
@@ -216,8 +213,8 @@ class NightBehaviorTests(unittest.TestCase):
 
     def test_sound_reaches_actual_occupants_without_remote_cause_or_room_precision(self):
         self.open_night()
-        self.action('wait')
-        self.action('wait')
+        self.wait_minutes(5)
+        self.wait_minutes(5)
         self.window.emit_night_sound('remote-blast', 'Basement', 19 * 60 + 55, SoundKind.EXPLOSION)
         attic, = [record for record in self.memories('Jerry', source='hearing') if 'explosion' in record.text]
         self.assertIn('At 19:55', attic.text)
@@ -245,7 +242,7 @@ class NightBehaviorTests(unittest.TestCase):
     def test_camera_due_is_cancelled_during_travel_and_rescheduled_after_arrival(self):
         self.window.npc_items = NPCItemState({'Hank': 'camera'})
         self.open_night()
-        self.action('wait')
+        self.wait_minutes(5)
         body, mind = self.window.body_id('Hank'), self.window.mind_id('Hank')
         self.assertEqual(self.window._camera_due[body], 19 * 60 + 52)
         self.window.notice_night_event(body, 'move-test', 19 * 60 + 50, 'You decide to leave.', persist=False)

@@ -7,6 +7,7 @@ import test_night_behavior as behavior
 from night_decisions import NightReaction
 from tactical_night import TacticalNight
 from npc_items import NPCItemState
+from tests.night_wait_helpers import wait_minutes
 
 
 class NightTimingTests(unittest.TestCase):
@@ -62,9 +63,7 @@ class NightTimingTests(unittest.TestCase):
         # Spend a minute before attacking; a prior departure must not be rewound.
         w.notice_night_event(w.body_id("Debra"), "second-flight", w._night_world_minute,
             "Existing observation", must_leave=True, persist=False)
-        w.night_wait_choice.addItem("One minute", "1")
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.count() - 1)
-        self.press("wait")
+        wait_minutes(w, 1)
         self.assertNotIn("Debra", w.room_assignments["Attic"])
         self.assertTrue(w.characters["Debra"]["alive"])
 

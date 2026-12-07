@@ -1,4 +1,5 @@
 """Offline real-Qt checks for Love effects, phase hooks and context snapshots."""
+from tests.night_wait_helpers import end_night
 
 import contextlib
 from dataclasses import replace
@@ -205,7 +206,7 @@ class LovePotionIntegrationTests(unittest.TestCase):
         self.window.night_action_buttons["bonus_attack"].click()
         self.assertEqual(self.window.item_rules.bonus_actions, 0)
         self.assertEqual(self.window.phase, "action")
-        self.window.night_action_buttons["end"].click()
+        end_night(self.window)
         if self.window.weapon_aftermath_panel is not None:
             self.window.keep_weapon_button.click()
         self.assertEqual(self.window.phase, "conversation")

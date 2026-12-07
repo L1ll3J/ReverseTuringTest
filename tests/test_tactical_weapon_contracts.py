@@ -1,6 +1,7 @@
 """Offline weapon playstyles through the real tactical controls and memory adapters."""
 from dataclasses import replace
 import unittest
+from tests.night_wait_helpers import wait_until, end_night
 from unittest.mock import patch
 
 import main as game
@@ -54,6 +55,14 @@ class TacticalWeaponContracts(unittest.TestCase):
         self.app.processEvents()
 
     def action(self, kind, target=None):
+        if kind == "end":
+            end_night(self.window)
+            return
+        if kind == "wait":
+            clock = self.window.tactical_night
+            self.assertGreater(self.window.night_arrivals.deadline_minute, clock.minute)
+            wait_until(self.window, min(clock.minute + 5, self.window.night_arrivals.deadline_minute))
+            return
         w = self.window
         if target is not None:
             index = w.night_target.findData(w.body_id(target))

@@ -9,6 +9,7 @@ from night_arrivals import NightArrivals
 from night_decisions import NightReaction
 from npc_items import NPCItemState
 from room_speech_ui import RoomSpeechPage
+from tests.night_wait_helpers import wait_until, wait_for_activity
 
 
 PLAN = {'Hank': 'Kitchen', 'Dave': 'Kitchen', 'Jerry': 'Attic',
@@ -44,11 +45,7 @@ class OutdoorNightWorldTests(unittest.TestCase):
         return w
 
     def wait_to(self, minute):
-        w = self.window
-        w.night_wait_choice.addItem('Fixture time', str(minute - w.tactical_night.minute))
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.count() - 1)
-        self.assertTrue(w.loiter_button.isEnabled())
-        w.loiter_button.click()
+        wait_until(self.window, minute)
 
     def say(self, text):
         w = self.window
@@ -88,9 +85,7 @@ class OutdoorNightWorldTests(unittest.TestCase):
         first = w.night_arrivals.events[0]
         self.wait_to(1145)
         self.assertEqual(w.tactical_night.remaining, 6)
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('next'))
-        self.assertEqual(w.selected_wait_minute(), first.minute - 1)
-        w.loiter_button.click()
+        wait_for_activity(w)
         self.assertEqual(w.tactical_night.minute, first.minute - 1)
         self.assertNotIn(first.body_id, {body for body, _, _ in w.night_people(None)})
         self.assertNotIn(first.body_id, w.room_speech_audience())

@@ -1,6 +1,7 @@
 """Offline checks of actual clock actions, observations and item continuations."""
 from unittest.mock import patch
 import unittest
+from tests.night_wait_helpers import wait_minutes
 import test_night_arrivals_integration as arrivals
 import test_item_integration as items
 from npc_items import NPCItemState
@@ -47,8 +48,8 @@ class TacticalIntegrationTests(unittest.TestCase):
         self.window.npc_items = NPCItemState({'Jerry':'camera'})
         self.open_night(initial_count=2)
         self.enter('Attic')
-        self.press('wait')
-        self.press('wait')
+        wait_minutes(self.window, 5)
+        wait_minutes(self.window, 5)
         photos = self.window.npc_items.present_morning(self.window.round_number, lambda text: None)
         self.assertEqual(len(photos), 1)
         self.assertIsNotNone(photos[0].captured_at)
@@ -103,14 +104,11 @@ class TacticalIntegrationTests(unittest.TestCase):
         self.open_night(initial_count=2, plan={'Hank':'Attic','Dave':'Kitchen','Jerry':'Attic',
                                               'Debra':'Library','Owen':'Cellar'})
         self.enter('Attic')
-        self.window.night_wait_choice.addItem('Wait for the actual arriving witness', '1')
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.count() - 1)
-        self.press('wait')
-        self.window.night_wait_choice.setCurrentIndex(self.window.night_wait_choice.findData('5'))
+        wait_minutes(self.window, 1)
         self.window.night_target.setCurrentIndex(self.window.night_target.findData(self.window.body_id('Hank')))
         self.press('attack')
-        self.press('wait')
-        self.press('wait')
+        wait_minutes(self.window, 5)
+        wait_minutes(self.window, 5)
         photo, = self.window.npc_items._photos_by_night[self.window.round_number]
         self.assertEqual(photo.room, 'Kitchen')
         self.assertEqual(photo.captured_at, '19:55')

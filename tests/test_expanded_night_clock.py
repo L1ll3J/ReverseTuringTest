@@ -12,6 +12,7 @@ from night_decisions import NightSituation, render_night_situation
 from night_perceptions import SoundEvent, SoundKind
 from night_time import clock_time_in_night, format_night_time
 from tactical_night import TacticalNight
+from tests.night_wait_helpers import wait_until, wait_for_activity, set_wait_until, end_night
 
 
 class EveningClockTests(unittest.TestCase):
@@ -96,18 +97,19 @@ class EveningGameplayTests(unittest.TestCase):
 
     def wait(self, choice):
         w = self.window
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData(choice))
-        self.assertTrue(w.loiter_button.isEnabled())
-        w.loiter_button.click()
+        if choice == 'activity':
+            wait_for_activity(w)
+        else:
+            wait_until(w, choice)
 
     def test_next_arrival_and_midnight_waits_advance_actual_world_without_routine_ai_churn(self):
         with patch.object(game.AIRuntime, 'react_night') as reactions:
             w = self.evening()
             self.assertEqual(w.tactical_night.remaining, 6)
             first = w.night_arrivals.events[w.night_arrivals.cursor].minute
-            self.wait('next')
+            self.wait('activity')
             self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), (first - 1, 6))
-            self.wait('midnight')
+            self.wait(24 * 60)
             self.assertEqual(w.night_arrivals.clock, '00:00')
             self.assertTrue(w.night_arrivals.complete)
             self.assertEqual(w.tactical_night.remaining, 6)
@@ -116,32 +118,35 @@ class EveningGameplayTests(unittest.TestCase):
 
     def test_past_wait_choice_is_disabled_but_later_deadline_can_still_be_selected(self):
         w = self.evening()
-        self.wait('midnight')
+        self.wait(24 * 60)
         self.assertFalse(w.loiter_button.isEnabled())
         self.assertTrue(w.night_wait_choice.isEnabled())
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('bedtime'))
+        set_wait_until(w, w.night_arrivals.deadline_minute)
         self.assertTrue(w.loiter_button.isEnabled())
-        w.loiter_button.click()
+        wait_until(w, w.night_arrivals.deadline_minute)
         self.assertEqual(w.night_arrivals.clock, '01:00')
         self.assertEqual(w.tactical_night.remaining, 6)
         self.assertFalse(w.loiter_button.isEnabled())
         self.assertTrue(w.night_action_buttons['end'].isEnabled())
 
-    def test_next_arrival_is_hidden_inside_and_fixed_duration_wait_remains_available(self):
+    def test_activity_wait_inside_does_not_reveal_a_hidden_arrival_time(self):
         w = self.evening()
         w.choose_room('Kitchen')
         self.assertEqual(w.night_wait_choice.findData('next'), -1)
-        self.assertEqual(w.night_wait_choice.currentData(), '5')
+        self.assertEqual(w.night_wait_choice.currentData(), 'activity')
         self.assertTrue(w.loiter_button.isEnabled())
+        self.assertEqual(w.selected_wait_minute(), w.night_arrivals.deadline_minute)
+        set_wait_until(w, w.tactical_night.minute + 5)
         self.assertEqual(w.selected_wait_minute(), w.tactical_night.minute + 5)
 
-    def test_next_arrival_is_hidden_when_all_guests_have_arrived(self):
+    def test_activity_wait_remains_available_after_the_last_guest_arrives(self):
         w = self.evening()
-        self.wait('midnight')
+        self.wait(24 * 60)
+        self.assertTrue(w.night_arrivals.complete)
         self.assertEqual(w.night_wait_choice.findData('next'), -1)
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('5'))
+        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('activity'))
         self.assertTrue(w.loiter_button.isEnabled())
-        self.assertEqual(w.selected_wait_minute(), w.tactical_night.minute + 5)
+        self.assertEqual(w.selected_wait_minute(), w.night_arrivals.deadline_minute)
 
     def test_invalid_wait_selection_is_disabled_without_advancing_the_world(self):
         w = self.evening()
@@ -154,7 +159,7 @@ class EveningGameplayTests(unittest.TestCase):
 
     def test_end_night_reaches_one_am_and_persists_real_final_locations(self):
         w = self.evening()
-        w.night_action_buttons['end'].click()
+        end_night(w)
         self.assertEqual(w.phase, 'conversation')
         self.assertEqual(w.tactical_night.minute, 1500)
         self.assertEqual(w.night_arrivals.clock, '01:00')
@@ -164,7 +169,7 @@ class EveningGameplayTests(unittest.TestCase):
 
     def test_attack_after_midnight_has_real_minute_and_immediate_safe_departure(self):
         w = self.evening()
-        self.wait('midnight')
+        self.wait(24 * 60)
         w.choose_room('Kitchen')
         if w.item_drafts.pending_offer is not None:
             w.skip_item_offer(w.item_drafts.pending_offer.offer_id)

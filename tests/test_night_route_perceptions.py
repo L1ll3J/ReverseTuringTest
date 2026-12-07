@@ -115,7 +115,8 @@ class RoutePerceptionTests(unittest.TestCase):
             'At 19:00, in the stairs between the Entrance hall and Upstairs landing, '
             'you saw Hank moving from Upstairs landing towards Entrance hall.')
         self.assertNotIn('Kitchen', records['mind-b'].args[2])
-        self.assertEqual(records['mind-a'].kwargs, {'body_id': 'a', 'display_detail': True})
+        self.assertEqual(records['mind-a'].kwargs,
+                         {'body_id': 'a', 'display_detail': True, 'minute': Fraction(3421, 3)})
         self.assertEqual(host._night_known_names['mind-b']['a'], 'Hank')
         host.publish_route_observations(1142)
         self.assertEqual(host.remember_night_record.call_count, 2)
