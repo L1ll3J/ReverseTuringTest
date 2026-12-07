@@ -142,7 +142,7 @@ class RoomSpeechTests(unittest.TestCase):
     def test_composer_controls_fit_from_compact_to_4k(self):
         self.enter('Kitchen')
         w = self.window
-        sizes = ((800, 600, 16), (1920, 1080, 16), (2560, 1440, 20), (3840, 2160, 28))
+        sizes = ((800, 600, 12), (1280, 720, 14), (1920, 1080, 16), (2560, 1440, 20), (3840, 2160, 28))
         for width, height, pixels in sizes:
             with self.subTest(size=(width, height)):
                 w.showNormal()
