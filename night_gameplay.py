@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QScr
 from ai_context import MemoryRecord
 from game_rules import NightMemoryView
 from item_ui import GameComboBox
+from night_hud_ui import NightPeoplePicker, WEAPON_WHISPERS
 from room_speech_ui import MAX_ROOM_SPEECH, RoomSpeechPage
 from tactical_night import TacticalNight
 from night_intents import MovementIntentSlot
@@ -97,15 +98,21 @@ class NightGameplay(NightReplyGameplay):
             self.night_decision_layout.setContentsMargins(0, 0, 0, 0)
             self.night_decision_layout.setSpacing(8)
             self.night_decision_scroll.setWidget(contents)
+            self.house_hud_layout.setStretch(self.house_hud_layout.indexOf(self.house_sidebar), 0)
+            self.house_sidebar.setMaximumHeight(140)
+            self.house_sidebar.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self.house_sidebar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+            self.house_hud_layout.addStretch(1)
             self.house_hud_layout.addWidget(self.night_decision_scroll)
+            self.house_hud_layout.addStretch(1)
             self._night_decision_resize_timer = QTimer(self)
             self._night_decision_resize_timer.setSingleShot(True)
             self._night_decision_resize_timer.timeout.connect(self.resize_night_decisions)
             self.arrival_controls.layout().removeWidget(self.arrival_clock)
-            self.house_hud_layout.insertWidget(0, self.arrival_clock)
+            self.night_decision_layout.addWidget(self.arrival_clock)
             self.house_sidebar_layout.removeWidget(self.arrival_controls)
             self.arrival_controls.layout().removeWidget(self.arrival_status)
-            self.house_hud_layout.insertWidget(1, self.arrival_status)
+            self.night_decision_layout.addWidget(self.arrival_status)
             self.arrival_controls.layout().setSpacing(6)
             self.night_inventory_button = QPushButton('Inventory')
             self.night_inventory_button.clicked.connect(self.open_inventory)
@@ -124,8 +131,13 @@ class NightGameplay(NightReplyGameplay):
         self.layout_night_action_buttons()
         self.night_decision_layout.activate()
         desired = self.night_decision_layout.sizeHint().height() + 2
-        header_height = self.arrival_clock.sizeHint().height() + self.arrival_status.sizeHint().height() + 30
-        available = max(180, self.room_buttons_widget.height() - header_height)
+        inspection_height = max(self.house_sidebar_content.minimumSizeHint().height(),
+            self.house_sidebar_layout.heightForWidth(max(1, self.house_hud.width())))
+        inspection_height += 2 * self.house_sidebar.frameWidth()
+        compact_inspection = desired + inspection_height + 24 > self.room_buttons_widget.height()
+        self.house_sidebar.setFixedHeight(0 if compact_inspection else inspection_height)
+        self.house_view.set_compact_information(compact_inspection)
+        available = max(180, self.room_buttons_widget.height() - self.house_sidebar.height() - 24)
         decision_height = min(desired, available)
         self.night_decision_scroll.set_preferred_height(decision_height)
         self.night_decision_scroll.setVerticalScrollBarPolicy(
@@ -156,12 +168,13 @@ class NightGameplay(NightReplyGameplay):
             self.arrival_controls.setParent(None)
             self.night_inventory_button.setParent(None)
             self.loiter_button.setParent(None)
+            self.weapon_action_panel.setParent(None)
             previous.hide()
             previous.deleteLater()
         self.night_actions_panel = QWidget()
         layout = QVBoxLayout(self.night_actions_panel)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
+        layout.setSpacing(10)
         self.night_movement_label = QLabel()
         self.night_movement_label.setWordWrap(True)
         layout.addWidget(self.night_movement_label)
@@ -171,9 +184,14 @@ class NightGameplay(NightReplyGameplay):
         self.night_speech_group, self.night_speech_layout = self.make_night_action_area('Speech')
         self.night_actions_group, action_layout = self.make_night_action_area('Actions')
         self.night_time_group, time_layout = self.make_night_action_area('Time')
-        for group in (self.night_speech_group, self.night_actions_group, self.night_time_group):
+        self.night_utility_row = QWidget()
+        utility_layout = QHBoxLayout(self.night_utility_row)
+        utility_layout.setContentsMargins(0, 0, 0, 0)
+        utility_layout.setSpacing(6)
+        self.night_speech_layout.addWidget(self.night_utility_row)
+        for group in (self.night_actions_group, self.night_speech_group, self.night_time_group):
             layout.addWidget(group)
-        self.night_controlled_label = QLabel('Person to control')
+        self.night_controlled_label = QLabel('Control')
         choices = self.night_choices_layout = QGridLayout()
         choices.setContentsMargins(0, 0, 0, 0)
         choices.setSpacing(6)
@@ -181,17 +199,18 @@ class NightGameplay(NightReplyGameplay):
         choices.addWidget(self.night_controlled_label, 0, 0)
         self.night_controlled = GameComboBox()
         self.night_controlled.setAccessibleName('Person to control')
-        choices.addWidget(self.night_controlled, 1, 0)
+        choices.addWidget(self.night_controlled, 0, 1)
         self.night_target_label = QLabel('Victim')
-        choices.addWidget(self.night_target_label, 2, 0)
-        self.night_target = GameComboBox()
+        choices.addWidget(self.night_target_label, 1, 0, 1, 2)
+        self.night_target = NightPeoplePicker(self.speaker_font)
         self.night_target.setAccessibleName('Person in your room')
         self.night_attack_row = QWidget()
-        self.night_attack_layout = QHBoxLayout(self.night_attack_row)
+        self.night_attack_layout = QVBoxLayout(self.night_attack_row)
         self.night_attack_layout.setContentsMargins(0, 0, 0, 0)
         self.night_attack_layout.setSpacing(6)
         self.night_attack_layout.addWidget(self.night_target, 1)
         action_layout.addWidget(self.night_attack_row)
+        action_layout.addWidget(self.weapon_action_panel)
         for name in ('night_wait_label', 'night_wait_choice', 'night_wait_time'):
             old = getattr(self, name, None)
             if old is not None:
@@ -234,7 +253,7 @@ class NightGameplay(NightReplyGameplay):
         for caption in (self.night_controlled_label, self.night_target_label, self.night_wait_label):
             caption.setWordWrap(True)
             caption.setStyleSheet(f'font-family:"{body_family}"; font-size:14px; color:#aaa; background:transparent;')
-        for choice in (self.night_controlled, self.night_target, self.night_wait_choice, self.night_wait_time):
+        for choice in (self.night_controlled, self.night_wait_choice, self.night_wait_time):
             choice.setMinimumHeight(36)
             choice.setMinimumWidth(0)
             choice.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
@@ -259,10 +278,10 @@ class NightGameplay(NightReplyGameplay):
         for kind in ('room_speech', 'attack', 'bonus_attack', 'cleanup', 'plant', 'detonate', 'socialize', 'go_outside', 'end'):
             button = QPushButton()
             accent = '#d58e87' if kind in ('attack', 'bonus_attack', 'detonate') else '#c6b38a' if kind == 'end' else '#e2ddd1'
-            self.style_night_action_button(button, accent)
+            self.style_night_action_button(button, accent, primary=kind in ('attack', 'bonus_attack', 'detonate'))
             self.night_action_buttons[kind] = button
             if kind == 'room_speech':
-                self.night_speech_layout.addWidget(button)
+                utility_layout.addWidget(button, 1)
             elif kind == 'end':
                 time_layout.addSpacing(6)
                 time_layout.addWidget(button)
@@ -271,11 +290,11 @@ class NightGameplay(NightReplyGameplay):
             elif kind != 'go_outside':
                 buttons.addWidget(button, buttons.count(), 0, 1, 2)
         self.style_night_action_button(self.night_inventory_button)
-        action_layout.addWidget(self.night_inventory_button)
+        utility_layout.addWidget(self.night_inventory_button, 1)
         self.style_night_action_button(self.loiter_button, '#c6b38a')
         self.loiter_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.night_controlled.currentIndexChanged.connect(self.update_controlled_attack_choice)
-        self.night_target.currentIndexChanged.connect(self.update_controlled_attack_choice)
+        self.night_target.currentIndexChanged.connect(self.update_target_action_label)
         self.night_decision_layout.addWidget(self.night_actions_panel)
         self.initialize_night_replies()
 
@@ -287,17 +306,18 @@ class NightGameplay(NightReplyGameplay):
         layout.setSpacing(6)
         return area, layout
 
-    def style_night_action_button(self, button, color='#d8d8d8'):
+    def style_night_action_button(self, button, color='#d8d8d8', *, primary=False):
         family = self.speaker_font.family().replace('"', '')
         font = QFont(self.speaker_font)
         font.setPixelSize(12)
         button.setFont(font)
-        button.setMinimumHeight(36)
+        button.setMinimumHeight(44 if primary else 36)
         button.setCursor(Qt.PointingHandCursor)
+        surface = 'background:#20100f; border:1px solid #603c39;' if primary else 'background:transparent; border:none;'
         button.setStyleSheet(
             f'QPushButton {{ font-family:"{family}"; color:{color}; '
-            'background:#111; border:1px solid #333; padding:6px 8px; } '
-            f'QPushButton:enabled:hover, QPushButton:focus {{ color:white; border-color:{color}; background:#202020; }} '
+            f'{surface} padding:7px 8px; }} '
+            f'QPushButton:enabled:hover, QPushButton:focus {{ color:white; background:#20201c; }} '
             'QPushButton:pressed { background:#292929; } '
             'QPushButton:disabled { color:#626262; background:#0a0a0a; border-color:#202020; }')
 
@@ -388,17 +408,17 @@ class NightGameplay(NightReplyGameplay):
         weapon = self.tactical_weapon()
         self.night_target.blockSignals(True)
         self.night_controlled.blockSignals(True)
-        self.night_target.clear()
         self.night_controlled.clear()
+        target_entries = [('Choose a victim...', None)] if weapon == 'blackmagic' else []
         if weapon == 'blackmagic':
-            self.night_target.addItem('Choose a victim...', None)
-            self.night_controlled.addItem('Choose a person...', None)
+            self.night_controlled.addItem('Choose...', None)
         occupants = [self.label_for_body(body) for body, _, _ in self.night_people(clock.location)
                      if body != self.body_id(self.player_name)]
         for name in occupants:
-            self.night_target.addItem(self.display_actor(name), self.body_id(name))
+            target_entries.append((self.display_actor(name), self.body_id(name)))
             if weapon == 'blackmagic':
                 self.night_controlled.addItem(self.display_actor(name), self.body_id(name))
+        self.night_target.set_people(target_entries)
         index = self.night_target.findData(selected)
         if index >= 0:
             self.night_target.setCurrentIndex(index)
@@ -449,13 +469,14 @@ class NightGameplay(NightReplyGameplay):
         self.layout_night_action_buttons()
         needs_target = any(not self.night_action_buttons[kind].isHidden()
                            for kind in ('attack', 'bonus_attack'))
-        self.night_target.setVisible(bool(occupants) and needs_target)
-        self.night_attack_row.setVisible(bool(occupants) and needs_target)
+        self.night_target.setVisible(bool(occupants))
+        self.night_target.set_selection_enabled(enabled and needs_target)
+        self.night_attack_row.setVisible(bool(occupants))
         controls = weapon == 'blackmagic' and not self.night_action_buttons['attack'].isHidden()
         self.night_controlled.setVisible(controls)
         self.night_controlled_label.setVisible(controls)
         self.night_target_label.setVisible(controls)
-        self.update_controlled_attack_choice()
+        self.update_target_action_label()
 
         self.update_night_wait_control()
         self.night_actions_panel.show()
@@ -467,8 +488,7 @@ class NightGameplay(NightReplyGameplay):
         self.night_inventory_button.setText(self.inventory_button.text())
         self.night_inventory_button.setEnabled(self.can_inspect_inventory())
         self.refresh_night_reply_controls()
-        self.night_speech_group.setVisible(
-            not self.night_action_buttons['room_speech'].isHidden() or not self.night_reply_panel.isHidden())
+        self.night_speech_group.show()
         self.resize_night_decisions()
 
     def layout_night_action_buttons(self):
@@ -481,13 +501,17 @@ class NightGameplay(NightReplyGameplay):
                        self.night_action_buttons['end'], self.night_action_buttons['room_speech'],
                        self.night_movement_cancel, self.night_inventory_button):
             available = self.house_hud.width() - 18 if button in (
-                self.night_inventory_button, self.night_action_buttons['room_speech'],
+                self.night_action_buttons['attack'],
                 self.night_action_buttons['end'], self.night_movement_cancel) else half_width
             font = QFont(self.speaker_font)
             font.setPixelSize(12)
-            while font.pixelSize() > 10 and QFontMetrics(font).horizontalAdvance(button.text()) + 18 > available:
+            full_text = button.property('fullActionLabel') or button.text()
+            while font.pixelSize() > 10 and QFontMetrics(font).horizontalAdvance(full_text) + 16 > available:
                 font.setPixelSize(font.pixelSize() - 1)
             button.setFont(font)
+            if button.property('fullActionLabel'):
+                visible = QFontMetrics(font).elidedText(full_text, Qt.ElideMiddle, max(1, available - 16))
+                button.setText(visible.replace('&', '&&'))
         row, column = 0, 0
         for button in buttons:
             span = 2 if button.fontMetrics().horizontalAdvance(button.text()) + 18 > half_width else 1
@@ -498,6 +522,22 @@ class NightGameplay(NightReplyGameplay):
             column += span
             if column == 2:
                 row, column = row + 1, 0
+
+    def update_target_action_label(self, *_):
+        if not hasattr(self, 'night_action_buttons'):
+            return
+        button = self.night_action_buttons['attack']
+        weapon = self.tactical_weapon()
+        target = self.night_target.currentText() if self.night_target.currentData() is not None else ''
+        verb = 'Compel attack on' if weapon == 'blackmagic' else 'Attack'
+        cost = '' if weapon == 'knife' else ' - ' + str(3 if weapon == 'voodoo' else 1 if weapon == 'bare' else 2)
+        label = verb + (' ' + target if target else '') + cost
+        button.setProperty('fullActionLabel', label)
+        button.setText(label.replace('&', '&&'))
+        button.setToolTip(label)
+        button.setAccessibleName(label)
+        self.update_controlled_attack_choice()
+        self.layout_night_action_buttons()
 
     def room_speech_audience(self):
         clock = self.tactical_night

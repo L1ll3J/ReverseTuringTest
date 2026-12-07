@@ -57,7 +57,7 @@ class NightDecisionUITests(unittest.TestCase):
         set_wait_until(w, w.tactical_night.minute + 5)
         self.assertTrue(w.loiter_button.isEnabled())
 
-    def test_spent_stopwatch_attack_hides_unused_target_selector(self):
+    def test_spent_stopwatch_attack_keeps_visible_people_without_target_selection(self):
         self.open_night(initial_count=3, settled=True)
         w = self.window
         w.selected_weapon = self.weapon('stopwatch')
@@ -71,24 +71,27 @@ class NightDecisionUITests(unittest.TestCase):
         self.assertTrue(w.characters['Debra']['alive'])
         self.assertGreater(w.night_target.count(), 0)
         self.assertTrue(w.night_action_buttons['attack'].isHidden())
-        self.assertTrue(w.night_target.isHidden())
+        self.assertFalse(w.night_target.isHidden())
+        self.assertTrue(all(not button.isEnabled() for button in w.night_target.buttons))
         self.assertTrue(w.night_controlled.isHidden())
         self.assertTrue(w.night_target_label.isHidden())
 
-    def test_love_group_action_has_no_unused_target_selector(self):
+    def test_love_group_action_keeps_visible_people_without_target_selection(self):
         self.open_night(initial_count=3, settled=True)
         w = self.window
         w.selected_weapon = self.weapon('love')
         w.tactical_move('Kitchen')
         self.assertFalse(w.night_action_buttons['socialize'].isHidden())
-        self.assertTrue(w.night_target.isHidden())
+        self.assertFalse(w.night_target.isHidden())
+        self.assertTrue(all(not button.isEnabled() for button in w.night_target.buttons))
         w.night_action_buttons['socialize'].click()
         for name in ('Hank', 'Dave'):
             self.assertTrue(any('feel warmly' in record.text for record in w.characters[name]['dispositions']))
-        self.assertTrue(w.night_target.isHidden())
+        self.assertFalse(w.night_target.isHidden())
+        self.assertTrue(all(not button.isEnabled() for button in w.night_target.buttons))
 
     def test_earned_basic_bonus_keeps_a_real_target_selector_after_weapon_is_spent(self):
-        self.test_spent_stopwatch_attack_hides_unused_target_selector()
+        self.test_spent_stopwatch_attack_keeps_visible_people_without_target_selection()
         w = self.window
         w.item_rules._bonus_actions = 1
         w.item_rules._bonus_action_day = w.round_number

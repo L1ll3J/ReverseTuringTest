@@ -25,8 +25,11 @@ class TacticalSidebarLayoutTests(unittest.TestCase):
                 QTest.qWait(10)
                 sidebar = self.window.house_sidebar
                 self.assertLessEqual(sidebar.widget().width(), sidebar.viewport().width() + 1)
-                clock_top = self.window.arrival_clock.mapTo(sidebar.viewport(), QPoint(0, 0)).y()
-                self.assertGreaterEqual(clock_top, 0)
+                clock_viewport = self.window.night_decision_scroll.viewport()
+                self.assertTrue(clock_viewport.isAncestorOf(self.window.arrival_clock))
+                clock_rectangle = self.window.arrival_clock.rect().translated(
+                    self.window.arrival_clock.mapTo(clock_viewport, QPoint()))
+                self.assertTrue(clock_viewport.rect().contains(clock_rectangle))
                 description = self.window.weapon_action_panel.findChild(QLabel, 'actionWeaponDescription')
                 self.assertGreaterEqual(description.height(), description.heightForWidth(description.width()))
                 for button in self.window.night_action_buttons.values():

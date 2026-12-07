@@ -289,6 +289,7 @@ class HouseView(QWidget):
         self.info_room = None
         self.current_location = None
         self.route_preview = ()
+        self.compact_information = False
         self.image_rect = QRectF()
         self.image_transform = QTransform()
         self.buttons = {room_id: RoomButton(room_id, self) for room_id in ROOM_LABELS}
@@ -387,8 +388,27 @@ class HouseView(QWidget):
         else:
             self.route_caption.clear()
             self.route_caption.hide()
+        self._update_navigation_descriptions()
         self._place_info()
         self.update()
+
+    def set_compact_information(self, compact):
+        """Keep inspection readable when its external panel cannot fit."""
+        self.compact_information = bool(compact)
+        self._update_navigation_descriptions()
+
+    def _update_navigation_descriptions(self):
+        for room_id, button in self.navigation_buttons.items():
+            text = ("The lawn outside the house." if room_id == 'outside' else
+                    observation_text(self.observations[room_id], current=room_id == self.current_location))
+            route = canonical_route(self.current_location, room_id) if self.current_location is not None else ()
+            if route:
+                caption = ("You are here." if len(route) == 1 else
+                           "Route: " + " > ".join(NODE_LABELS[node] for node in route))
+                if caption not in text:
+                    text += '\n' + caption
+            button.setAccessibleDescription(text)
+            button.setToolTip(text if self.compact_information else '')
 
     def hideEvent(self, event):
         for button in self.navigation_buttons.values():
