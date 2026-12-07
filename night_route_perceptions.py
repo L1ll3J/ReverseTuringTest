@@ -8,6 +8,7 @@ from night_journeys import FrozenJourney, JourneyJournal
 from night_time import format_night_time
 from night_evidence import NightEvidence
 from night_perceptions import SoundObserver
+from ai_context import ObservationContext
 
 
 def encounter_place(event):
@@ -89,12 +90,13 @@ class NightRoutePerceptions(NightEvidence):
         text = (f'At {time}, you saw {trip.appearance_name} go down the outside steps into the Cellar.'
                 if trip.route[outside_index + 1] == 'cellar' else
                 f'At {time}, you saw {trip.appearance_name} enter the house through the front door.')
-        for observer, mind, _ in self.night_people(None):
-            if observer == trip.body_id:
-                continue
+        waiting = tuple((body, mind, self.perceived_name(body))
+                        for body, mind, _ in self.night_people(None) if body != trip.body_id)
+        for observer, mind, _ in waiting:
             if minute >= self._route_recall_boundaries.get(mind, Fraction(0)):
                 self.remember_night_record(mind, receipt, text, 'eyewitness', body_id=observer,
-                                           display_detail=True, minute=minute)
+                    display_detail=True, minute=minute, observation_context=ObservationContext(
+                        'night', tuple(name for body, _, name in waiting if body != observer)))
                 self._night_known_names.setdefault(mind, {})[trip.body_id] = trip.appearance_name
                 self.observe_night_blood(observer, trip.body_id, int(minute),
                     observer_mind=mind, subject_name=trip.appearance_name)
@@ -106,7 +108,8 @@ class NightRoutePerceptions(NightEvidence):
                 seen_name = self.perceived_name(observer)
                 own_text = f'At {time}, you saw {seen_name} outside the house.'
                 self.remember_night_record(trip.mind_id, receipt + ':waiting:' + observer,
-                    own_text, 'eyewitness', body_id=trip.body_id, display_detail=True)
+                    own_text, 'eyewitness', body_id=trip.body_id, display_detail=True,
+                    observation_context=ObservationContext('night', tuple(name for _, _, name in waiting)))
                 self._night_known_names.setdefault(trip.mind_id, {})[observer] = seen_name
                 self.observe_night_blood(trip.body_id, observer, int(minute),
                     observer_mind=trip.mind_id, subject_name=seen_name)

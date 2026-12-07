@@ -4,7 +4,7 @@ from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from dev_trace import TraceRun, call_with_trace, prompt_fingerprints, source_fingerprint, development_mode
-from ai_context import CharacterContext, DialogueLine, MemoryRecord, PersonPresent, PublicState, SelfIdentity, SpeechProposal
+from ai_context import CharacterContext, DialogueLine, MemoryRecord, ObservationContext, PersonPresent, PublicState, SelfIdentity, SpeechProposal
 from ai_runtime import AIRuntime, AIRequestError
 from dictation import DictationRecorder, DictationError
 from preferences import Preferences
@@ -3599,7 +3599,8 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             self.apply_arrival(event, observed=True, outside=True)
         self.update_arrival_controls()
 
-    def remember_arrival(self, event_id, body_id, text, *, source, speaker_body_id=None, observed_dead_body_id=None):
+    def remember_arrival(self, event_id, body_id, text, *, source, speaker_body_id=None,
+                         observed_dead_body_id=None, observation_context=None):
         """Persist one private perception to the mind present when it occurred."""
         self.ensure_identity_state()
         mind_id = self.identity_state.mind_for_body(body_id)
@@ -3614,11 +3615,13 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
                 self.observe_night_death(observed_dead_body_id)
         else:
             self.mind_data[mind_id]["experiences"].append(
-                MemoryRecord(self.round_number, "experience", text, source))
+                MemoryRecord(self.round_number, "experience", text, source,
+                             observation_context=observation_context))
             self.invalidate_prepared_turn("arrival_memory_added", changed=True)
         self.trace.record("arrival_memory_added", {
             "event_id": event_id, "recipient_body_id": body_id, "recipient_mind_id": mind_id,
-            "source": source, "speaker_body_id": speaker_body_id, "text": text})
+            "source": source, "speaker_body_id": speaker_body_id, "text": text,
+            "observation_context": observation_context})
 
     def remember_room_entry(self, event_id, entrant_body_id, room, time):
         """Project a physical entry to the people who actually encounter it."""
@@ -3637,10 +3640,13 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             # The human's visible arrival history is projected separately.
             if self.identity_state.mind_for_body(observer_body) != self.player_owner_id:
                 self.remember_arrival(entry_key, observer_body,
-                    f"At {time}, you saw {entrant} enter the {room}.", source="eyewitness")
+                    f"At {time}, you saw {entrant} enter the {room}.", source="eyewitness",
+                    observation_context=ObservationContext('night',
+                        tuple(name for body, name in others if body != observer_body)))
             if self.identity_state.mind_for_body(entrant_body_id) != self.player_owner_id:
                 self.remember_arrival(f"{entry_key}:present:{observer_body}", entrant_body_id,
-                    f"At {time}, {person} was already in the {room} when you entered.", source="eyewitness")
+                    f"At {time}, {person} was already in the {room} when you entered.", source="eyewitness",
+                    observation_context=ObservationContext('night', tuple(name for _, name in others)))
 
     def arrival_is_visible(self, room, *, outside=False):
         state = self.night_arrivals
