@@ -96,6 +96,25 @@ class EndNightConfirmationTests(unittest.TestCase):
         self.assertFalse(window.tactical_night.closed)
         self.assertTrue(window.tactical_night.can_perform('attack', weapon_id='knife'))
 
+    def test_usable_item_bonus_attack_at_zero_steps_still_gets_confirmation(self):
+        window = self.opening()
+        wait_until(window, max(event.minute for event in window.night_arrivals.events) + 1)
+        self.exhaust_steps(window)
+        window.item_rules._bonus_actions = 1
+        window.item_rules._bonus_action_day = window.round_number
+        window.refresh_night_actions()
+        self.assertFalse(window.night_action_buttons['attack'].isEnabled())
+        self.assertTrue(window.night_action_buttons['bonus_attack'].isEnabled())
+        window.night_action_buttons['end'].click()
+        page = window.end_night_confirmation_page
+        self.assertIsNotNone(page)
+        self.assertIs(window.overlay_host.current_page, page)
+        self.assertEqual(page.remaining_label.text(), 'An attack is still available.')
+        page.cancel_button.click()
+        self.assertFalse(window.tactical_night.closed)
+        self.assertEqual(window.item_rules.bonus_actions, 1)
+        self.assertTrue(window.night_action_buttons['bonus_attack'].isEnabled())
+
     def test_existing_overlay_is_not_replaced_by_an_underlying_end_request(self):
         window = self.opening()
         window.open_inventory()

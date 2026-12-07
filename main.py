@@ -3160,7 +3160,8 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
                 or not self.tactical_available()):
             return
         usable_attack = (clock.remaining == 0
-            and clock.can_perform('attack', weapon_id=self.tactical_weapon())
+            and (clock.can_perform('attack', weapon_id=self.tactical_weapon())
+                 or bool(self.item_rules.bonus_actions))
             and any(body != self.body_id(self.player_name)
                     for body, _mind, _name in self.night_people(clock.location)))
         if clock.remaining == 0 and not usable_attack:
