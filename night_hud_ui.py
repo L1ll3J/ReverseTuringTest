@@ -1,6 +1,6 @@
 """People and held objects share a compact, keyboard-accessible night HUD."""
 from PyQt5.QtCore import Qt, QSize, pyqtSignal
-from PyQt5.QtGui import QFont, QPixmap, QPainter, QColor
+from PyQt5.QtGui import QFont, QPixmap, QPainter, QColor, QFontMetrics
 from PyQt5.QtWidgets import QWidget, QPushButton, QLabel, QVBoxLayout, QHBoxLayout, QGridLayout, QSizePolicy
 
 
@@ -14,6 +14,14 @@ WEAPON_WHISPERS = {
     'blackmagic': "Someone else's hands.",
     'love': 'Kill them with kindness.',
 }
+
+
+def night_hud_pixel_size(height):
+    if height <= 600:
+        return 12
+    if height <= 800:
+        return 14
+    return max(16, min(28, round(height / 72)))
 
 
 class NightStepMeter(QWidget):
@@ -38,6 +46,37 @@ class NightStepMeter(QWidget):
         for index in range(6):
             painter.fillRect(round(index * (segment + gap)), 3, max(1, round(segment)), 6,
                              QColor('#dedbce' if index < self.remaining else '#30302c'))
+
+
+class InventoryBadgeButton(QPushButton):
+    """The carried-item count is a badge rather than part of the action label."""
+    def __init__(self, parent=None):
+        super().__init__('Inventory', parent)
+        self.count = 0
+
+    def set_count(self, count):
+        self.count = max(0, int(count))
+        self.setAccessibleName(f'Inventory, {self.count} items')
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self.count:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        font = QFont(self.font())
+        font.setPixelSize(max(11, round(font.pixelSize() * 0.7)))
+        painter.setFont(font)
+        metrics = QFontMetrics(font)
+        diameter = max(metrics.height() + 4, metrics.horizontalAdvance(str(self.count)) + 9)
+        label_width = self.fontMetrics().horizontalAdvance(self.text())
+        x = min(self.width() - diameter - 2, (self.width() + label_width) // 2 + 4)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor('#d8d1bc'))
+        painter.drawEllipse(x, 1, diameter, diameter)
+        painter.setPen(QColor('#171711'))
+        painter.drawText(x, 1, diameter, diameter, Qt.AlignCenter, str(self.count))
 
 
 class PersonButton(QPushButton):
@@ -131,22 +170,13 @@ class NightPeoplePicker(QWidget):
         index = len(self._entries)
         self._entries.append((text, data))
         button = PersonButton(text, self)
-        button.setFont(self._font)
         button.setCheckable(True)
-        button.setFixedHeight(self._row_height)
         button.setMinimumWidth(0)
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         button.setCursor(Qt.PointingHandCursor)
         button.setAccessibleName(text)
         button.setToolTip(text)
-        family = self._font.family().replace('"', '')
-        button.setStyleSheet(
-            f'QPushButton {{ font-family:"{family}"; font-size:16px; color:#e5e3dc; '
-            'background:transparent; border:none; border-bottom:1px solid #30302c; padding:7px 32px 7px 12px; text-align:left; } '
-            'QPushButton:enabled:hover { background:#1b1b18; color:white; } '
-            'QPushButton:checked { color:#11110e; background:#dddacf; border-left:3px solid #f3f1e7; } '
-            'QPushButton:focus { border-bottom:2px solid #bab7aa; } '
-            'QPushButton:disabled { color:#a5a39a; background:transparent; border-color:#252521; }')
+        self._style_button(button)
         generation = self._generation
         button.clicked.connect(lambda _checked=False, i=index, token=generation:
                                self._choose(i, token))
@@ -155,6 +185,19 @@ class NightPeoplePicker(QWidget):
         if self._index == -1:
             self.setCurrentIndex(0)
         self._layout_buttons()
+
+    def _style_button(self, button):
+        button.setFont(self._font)
+        button.setFixedHeight(self._row_height)
+        family = self._font.family().replace('"', '')
+        padding = 3 if self._font.pixelSize() < 16 else 7
+        button.setStyleSheet(
+            f'QPushButton {{ font-family:"{family}"; font-size:{self._font.pixelSize()}px; color:#e5e3dc; '
+            f'background:transparent; border:none; border-bottom:1px solid #30302c; padding:{padding}px 32px {padding}px 12px; text-align:left; }} '
+            'QPushButton:enabled:hover { background:#1b1b18; color:white; } '
+            'QPushButton:checked { color:#11110e; background:#dddacf; border-left:3px solid #f3f1e7; } '
+            'QPushButton:focus { border-bottom:2px solid #bab7aa; } '
+            'QPushButton:disabled { color:#a5a39a; background:transparent; border-color:#252521; }')
 
     def set_people(self, entries):
         entries = list(entries)
@@ -211,6 +254,15 @@ class NightPeoplePicker(QWidget):
             self._columns = columns
             self._layout_buttons()
 
+    def set_pixel_size(self, pixels):
+        if self._font.pixelSize() == pixels:
+            return
+        self._font.setPixelSize(pixels)
+        self._row_height = pixels + (14 if pixels < 16 else 24)
+        for button in self.buttons:
+            self._style_button(button)
+        self._layout_buttons()
+
     def _layout_buttons(self):
         visible = [(index, button) for index, button in enumerate(self.buttons)
                    if self.itemData(index) is not None]
@@ -248,8 +300,8 @@ class NightWeaponDisclosure(QWidget):
         layout.setSpacing(8)
         row = QHBoxLayout()
         row.setSpacing(12)
-        icon = QLabel()
-        pix = QPixmap(image_path)
+        icon = self.icon = QLabel()
+        pix = self._pixmap = QPixmap(image_path)
         icon.setPixmap(pix.scaled(48, 48, Qt.KeepAspectRatio, Qt.FastTransformation))
         icon.setFixedSize(48, 48)
         icon.setAccessibleName(weapon['name'])
@@ -302,6 +354,26 @@ class NightWeaponDisclosure(QWidget):
         self.toggle.toggled.connect(self._show_details)
         self.toggle.setChecked(expanded)
         self._show_details(expanded)
+
+    def set_pixel_size(self, pixels):
+        previous = getattr(self, '_body_pixels', 16)
+        if previous == pixels:
+            return
+        title = max(9, round(pixels * 0.7))
+        old_title = getattr(self, '_title_pixels', 12)
+        self._title_pixels = title
+        self.toggle.setStyleSheet(self.toggle.styleSheet().replace(f'font-size:{old_title}px', f'font-size:{title}px'))
+        font = QFont(self.toggle.font())
+        font.setPixelSize(title)
+        self.toggle.setFont(font)
+        self.description.setStyleSheet(self.description.styleSheet().replace(f'font-size:{previous}px', f'font-size:{pixels}px'))
+        self.rules.setStyleSheet(self.rules.styleSheet().replace(f'font-size:{previous - 1}px', f'font-size:{pixels - 1}px'))
+        icon_size = round(pixels * 3)
+        self.icon.setFixedSize(icon_size, icon_size)
+        self.icon.setPixmap(self._pixmap.scaled(icon_size, icon_size, Qt.KeepAspectRatio, Qt.FastTransformation))
+        self.layout().setContentsMargins(0, 4 if pixels < 16 else 8, 0, 4 if pixels < 16 else 8)
+        self._body_pixels = pixels
+        self.updateGeometry()
 
     def _show_details(self, expanded):
         self.details.setVisible(expanded)

@@ -26,7 +26,7 @@ from weapon_aftermath import (WeaponAftermath, NightFacts, OBJECT_NAMES, OBJECT_
                               PUBLIC_FINDING, PRIVATE_FINDING)
 from overlay_host import OverlayHost
 from night_end_ui import EndNightConfirmationPage
-from night_hud_ui import NightWeaponDisclosure, WEAPON_WHISPERS
+from night_hud_ui import NightWeaponDisclosure, WEAPON_WHISPERS, night_hud_pixel_size
 from unlock_ui import UnlockPage, unlock_presentation
 from npc_items import NPCItemState, NPC_ITEM_REGISTRY
 from items import ITEM_CATALOGUE, Inventory, DraftState, InventoryError
@@ -185,7 +185,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             {"id": "bare", "name": "Bare Hands", "desc": "No effect, no gimmick. \n A hardcore killer's weapon of choice.", "image": "icons/weapons/bare.png"},
             {"id": "pen", "name": "Pen", "desc": "Before a kill, write a fake 'last note' your victim will be found with.", "image": "icons/weapons/pen.png"},
             {"id": "knife", "name": "Knife",
-            "desc": "Two attacks without spending steps, each taking 2 minutes. Screams carry through the house; kills leave blood. Cleaning up costs 2 steps.",
+            "desc": "Two attacks without spending steps. Screams carry through the house; kills leave blood. Cleaning up costs 2 steps.",
             "image": "icons/weapons/knife.png"},
 
             {"id": "c4", "name": "C4",
@@ -1931,6 +1931,10 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
                 f'QToolButton {{ font-family: "{font_family}"; font-size: 10px; color: #ddd; '
                 'background: transparent; border: 1px solid #555; padding: 10px; } '
                 'QToolButton:hover, QToolButton:focus { color: white; border-color: white; }')
+        self.overlay_host.close_button.setStyleSheet(
+            f'QToolButton {{ font-family:"{font_family}"; font-size:10px; color:#d99a92; '
+            'background:transparent; border:1px solid #503632; padding:10px; } '
+            'QToolButton:hover, QToolButton:focus { color:#ffe0db; background:#301c1a; border-color:#96645c; }')
 
 
 
@@ -2186,7 +2190,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         recipient_layout.setContentsMargins(0, 0, 0, 0)
         recipient_label = QLabel("Address")
         self.recipient_selector = GameComboBox()
-        self.recipient_selector.addItem("Group", None)
+        self.recipient_selector.addItem("Everyone", None)
         self.recipient_selector.currentIndexChanged.connect(self.update_recipient_controls)
         for widget in (recipient_label, self.recipient_selector):
             widget.setFont(body_font)
@@ -2566,6 +2570,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.position_corner_controls()
 
     def set_action_output_mode(self, compact):
+        self.resize_reading_text(compact)
         if hasattr(self, "conversation_stage"):
             self.conversation_stage.setVisible(not compact and self.phase == "conversation" and not self.game_over)
         visible = not self.message_log.isHidden()
@@ -3300,6 +3305,16 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.position_corner_controls()
         self.resize_weapon_cards()
         self.position_weapon_panel()
+        if hasattr(self, 'message_log'):
+            self.resize_reading_text(self.phase == 'action')
+
+    def resize_reading_text(self, compact):
+        body = readable_body_font()
+        heading = QFont(self.speaker_font)
+        if compact:
+            body.setPixelSize(min(18, night_hud_pixel_size(self.height())))
+            heading.setPixelSize(max(8, min(12, round(body.pixelSize() * 2 / 3))))
+        self.message_log.set_text_fonts(body, heading)
 
     # Weapon-gating logic
     def can_configure_weapon(self, weapon_id, editor=None, night=None):
@@ -4248,7 +4263,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         selected = self.recipient_selector.currentData()
         self.recipient_selector.blockSignals(True)
         self.recipient_selector.clear()
-        self.recipient_selector.addItem("Group", None)
+        self.recipient_selector.addItem("Everyone", None)
         for name, data in self.characters.items():
             if data["alive"] and name != self.player_name:
                 self.recipient_selector.addItem(self.display_actor(name), self.body_id(name))
@@ -4277,7 +4292,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             if count >= 2:
                 hint = f"{name} {count}/{self.direct_replies.limit}"
             if capped:
-                hint += ". Let another suspect speak or choose Group."
+                hint += ". Let another suspect speak or choose Everyone."
         self.recipient_hint.setText(hint)
         self.recipient_hint.setVisible(visible and bool(hint))
         self.say_button.setEnabled(self.phase == "conversation" and not self.game_over
@@ -4688,7 +4703,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         recipient_id = self.recipient_selector.currentData()
         recipient = self.label_for_body(recipient_id) if recipient_id is not None else None
         if recipient_id is not None and not self.characters.get(recipient, {}).get("alive", False):
-            self.secondary_output_area.setText("That suspect is no longer available. Choose Group or a living suspect.")
+            self.secondary_output_area.setText("That suspect is no longer available. Choose Everyone or a living suspect.")
             self.secondary_output_area.show()
             self.refresh_recipient_choices()
             return
@@ -6086,10 +6101,10 @@ class HowToPlayPage(QWidget):
             "discussion. Moving between rooms does not grant more items."
             '\n\n'
             'During discussion\nListen, pass, or interject with your own alibi. When someone directly addresses '
-            'you, reply before passing or calling a vote. Choose To: Group or a living suspect; you can also '
+            'you, reply before passing or calling a vote. Choose To: Everyone or a living suspect; you can also '
             "select a suspect by clicking their name. A direct question gets that suspect's reply. After three "
             'direct replies from the same suspect, another suspect must speak before you can directly ask them '
-            'again. Group remains available. In the message box, Record voice starts the microphone; Stop '
+            'again. Everyone remains available. In the message box, Record voice starts the microphone; Stop '
             'recording transcribes into your draft. You can keep typing, edit the result, or Cancel. Nothing is '
             'spoken until you choose Say. Use Inventory while the conversation is waiting for you. Items do not '
             'send or erase the words you are composing. A banana leaves a friendly impression. Muffle prevents a '

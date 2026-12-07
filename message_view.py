@@ -214,6 +214,37 @@ class MessageLog(QWidget):
         if self._records:
             self._render_grouped_records()
 
+    def set_text_fonts(self, body_font, speaker_font):
+        """Resize existing text while retaining selection and the reading anchor."""
+        if self.body_font == body_font and self.speaker_font == speaker_font:
+            return
+        selection = self.editor.textCursor()
+        anchor, position = selection.anchor(), selection.position()
+        top = self.editor.cursorForPosition(QPoint(0, 0))
+        top_position, top_y = top.position(), self.editor.cursorRect(top).top()
+        follow = self._follow_tail
+        self.body_font, self.speaker_font = QFont(body_font), QFont(speaker_font)
+        self.editor.document().setDefaultFont(self.body_font)
+        self.details_button.setFont(self.body_font)
+        self.latest_button.setFont(self.body_font)
+        pixels = min(14, max(10, self.body_font.pixelSize()))
+        self.details_button.setStyleSheet(f'QPushButton {{ font-family:"{self.body_font.family()}"; font-size:{pixels}px; color:#aaa; background:transparent; border:0; }} QPushButton:hover {{ color:white; }}')
+        if not self._records:
+            return
+        self._render_grouped_records()
+        self._rendering = True
+        try:
+            selection = QTextCursor(self.editor.document())
+            selection.setPosition(anchor)
+            selection.setPosition(position, QTextCursor.KeepAnchor)
+            self.editor.setTextCursor(selection)
+            bar = self.editor.verticalScrollBar()
+            top = QTextCursor(self.editor.document())
+            top.setPosition(top_position)
+            bar.setValue(bar.maximum() if follow else bar.value() + self.editor.cursorRect(top).top() - top_y)
+        finally:
+            self._rendering = False
+
     def toggle_all_details(self):
         self._expand_all_groups = not self._expand_all_groups
         self.details_button.setText('Hide details' if self._expand_all_groups else 'Show all details')
@@ -246,7 +277,7 @@ class MessageLog(QWidget):
                     block.setBottomMargin(4)
                     fmt = QTextCharFormat()
                     font = QFont(self.body_font)
-                    font.setPixelSize(14)
+                    font.setPixelSize(min(14, max(10, self.body_font.pixelSize())))
                     fmt.setFont(font)
                     fmt.setForeground(QColor('#aaaaaa'))
                     fmt.setAnchor(True)

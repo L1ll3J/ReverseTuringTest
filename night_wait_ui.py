@@ -2,7 +2,7 @@
 from PyQt5.QtCore import Qt, QEvent, pyqtSignal
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
-    QWidget, QPushButton, QLabel, QVBoxLayout, QHBoxLayout, QGridLayout, QSizePolicy,
+    QWidget, QPushButton, QLabel, QVBoxLayout, QHBoxLayout, QGridLayout, QSizePolicy, QStackedWidget,
 )
 
 from night_time import EVENING_START, NIGHT_DEADLINE, format_night_time, validate_night_minute
@@ -71,43 +71,72 @@ class NightWaitCapPicker(QWidget):
         self.cap_button.setCheckable(True)
         self.cap_button.setMinimumHeight(36)
         self.cap_button.setMinimumWidth(0)
-        self.cap_button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.cap_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.cap_button.setCursor(Qt.PointingHandCursor)
         self.cap_button.clicked.connect(self._toggle_editor)
         self.cap_button.installEventFilter(self)
-        layout.addWidget(self.cap_button)
+        cap_row = QHBoxLayout()
+        self.cap_label = QLabel("No later than")
+        self.cap_label.setFont(self._font)
+        cap_row.addWidget(self.cap_label)
+        cap_row.addStretch(1)
+        cap_row.addWidget(self.cap_button)
+        layout.addLayout(cap_row)
         self.editor = QWidget()
         editor_layout = QVBoxLayout(self.editor)
         editor_layout.setContentsMargins(0, 0, 0, 0)
         editor_layout.setSpacing(4)
-        heading = QHBoxLayout()
-        heading.setContentsMargins(0, 0, 0, 0)
-        self.back_button = QPushButton('Back')
+        self.back_button = QPushButton('<')
         self.back_button.setFont(self._font)
         self.back_button.setAccessibleName('Previous time selection stage')
+        self.back_button.setToolTip('Previous time selection stage')
         self.back_button.clicked.connect(self.previous_stage)
-        self.back_button.setMaximumWidth(60)
-        self.back_button.setMinimumHeight(30)
-        self.stage_label = QLabel()
-        self.stage_label.setFont(self._font)
-        self.stage_label.setTextFormat(Qt.PlainText)
-        self.stage_label.setStyleSheet(f'font-family:"{family}"; font-size:14px; color:#b7b3a7; background:transparent; border:none;')
-        heading.addWidget(self.stage_label, 1)
-        heading.addWidget(self.back_button)
-        editor_layout.addLayout(heading)
+        back_policy = QSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        back_policy.setRetainSizeWhenHidden(True)
+        self.back_button.setSizePolicy(back_policy)
+        cap_row.addWidget(self.back_button)
+        self.stage_stack = QStackedWidget()
+        self.stage_stack.setObjectName("nightTimeChoiceStack")
+        self.stage_stack.setStyleSheet("QStackedWidget#nightTimeChoiceStack { background:transparent; border:none; }")
+        editor_layout.addWidget(self.stage_stack)
         self._panels = {}
         self._columns = {'hour': 4, 'tens': 3, 'minute': 5}
-        self.hour_buttons = self._make_choices('hour', HOURS, editor_layout)
-        self.tens_buttons = self._make_choices('tens', TENS, editor_layout)
-        self.minute_buttons = self._make_choices('minute', range(10), editor_layout)
+        self.hour_buttons = self._make_choices('hour', HOURS)
+        self.tens_buttons = self._make_choices('tens', TENS)
+        self.minute_buttons = self._make_choices('minute', range(10))
         layout.addWidget(self.editor)
+        policy = self.editor.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.editor.setSizePolicy(policy)
+        self.set_pixel_size(16)
         self._refresh()
+
+    def set_pixel_size(self, pixels):
+        self._font.setPixelSize(pixels)
+        self.cap_label.setFont(self._font)
+        family = self._font.family().replace('"', '')
+        self.cap_label.setStyleSheet(f'font-family:"{family}"; font-size:{pixels}px; color:#aaa79a; background:transparent; border:none;')
+        self.cap_label.setMinimumWidth(0)
+        self.cap_button.setFont(self._font)
+        self.cap_button.setFixedWidth(round(pixels * 5))
+        self.cap_button.setFixedHeight(pixels + (14 if pixels < 16 else 22))
+        self.back_button.setFixedSize(pixels + 12, pixels + (14 if pixels < 16 else 22))
+        for buttons in (self.hour_buttons, self.tens_buttons, self.minute_buttons):
+            for button in buttons.values():
+                button.setFont(self._font)
+                button.setFixedHeight(pixels + (12 if pixels < 16 else 20))
+        self.setStyleSheet(self.styleSheet().replace(f"font-size:{getattr(self, '_pixels', 16)}px", f"font-size:{pixels}px"))
+        old_padding = 3 if getattr(self, '_pixels', 16) < 16 else 7
+        padding = 3 if pixels < 16 else 7
+        self.setStyleSheet(self.styleSheet().replace(f'padding:{old_padding}px 4px', f'padding:{padding}px 4px'))
+        self._pixels = pixels
+        self.editor.setFixedHeight(2 * (pixels + (12 if pixels < 16 else 20)) + 4)
 
     @property
     def stage(self):
         return self._stage
 
-    def _make_choices(self, stage, values, parent_layout):
+    def _make_choices(self, stage, values):
         panel = QWidget()
         grid = QGridLayout(panel)
         grid.setContentsMargins(0, 0, 0, 0)
@@ -129,7 +158,7 @@ class NightWaitCapPicker(QWidget):
             grid.addWidget(button, index // self._columns[stage], index % self._columns[stage])
             buttons[value] = button
         self._panels[stage] = panel
-        parent_layout.addWidget(panel)
+        self.stage_stack.addWidget(panel)
         return buttons
 
     def set_bounds(self, current_minute, deadline_minute):
@@ -250,7 +279,7 @@ class NightWaitCapPicker(QWidget):
     def _refresh(self):
         value = self.requested_minute()
         clock = format_night_time(self._deadline if value is None else value)
-        self.cap_button.setText('No later than ' + clock)
+        self.cap_button.setText(clock)
         self.cap_button.setChecked(self._stage is not None)
         self.cap_button.setEnabled(self._editing_enabled and value is not None)
         self.cap_button.setAccessibleName('No later than ' + clock)
@@ -258,11 +287,13 @@ class NightWaitCapPicker(QWidget):
             + ('Expanded.' if self._stage is not None else 'Collapsed.'))
         self.cap_button.setToolTip('Choose the maximum time to wait. Activity can interrupt it sooner.')
         self.editor.setVisible(self._stage is not None)
-        self.stage_label.setText({'hour': 'Hour', 'tens': 'Minutes: tens', 'minute': 'Minutes: last digit'}.get(self._stage, ''))
+        self.back_button.setVisible(self._stage is not None)
+        self.cap_button.setToolTip({'hour': 'Choose an hour', 'tens': 'Choose the tens of minutes', 'minute': 'Choose the last minute digit'}.get(self._stage, 'Choose the maximum time to wait. Activity can interrupt it sooner.'))
         self.back_button.setEnabled(self._editing_enabled)
         selected = {'hour': self._draft_hour, 'tens': self._draft_tens, 'minute': self._draft_minute}
         for stage, buttons in (('hour', self.hour_buttons), ('tens', self.tens_buttons), ('minute', self.minute_buttons)):
-            self._panels[stage].setVisible(stage == self._stage)
+            if stage == self._stage:
+                self.stage_stack.setCurrentWidget(self._panels[stage])
             for number, button in buttons.items():
                 button.setEnabled(self._editing_enabled and self._possible(stage, number))
                 button.setChecked(number == selected[stage])

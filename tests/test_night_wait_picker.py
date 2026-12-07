@@ -38,7 +38,7 @@ class NightWaitPickerTests(unittest.TestCase):
 
     def test_default_is_the_deadline_without_an_open_editor(self):
         self.assertEqual(self.picker.requested_minute(), 1500)
-        self.assertEqual(self.picker.cap_button.text(), 'No later than 01:00')
+        self.assertEqual(self.picker.cap_button.text(), '01:00')
         self.assertIsNone(self.picker.stage)
         self.assertTrue(self.picker.editor.isHidden())
         self.assertIn('interrupt', self.picker.cap_button.accessibleDescription())
@@ -48,7 +48,7 @@ class NightWaitPickerTests(unittest.TestCase):
         self.picker.hour_buttons[21].click()
         self.assertEqual(self.picker.stage, 'tens')
         self.assertEqual(self.picker.requested_minute(), 1260)
-        self.assertEqual(self.picker.cap_button.text(), 'No later than 21:00')
+        self.assertEqual(self.picker.cap_button.text(), '21:00')
         self.picker.finish_editing()
         self.assertIsNone(self.picker.stage)
         self.assertEqual(self.picker.requested_minute(), 1260)
@@ -70,7 +70,7 @@ class NightWaitPickerTests(unittest.TestCase):
         self.assertTrue(self.picker.hour_buttons[19].isEnabled())
         self.picker.hour_buttons[19].click()
         self.assertEqual(self.picker.requested_minute(), 1178)
-        self.assertEqual(self.picker.cap_button.text(), 'No later than 19:38')
+        self.assertEqual(self.picker.cap_button.text(), '19:38')
         self.assertTrue(self.picker.tens_buttons[30].isEnabled())
         self.picker.tens_buttons[30].click()
         self.assertEqual(self.picker.requested_minute(), 1178)
@@ -99,7 +99,7 @@ class NightWaitPickerTests(unittest.TestCase):
         self.picker.set_bounds(1438, 1500)
         self.choose(0, 0, 5)
         self.assertEqual(self.picker.requested_minute(), 1445)
-        self.assertEqual(self.picker.cap_button.text(), 'No later than 00:05')
+        self.assertEqual(self.picker.cap_button.text(), '00:05')
         self.assertIsNone(self.picker.stage)
 
     def test_deadline_hour_has_only_the_valid_zero_digits(self):
@@ -125,7 +125,7 @@ class NightWaitPickerTests(unittest.TestCase):
         self.assertEqual(self.picker.requested_minute(), 1260)
         self.picker.set_bounds(1263, 1500)
         self.assertEqual(self.picker.requested_minute(), 1264)
-        self.assertEqual(self.picker.cap_button.text(), 'No later than 21:04')
+        self.assertEqual(self.picker.cap_button.text(), '21:04')
 
     def test_reaching_the_deadline_closes_an_open_editor(self):
         self.open()

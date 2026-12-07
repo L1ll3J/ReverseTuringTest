@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QStyle, QStyleOptionButton
 
 import test_night_hud as fixtures
 import test_outdoor_night_world as outdoor
@@ -20,6 +20,18 @@ class PeopleFirstHUDTests(unittest.TestCase):
     enter = fixtures.NightHUDTests.enter
     open_room = fixtures.NightHUDTests.open_room
     opening = outdoor.OutdoorNightWorldTests.opening
+
+    def assert_middle_controls_reachable(self, window):
+        area = window.night_decision_scroll
+        for control in (window.night_controlled, window.night_target,
+                        window.night_action_buttons['attack'], window.weapon_action_panel,
+                        window.night_action_buttons['room_speech'], window.night_inventory_button):
+            if control.isVisible():
+                area.ensureWidgetVisible(control)
+                self.app.processEvents()
+                rect = control.rect().translated(control.mapTo(area.viewport(), QPoint()))
+                self.assertTrue(area.viewport().rect().contains(rect), (rect, area.viewport().rect()))
+        self.assertEqual(area.horizontalScrollBar().maximum(), 0)
 
     def test_people_rows_choose_canonical_target_and_attack_that_person(self):
         w = self.open_room('knife')
@@ -86,6 +98,38 @@ class PeopleFirstHUDTests(unittest.TestCase):
         self.assertTrue(picker.buttons[1].isChecked())
         self.assertIn('#2', picker.buttons[1].text())
 
+    def test_replaced_compact_rows_keep_full_font_contents_after_resize(self):
+        w = self.open_room()
+        picker = NightPeoplePicker(w.interject_input.font())
+        self.addCleanup(picker.deleteLater)
+        picker.show()
+        for pixels in (12, 14):
+            with self.subTest(pixels=pixels):
+                picker.set_pixel_size(pixels)
+                picker.set_people([('Jerry', 'jerry'), ('Dave', 'dave')])
+                picker.set_people([('Hank', 'hank'), ('Debra', 'debra')])
+                # The ordinary refresh does not change an already-current scale.
+                picker.set_pixel_size(pixels)
+                for scale in (pixels, 16, pixels):
+                    picker.set_pixel_size(scale)
+                    picker.resize(260, picker.sizeHint().height())
+                    self.app.processEvents()
+                    for index, button in enumerate(picker.buttons):
+                        picker.setCurrentIndex(index)
+                        button.setFocus(Qt.OtherFocusReason)
+                        for enabled in (True, False):
+                            button.setEnabled(enabled)
+                            self.app.processEvents()
+                            option = QStyleOptionButton()
+                            button.initStyleOption(option)
+                            contents = button.style().subElementRect(
+                                QStyle.SE_PushButtonContents, option, button)
+                            self.assertGreaterEqual(contents.height(), button.fontMetrics().height(),
+                                (scale, enabled, contents, button.fontMetrics().height()))
+                            self.assertEqual(button.font().pixelSize(), scale)
+                        button.setEnabled(True)
+                self.assertEqual(picker.currentData(), 'debra')
+
     def test_spent_weapon_keeps_people_without_an_attack_affordance(self):
         w = self.open_room('bare')
         with patch.object(w, 'enqueue_unlock_celebrations'):
@@ -127,11 +171,15 @@ class PeopleFirstHUDTests(unittest.TestCase):
                 QTest.qWait(20)
                 self.assertEqual((w.width(), w.height()), (width, height))
                 for control in (w.night_target, w.loiter_button, w.night_action_buttons['end']):
+                    if control is w.night_target:
+                        w.night_decision_scroll.ensureWidgetVisible(control)
+                        self.app.processEvents()
                     viewport = (w.night_decision_scroll.viewport() if control is w.night_target
                                 else w.night_time_group)
                     self.assertTrue(viewport.isAncestorOf(control))
                     rectangle = control.rect().translated(control.mapTo(viewport, QPoint()))
                     self.assertTrue(viewport.rect().contains(rectangle), (rectangle, viewport.rect()))
+                self.assert_middle_controls_reachable(w)
                 self.assertEqual(w.night_decision_scroll.verticalScrollBar().maximum(), 0)
 
     def test_expanded_weapon_text_reflows_after_large_small_large_resizes(self):
@@ -210,7 +258,10 @@ class PeopleFirstHUDTests(unittest.TestCase):
             w.resize(width, height)
             self.app.processEvents()
             QTest.qWait(20)
+            self.assert_middle_controls_reachable(w)
             self.assertEqual(w.night_decision_scroll.verticalScrollBar().maximum(), 0)
+            for control in (w.arrival_clock, w.loiter_button, w.night_action_buttons['end']):
+                self.assertTrue(w.house_hud.rect().contains(control.rect().translated(control.mapTo(w.house_hud, QPoint()))))
 
     def test_compact_inspection_keeps_actual_route_in_tooltip_and_accessibility(self):
         w = self.opening()
