@@ -81,7 +81,8 @@ class HouseIntegrationTests(unittest.TestCase):
                 self.assertTrue(self.window.rect().contains(art))
                 self.assertTrue(self.window.rect().contains(side))
                 self.assertIs(view.info_panel.parentWidget(), self.window.house_sidebar_content)
-                self.assertIs(self.window.weapon_action_panel.parentWidget(), self.window.house_sidebar_content)
+                self.assertIs(self.window.weapon_action_panel.parentWidget(), self.window.night_actions_group)
+                self.assertTrue(self.window.night_decision_scroll.isAncestorOf(self.window.weapon_action_panel))
                 self.assertIs(self.window.message_log.parentWidget(), self.window.house_timeline)
                 view.buttons['library'].setFocus()
                 self.app.processEvents()
@@ -248,7 +249,7 @@ class HouseIntegrationTests(unittest.TestCase):
             self.window.build_weapon_action_panel()
             self.app.processEvents()
             description = self.window.weapon_action_panel.findChild(QLabel, "actionWeaponDescription")
-            name = self.window.weapon_action_panel.findChild(QLabel, "actionWeaponName")
+            name = self.window.night_weapon_disclosure.toggle
             self.assertEqual(QFontInfo(description.font()).family(), QFontInfo(main.readable_body_font()).family())
             self.assertGreaterEqual(description.font().pixelSize(), 16)
             self.assertEqual(QFontInfo(name.font()).family(), self.window.pixel_font_family)

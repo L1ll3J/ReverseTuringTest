@@ -99,7 +99,12 @@ class NightSidebarUITests(unittest.TestCase):
                 self.hover('attic')
                 self.assertEqual(w.house_view.route_preview, canonical_route('outside', 'attic'))
                 self.assertTrue(w.house_view.route_caption.isVisible())
-                self.assert_in_sidebar(w.house_view.route_caption)
+                if w.house_sidebar.height() == 0:
+                    route = w.house_view.route_caption.text()
+                    self.assertIn(route, w.house_view.buttons['attic'].toolTip())
+                    self.assertIn(route, w.house_view.buttons['attic'].accessibleDescription())
+                else:
+                    self.assert_in_sidebar(w.house_view.route_caption)
                 self.assert_in_sidebar(w.night_movement_cancel)
                 w.room_buttons['Attic'].click()
                 self.assertEqual(w.night_movement_intents.pending.destination, 'Library')

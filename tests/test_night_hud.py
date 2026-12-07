@@ -55,7 +55,7 @@ class NightHUDTests(unittest.TestCase):
         self.assertTrue(window.house_timeline.isAncestorOf(window.message_log))
         self.assertTrue(window.night_speech_group.isAncestorOf(window.night_action_buttons['room_speech']))
         self.assertTrue(window.night_actions_group.isAncestorOf(window.night_action_buttons['attack']))
-        self.assertTrue(window.night_actions_group.isAncestorOf(window.night_inventory_button))
+        self.assertTrue(window.night_speech_group.isAncestorOf(window.night_inventory_button))
         self.assertTrue(window.night_time_group.isAncestorOf(window.loiter_button))
         self.assertTrue(window.night_time_group.isAncestorOf(window.night_action_buttons['end']))
         left = window.message_log.mapTo(window, QPoint()).x() + window.message_log.width()
@@ -138,13 +138,17 @@ class NightHUDTests(unittest.TestCase):
             QTest.qWait(20)
             self.assertEqual([control.mapTo(window, QPoint()) for control in controls], before)
 
-    def test_spent_attack_removes_its_target_but_keeps_other_groups(self):
+    def test_spent_attack_keeps_people_visible_without_an_attack_choice(self):
         window = self.open_room()
         with patch.object(window, 'enqueue_unlock_celebrations'):
             window.night_action_buttons['attack'].click()
+        self.assertTrue(window.night_inventory_button.isVisible())
+        window.tactical_move('Library')
         self.app.processEvents()
         self.assertTrue(window.night_action_buttons['attack'].isHidden())
-        self.assertTrue(window.night_target.isHidden())
+        self.assertFalse(window.night_target.isHidden())
+        self.assertEqual(window.night_target.currentData(), window.body_id('Debra'))
+        self.assertTrue(all(not button.isEnabled() for button in window.night_target.buttons))
         self.assertTrue(window.night_inventory_button.isVisible())
         self.assertTrue(window.night_action_buttons['end'].isVisible())
         self.assert_controls_fit(1280, 720)
@@ -155,18 +159,33 @@ class NightHUDTests(unittest.TestCase):
                              for label in window.house_hud.findChildren(QLabel)))
         target = window.night_target
         attack = window.night_action_buttons['attack']
-        self.assertEqual(target.mapTo(window, QPoint()).y(), attack.mapTo(window, QPoint()).y())
-        self.assertGreaterEqual(window.night_inventory_button.width(), window.house_hud.width() - 2)
+        self.assertLessEqual(target.mapTo(window, QPoint()).y() + target.height(),
+                             attack.mapTo(window, QPoint()).y())
+        speech = window.night_action_buttons['room_speech']
+        self.assertEqual(speech.mapTo(window, QPoint()).y(), window.night_inventory_button.mapTo(window, QPoint()).y())
+        self.assertLessEqual(speech.mapTo(window, QPoint()).x() + speech.width(),
+                             window.night_inventory_button.mapTo(window, QPoint()).x())
         description = window.weapon_action_panel.findChild(QLabel, 'actionWeaponDescription')
         self.assertGreaterEqual(description.height(), description.heightForWidth(description.width()))
         self.assertEqual(window.house_sidebar.verticalScrollBar().maximum(), 0)
         self.assert_controls_fit(800, 600)
         description = window.weapon_action_panel.findChild(QLabel, 'actionWeaponDescription')
-        self.assertTrue(description.isHidden())
-        card = description.parentWidget()
-        self.assertIn('Cleanup: 2 steps.', card.accessibleDescription())
-        self.assertIn('Cleaning up costs 2 steps.', card.toolTip())
-        self.assertEqual(window.house_sidebar.verticalScrollBar().maximum(), 0)
+        self.assertFalse(description.isHidden())
+        self.assertEqual(description.text(), 'Loud. Leaves blood.')
+        card = window.night_weapon_disclosure
+        self.assertTrue(card.details.isHidden())
+        self.assertEqual(card.accessibleDescription(), window.NIGHT_WEAPON_DESCRIPTIONS['knife'])
+        card.toggle.click()
+        self.app.processEvents()
+        self.assertFalse(card.details.isHidden())
+        self.assertEqual(card.rules.text(), window.NIGHT_WEAPON_DESCRIPTIONS['knife'])
+        self.assertIsNone(window.overlay_host.current_page)
+        card.toggle.click()
+        self.app.processEvents()
+        self.assertEqual(window.house_sidebar.height(), 0)
+        for button in window.house_view.buttons.values():
+            self.assertTrue(button.accessibleDescription())
+            self.assertEqual(button.toolTip(), button.accessibleDescription())
 
 
 if __name__ == '__main__':

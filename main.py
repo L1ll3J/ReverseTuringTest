@@ -26,6 +26,7 @@ from weapon_aftermath import (WeaponAftermath, NightFacts, OBJECT_NAMES, OBJECT_
                               PUBLIC_FINDING, PRIVATE_FINDING)
 from overlay_host import OverlayHost
 from night_end_ui import EndNightConfirmationPage
+from night_hud_ui import NightWeaponDisclosure, WEAPON_WHISPERS
 from unlock_ui import UnlockPage, unlock_presentation
 from npc_items import NPCItemState, NPC_ITEM_REGISTRY
 from items import ITEM_CATALOGUE, Inventory, DraftState, InventoryError
@@ -310,6 +311,9 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.help_page = None
         self.pending_room_action = None
         self.end_night_confirmation_page = None
+        self.night_weapon_disclosure = None
+        self._weapon_disclosure_id = None
+        self._weapon_disclosure_expanded = False
         self.run_weapons = ()
         self.run_item_pool = ()
         self.progress_sequence = 0
@@ -3207,6 +3211,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             w = item.widget()
             if w:
                 w.setParent(None)
+                w.deleteLater()
 
         # guard
         wpn = getattr(self, "selected_weapon", None)
@@ -3216,121 +3221,35 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
 
         self.weapon_action_panel.show()
 
-        compact = self._weapon_panel_compact = self.height() < 900
-        tiny = self._weapon_panel_tiny = self.height() < 650
-        card_w = min(280, self.house_hud.width() - 8) if compact else 260
-        self._weapon_panel_width = card_w
-        card_h, icon_sz = (56, 32) if tiny else (116, 32) if compact else (270, 120)
-        self.weapon_action_panel.setFixedHeight(card_h)
-
-        # --- Card ---
-        card = QFrame(self.weapon_action_panel)
-        card.setFixedSize(QSize(card_w, card_h))
-        card.setCursor(Qt.PointingHandCursor)
-        interactive = wpn["id"] in ("pen", "blackmagic", "c4") and not (
-            wpn["id"] == "c4" and self.c4_cooldown_nights > 0
-        )
-
-        # Passive weapons: no hover effect or pointer
-        if not interactive:
-            card.setCursor(Qt.ArrowCursor)
-
-        card.setStyleSheet(f"""
-            QFrame {{
-                border: 1px solid #555;
-                border-radius: 16px;
-                background-color: rgba(255,255,255,0.04);
-            }}
-            {'QFrame:hover { background-color: rgba(255,255,255,0.10); border-color: #777; }' if interactive else ''}
-        """)
-
-        v = QVBoxLayout(card)
-        v.setContentsMargins(10, 10, 10, 10)
-        v.setSpacing(8)
-        if compact:
-            row = QHBoxLayout()
-            row.setSpacing(10)
-            v.addLayout(row)
-            text_layout = QVBoxLayout()
-            text_layout.setSpacing(5)
-        else:
-            text_layout = v
-
-        # Image
-        img = QLabel(card)
-        img.setAlignment(Qt.AlignCenter)
-        img.setStyleSheet("border:none;background:transparent;")
-        pix = QPixmap(resource_path(wpn.get("image", "")))
-        if pix.isNull():
-            ph = QPixmap(icon_sz, icon_sz); ph.fill(Qt.transparent); pix = ph
-        img.setPixmap(pix.scaled(icon_sz, icon_sz, Qt.KeepAspectRatio, Qt.FastTransformation))
-        img.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        if compact:
-            row.addWidget(img, alignment=Qt.AlignVCenter)
-            row.addLayout(text_layout, 1)
-        else:
-            v.addWidget(img, alignment=Qt.AlignHCenter)
-
-        # Name
-        name = QLabel(wpn["name"], card)
-        name.setObjectName("actionWeaponName")
-        name.setAlignment(Qt.AlignLeft if compact else Qt.AlignHCenter)
-        name.setWordWrap(True)
-        name.setStyleSheet(f"font-size:{12 if compact else 18}px;font-weight:600;color:white;border:none;background:transparent;")
-        name.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        text_layout.addWidget(name)
-
-        # Description (depends on weapon)
-        if wpn["id"] == "pen":
-            desc_text = "Write note."
-        elif wpn["id"] == "blackmagic":
-            desc_text = "Choose victims."
-        elif wpn["id"] == "knife":
-            desc_text = ("Bloodied. Choose another room." if self.knife_used_bloodlust
-                         else "Kill, then clean up or push on.")
-        elif wpn["id"] == "c4":
-            desc_text = "Plant here, move, then detonate." if self.c4_cooldown_nights == 0 else f"On Cooldown. \n (that stuff aint cheap)"
-        else:
-            desc_text = "Choose an action below. Moving costs 1 step."
-
-        if self.tactical_night is not None:
-            desc_text = self.NIGHT_WEAPON_HINTS[wpn["id"]]
-            card.setToolTip(self.NIGHT_WEAPON_DESCRIPTIONS[wpn["id"]])
-        desc = QLabel(desc_text, card)
-        desc.setObjectName("actionWeaponDescription")
-        description_font = readable_body_font()
-        desc.setFont(description_font)
-        desc.setWordWrap(True)
-        desc.setAlignment((Qt.AlignLeft if compact else Qt.AlignHCenter) | Qt.AlignTop)
-        description_color = "#EF5350" if wpn["id"] == "knife" and self.knife_used_bloodlust else "#A0A0A0"
-        desc.setStyleSheet(f'font-family: "{description_font.family()}"; font-size:{16 if compact else 18}px; '
-                          f'color:{description_color};border:none;background:transparent;')
-        desc.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        text_layout.addWidget(desc, stretch=1)
-        desc.setVisible(not tiny)
-        card.setAccessibleName(wpn["name"])
-        card.setAccessibleDescription(desc_text)
-
-        # Click behavior
-        def on_card_click(_evt=None):
-            if self.tactical_night is not None and wpn["id"] not in ("pen", "blackmagic"):
+        weapon_id = wpn['id']
+        previous_id = getattr(self, '_weapon_disclosure_id', None)
+        expanded = (previous_id == weapon_id and getattr(self, '_weapon_disclosure_expanded', False))
+        self._weapon_disclosure_expanded = expanded
+        description = WEAPON_WHISPERS[weapon_id]
+        if weapon_id == 'knife' and self.knife_used_bloodlust:
+            description = 'Blood on your hands.'
+        elif weapon_id == 'c4' and self.c4_cooldown_nights:
+            description = 'Out of stock tonight.'
+        rules = self.NIGHT_WEAPON_DESCRIPTIONS[weapon_id]
+        if weapon_id == 'c4' and self.c4_cooldown_nights:
+            rules = 'C4 is cooling down tonight. You can use your bare hands. ' + rules
+        self.weapon_action_panel.setMinimumHeight(0)
+        self.weapon_action_panel.setMaximumHeight(16777215)
+        card = NightWeaponDisclosure(wpn, description, rules, title_font=self.speaker_font,
+            body_font=readable_body_font(), image_path=resource_path(wpn.get('image', '')),
+            prepare=self.open_pen_editor if weapon_id == 'pen' else None, expanded=expanded)
+        self._weapon_disclosure_id = weapon_id
+        self.night_weapon_disclosure = card
+        def expanded_changed(value):
+            if (self.night_weapon_disclosure is not card or self.phase != 'action'
+                    or (self.selected_weapon or {}).get('id') != weapon_id):
                 return
-            if not interactive:
-                return
-            if wpn["id"] == "pen":
-                self.open_pen_editor()
-            elif wpn["id"] == "blackmagic":
-                if self.tactical_night is not None:
-                    self.night_controlled.setFocus(Qt.MouseFocusReason)
-                else:
-                    self.open_blackmagic_dialog()
-            elif wpn["id"] == "c4":
-                self.open_c4_dialog()
-
-        card.mousePressEvent = on_card_click
-
-        # mount
-        lay.addWidget(card, alignment=Qt.AlignTop)
+            self._weapon_disclosure_expanded = value
+            if value and weapon_id == 'blackmagic' and hasattr(self, 'night_controlled'):
+                self.night_controlled.setFocus(Qt.MouseFocusReason)
+            self.schedule_night_decision_layout()
+        card.toggle.toggled.connect(expanded_changed)
+        lay.addWidget(card)
 
         # mandatory gating
         self.apply_weapon_gating()
@@ -3346,12 +3265,6 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.house_hud.set_preferred_width(max(260 if self.width() < 1000 else 300,
                                               min(360, int(self.width() * 0.17))))
         self.house_timeline.set_preferred_width(max(200, min(420, int(self.width() * 0.20))))
-        compact = self.height() < 900
-        card_width = min(280, self.house_hud.width() - 8) if compact else 260
-        if self.phase == "action" and (compact != getattr(self, "_weapon_panel_compact", compact)
-                                      or (self.height() < 650) != getattr(self, "_weapon_panel_tiny", self.height() < 650)
-                                      or card_width != getattr(self, "_weapon_panel_width", card_width)):
-            self.build_weapon_action_panel()
         if hasattr(self, 'night_decision_scroll'):
             self.resize_night_decisions()
         height = max(1, self.room_buttons_widget.contentsRect().height() - 16)

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QFrame
+from PyQt5.QtWidgets import QApplication
 
 import test_item_integration as fixtures
 import test_night_arrivals_integration as arrivals
@@ -67,11 +67,13 @@ class NightControlTests(unittest.TestCase):
         # The legacy remote-target editor is no longer the tactical interaction.
         with patch.object(w, 'open_blackmagic_dialog') as legacy:
             w.build_weapon_action_panel()
-            card = w.weapon_action_panel.findChild(QFrame)
+            card = w.night_weapon_disclosure
             with patch.object(w.night_controlled, 'setFocus', wraps=w.night_controlled.setFocus) as focus:
-                QTest.mouseClick(card, Qt.LeftButton, pos=card.rect().center())
+                QTest.mouseClick(card.toggle, Qt.LeftButton, pos=card.toggle.rect().center())
             legacy.assert_not_called()
             focus.assert_called_once_with(Qt.MouseFocusReason)
+            self.assertFalse(card.details.isHidden())
+            self.assertIsNone(w.overlay_host.current_page)
 
     def test_only_actual_closed_rooms_get_tape_and_status_survives_busy_controls(self):
         self.open_night(initial_count=3)
