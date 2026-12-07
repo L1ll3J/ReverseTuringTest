@@ -8,7 +8,7 @@ from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QScr
 from ai_context import MemoryRecord
 from game_rules import NightMemoryView
 from item_ui import GameComboBox
-from night_hud_ui import NightPeoplePicker, NightStepMeter, InventoryBadgeButton, NightWeaponDisclosure, WEAPON_WHISPERS
+from night_hud_ui import NightPeoplePicker, NightStepMeter, InventoryBadgeButton, NightWeaponDisclosure, WEAPON_WHISPERS, night_hud_pixel_size
 from night_wait_ui import NightWaitCapPicker
 from room_speech_ui import MAX_ROOM_SPEECH, RoomSpeechPage
 from tactical_night import TacticalNight
@@ -139,7 +139,7 @@ class NightGameplay(NightReplyGameplay):
         if self.phase != 'action' or not hasattr(self, 'night_decision_scroll'):
             return
         height = self.house_hud.height()
-        self._night_control_pixels = max(16, min(28, round(self.height() / 72)))
+        self._night_control_pixels = night_hud_pixel_size(self.height())
         self.layout_night_action_buttons()
         self.night_decision_layout.activate()
         body_font = QFont(self.interject_input.font())
@@ -324,9 +324,9 @@ class NightGameplay(NightReplyGameplay):
                 buttons.addWidget(button, buttons.count(), 0, 1, 2)
         self.style_night_action_button(self.night_inventory_button)
         utility_layout.addWidget(self.night_inventory_button, 1)
-        self.style_night_action_button(self.loiter_button, '#e2d7ba', primary=True, tone='time')
+        self.style_night_action_button(self.loiter_button, '#eee', primary=True, tone='time')
         self.loiter_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.style_night_action_button(self.night_action_buttons['end'], '#dfbd83', primary=True, tone='end')
+        self.style_night_action_button(self.night_action_buttons['end'], '#eee', primary=True, tone='end')
         self.night_controlled.currentIndexChanged.connect(self.update_controlled_attack_choice)
         self.night_target.currentIndexChanged.connect(self.update_target_action_label)
         self.night_decision_layout.addWidget(self.night_actions_panel)
@@ -353,12 +353,12 @@ class NightGameplay(NightReplyGameplay):
         button.setCursor(Qt.PointingHandCursor)
         surface = 'background:#20100f; border:1px solid #603c39;' if primary else 'background:transparent; border:none;'
         if primary and tone == 'time':
-            surface = 'background:#19180f; border:1px solid #514b35;'
+            surface = 'background:#171717; border:1px solid #444;'
         elif primary and tone == 'end':
-            surface = 'background:#242016; border:1px solid #8b754d;'
+            surface = 'background:#242424; border:1px solid #888;'
         button.setStyleSheet(
             f'QPushButton {{ font-family:"{family}"; color:{color}; '
-            f'{surface} padding:7px 8px; }} '
+            f'{surface} padding:3px 8px; }} '
             f'QPushButton:enabled:hover, QPushButton:focus {{ color:white; background:#20201c; }} '
             'QPushButton:pressed { background:#292929; } '
             'QPushButton:disabled { color:#626262; background:#0a0a0a; border-color:#202020; }')
@@ -550,7 +550,7 @@ class NightGameplay(NightReplyGameplay):
             font = QFont(self.interject_input.font())
             pixels = getattr(self, '_night_control_pixels', 16)
             font.setPixelSize(pixels)
-            button.setMinimumHeight(pixels + (30 if button in (self.loiter_button, self.night_action_buttons['end']) else 24))
+            button.setMinimumHeight(pixels + ((18 if pixels < 16 else 30) if button in (self.loiter_button, self.night_action_buttons['end']) else (14 if pixels < 16 else 24)))
             full_text = button.property('fullActionLabel') or button.text()
             while font.pixelSize() > 14 and QFontMetrics(font).horizontalAdvance(full_text) + 16 > available:
                 font.setPixelSize(font.pixelSize() - 1)
@@ -604,7 +604,7 @@ class NightGameplay(NightReplyGameplay):
                  room, self.body_id(self.player_name),
                  tuple((body, self.identity_state.mind_for_body(body)) for body in audience))
         body_font = QFont(self.message_log.body_font)
-        body_font.setPixelSize(max(16, min(28, round(self.height() / 72))))
+        body_font.setPixelSize(night_hud_pixel_size(self.height()))
         page = RoomSpeechPage(room or "Outside", tuple(self.display_label(body) for body in audience),
                               body_font=body_font, title_font=self.speaker_font,
                               recipients=tuple((body, self.display_label(body)) for body in audience))

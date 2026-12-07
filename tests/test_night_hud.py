@@ -53,7 +53,7 @@ class NightHUDTests(unittest.TestCase):
                 self.assertTrue(viewport.rect().contains(rectangle), (rectangle, viewport.rect()))
                 if hasattr(control, 'text'):
                     self.assertLessEqual(control.fontMetrics().horizontalAdvance(control.text()), control.width() - 16)
-        if height >= 720:
+        if height >= 600:
             self.assertEqual(window.night_decision_scroll.verticalScrollBar().maximum(), 0)
 
     def test_grouped_dock_is_on_the_right_and_log_uses_the_left(self):
@@ -177,7 +177,8 @@ class NightHUDTests(unittest.TestCase):
                              window.night_inventory_button.mapTo(window, QPoint()).x())
         description = window.weapon_action_panel.findChild(QLabel, 'actionWeaponDescription')
         self.assertGreaterEqual(description.height(), description.heightForWidth(description.width()))
-        self.assertEqual(window.house_sidebar.verticalScrollBar().maximum(), 0)
+        if window.house_sidebar.height() > 0:
+            self.assertEqual(window.house_sidebar.verticalScrollBar().maximum(), 0)
         self.assert_controls_fit(800, 600)
         description = window.weapon_action_panel.findChild(QLabel, 'actionWeaponDescription')
         self.assertFalse(description.isHidden())

@@ -88,18 +88,18 @@ class HUDSpaceTests(unittest.TestCase):
                 self.assertEqual(geometry(), before)
                 self.assertEqual(picker.cap_label.text(), 'No later than')
                 self.assertEqual(picker.cap_button.text(), '01:00')
-                self.assertGreaterEqual(w.loiter_button.height(), 46)
-                self.assertGreaterEqual(w.night_action_buttons['end'].height(), 46)
+                self.assertGreaterEqual(w.loiter_button.height(), 30 if size[1] <= 800 else 46)
+                self.assertGreaterEqual(w.night_action_buttons['end'].height(), 30 if size[1] <= 800 else 46)
 
     def test_interactive_type_scales_and_inventory_count_is_not_a_label_suffix(self):
         w = self.opening()
         sizes = []
-        for size in ((1920, 1080), (2560, 1440), (3840, 2160)):
+        for size in ((800, 600), (1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)):
             self.settle(*size)
             sizes.append(w.night_target.buttons[0].font().pixelSize())
             self.assertGreaterEqual(w.night_action_buttons['room_speech'].font().pixelSize(), sizes[-1])
             self.assertGreaterEqual(w.night_wait_picker.cap_button.font().pixelSize(), sizes[-1])
-        self.assertEqual(sizes, [16, 20, 28])
+        self.assertEqual(sizes, [12, 14, 16, 20, 28])
         w.night_inventory_button.set_count(7)
         self.assertEqual(w.night_inventory_button.text(), 'Inventory')
         self.assertEqual(w.night_inventory_button.accessibleName(), 'Inventory, 7 items')

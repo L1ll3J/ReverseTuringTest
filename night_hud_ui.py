@@ -16,6 +16,14 @@ WEAPON_WHISPERS = {
 }
 
 
+def night_hud_pixel_size(height):
+    if height <= 600:
+        return 12
+    if height <= 800:
+        return 14
+    return max(16, min(28, round(height / 72)))
+
+
 class NightStepMeter(QWidget):
     """Six quiet segments show the remaining nightly action budget."""
     def __init__(self, parent=None):
@@ -246,10 +254,13 @@ class NightPeoplePicker(QWidget):
         if self._font.pixelSize() == pixels:
             return
         self._font.setPixelSize(pixels)
-        self._row_height = pixels + 24
+        self._row_height = pixels + (14 if pixels < 16 else 24)
         for button in self.buttons:
             button.setFont(self._font)
-            button.setStyleSheet(button.styleSheet().replace(f'font-size:{getattr(self, "_last_pixels", 16)}px', f'font-size:{pixels}px'))
+            old_pixels = getattr(self, '_last_pixels', 16)
+            old_padding = 3 if old_pixels < 16 else 7
+            padding = 3 if pixels < 16 else 7
+            button.setStyleSheet(button.styleSheet().replace(f'font-size:{old_pixels}px', f'font-size:{pixels}px').replace(f'padding:{old_padding}px 32px', f'padding:{padding}px 32px'))
             button.setFixedHeight(self._row_height)
         self._last_pixels = pixels
         self._layout_buttons()
@@ -350,8 +361,9 @@ class NightWeaponDisclosure(QWidget):
         previous = getattr(self, '_body_pixels', 16)
         if previous == pixels:
             return
-        title = max(12, round(pixels * 0.7))
-        old_title = max(12, round(previous * 0.7))
+        title = max(9, round(pixels * 0.7))
+        old_title = getattr(self, '_title_pixels', 12)
+        self._title_pixels = title
         self.toggle.setStyleSheet(self.toggle.styleSheet().replace(f'font-size:{old_title}px', f'font-size:{title}px'))
         font = QFont(self.toggle.font())
         font.setPixelSize(title)
@@ -361,6 +373,7 @@ class NightWeaponDisclosure(QWidget):
         icon_size = round(pixels * 3)
         self.icon.setFixedSize(icon_size, icon_size)
         self.icon.setPixmap(self._pixmap.scaled(icon_size, icon_size, Qt.KeepAspectRatio, Qt.FastTransformation))
+        self.layout().setContentsMargins(0, 4 if pixels < 16 else 8, 0, 4 if pixels < 16 else 8)
         self._body_pixels = pixels
         self.updateGeometry()
 

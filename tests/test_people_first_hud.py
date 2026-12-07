@@ -21,6 +21,18 @@ class PeopleFirstHUDTests(unittest.TestCase):
     open_room = fixtures.NightHUDTests.open_room
     opening = outdoor.OutdoorNightWorldTests.opening
 
+    def assert_middle_controls_reachable(self, window):
+        area = window.night_decision_scroll
+        for control in (window.night_controlled, window.night_target,
+                        window.night_action_buttons['attack'], window.weapon_action_panel,
+                        window.night_action_buttons['room_speech'], window.night_inventory_button):
+            if control.isVisible():
+                area.ensureWidgetVisible(control)
+                self.app.processEvents()
+                rect = control.rect().translated(control.mapTo(area.viewport(), QPoint()))
+                self.assertTrue(area.viewport().rect().contains(rect), (rect, area.viewport().rect()))
+        self.assertEqual(area.horizontalScrollBar().maximum(), 0)
+
     def test_people_rows_choose_canonical_target_and_attack_that_person(self):
         w = self.open_room('knife')
         picker = w.night_target
@@ -127,11 +139,15 @@ class PeopleFirstHUDTests(unittest.TestCase):
                 QTest.qWait(20)
                 self.assertEqual((w.width(), w.height()), (width, height))
                 for control in (w.night_target, w.loiter_button, w.night_action_buttons['end']):
+                    if control is w.night_target:
+                        w.night_decision_scroll.ensureWidgetVisible(control)
+                        self.app.processEvents()
                     viewport = (w.night_decision_scroll.viewport() if control is w.night_target
                                 else w.night_time_group)
                     self.assertTrue(viewport.isAncestorOf(control))
                     rectangle = control.rect().translated(control.mapTo(viewport, QPoint()))
                     self.assertTrue(viewport.rect().contains(rectangle), (rectangle, viewport.rect()))
+                self.assert_middle_controls_reachable(w)
                 self.assertEqual(w.night_decision_scroll.verticalScrollBar().maximum(), 0)
 
     def test_expanded_weapon_text_reflows_after_large_small_large_resizes(self):
@@ -210,7 +226,10 @@ class PeopleFirstHUDTests(unittest.TestCase):
             w.resize(width, height)
             self.app.processEvents()
             QTest.qWait(20)
+            self.assert_middle_controls_reachable(w)
             self.assertEqual(w.night_decision_scroll.verticalScrollBar().maximum(), 0)
+            for control in (w.arrival_clock, w.loiter_button, w.night_action_buttons['end']):
+                self.assertTrue(w.house_hud.rect().contains(control.rect().translated(control.mapTo(w.house_hud, QPoint()))))
 
     def test_compact_inspection_keeps_actual_route_in_tooltip_and_accessibility(self):
         w = self.opening()

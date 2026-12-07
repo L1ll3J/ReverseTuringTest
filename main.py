@@ -26,7 +26,7 @@ from weapon_aftermath import (WeaponAftermath, NightFacts, OBJECT_NAMES, OBJECT_
                               PUBLIC_FINDING, PRIVATE_FINDING)
 from overlay_host import OverlayHost
 from night_end_ui import EndNightConfirmationPage
-from night_hud_ui import NightWeaponDisclosure, WEAPON_WHISPERS
+from night_hud_ui import NightWeaponDisclosure, WEAPON_WHISPERS, night_hud_pixel_size
 from unlock_ui import UnlockPage, unlock_presentation
 from npc_items import NPCItemState, NPC_ITEM_REGISTRY
 from items import ITEM_CATALOGUE, Inventory, DraftState, InventoryError
@@ -2570,6 +2570,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.position_corner_controls()
 
     def set_action_output_mode(self, compact):
+        self.resize_reading_text(compact)
         if hasattr(self, "conversation_stage"):
             self.conversation_stage.setVisible(not compact and self.phase == "conversation" and not self.game_over)
         visible = not self.message_log.isHidden()
@@ -3304,6 +3305,16 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         self.position_corner_controls()
         self.resize_weapon_cards()
         self.position_weapon_panel()
+        if hasattr(self, 'message_log'):
+            self.resize_reading_text(self.phase == 'action')
+
+    def resize_reading_text(self, compact):
+        body = readable_body_font()
+        heading = QFont(self.speaker_font)
+        if compact:
+            body.setPixelSize(min(18, night_hud_pixel_size(self.height())))
+            heading.setPixelSize(max(8, min(12, round(body.pixelSize() * 2 / 3))))
+        self.message_log.set_text_fonts(body, heading)
 
     # Weapon-gating logic
     def can_configure_weapon(self, weapon_id, editor=None, night=None):

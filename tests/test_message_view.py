@@ -50,6 +50,30 @@ class MessageViewTests(unittest.TestCase):
         self.app.processEvents()
         self.assertGreater(self.editor.verticalScrollBar().maximum(), 0)
 
+    def test_resizing_text_preserves_selection_reading_anchor_and_records(self):
+        self.fill()
+        bar = self.editor.verticalScrollBar()
+        bar.setValue(bar.maximum() // 2)
+        before = self.view.records
+        cursor = self.editor.cursorForPosition(self.editor.viewport().rect().center())
+        cursor.movePosition(QTextCursor.NextWord, QTextCursor.KeepAnchor)
+        self.editor.setTextCursor(cursor)
+        selected = cursor.selectedText()
+        body, heading = QFont(self.view.body_font), QFont(self.view.speaker_font)
+        body.setPixelSize(12)
+        heading.setPixelSize(8)
+        self.view.set_text_fonts(body, heading)
+        self.app.processEvents()
+        self.assertEqual(self.editor.textCursor().selectedText(), selected)
+        self.assertEqual(self.view.records, before)
+        self.assertFalse(self.view._follow_tail)
+        self.assertGreater(bar.value(), 0)
+        self.assertEqual(self.editor.document().find('A witness account.').charFormat().font().pixelSize(), 12)
+        self.view.jump_to_latest()
+        body.setPixelSize(18)
+        self.view.set_text_fonts(body, heading)
+        self.assertEqual(bar.value(), bar.maximum())
+
     def test_recipient_is_literal_frozen_header_metadata_and_not_a_speaker_anchor(self):
         def header(record):
             fmt = QTextCharFormat()

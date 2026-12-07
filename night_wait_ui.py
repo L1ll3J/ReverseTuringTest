@@ -119,15 +119,18 @@ class NightWaitCapPicker(QWidget):
         self.cap_label.setMinimumWidth(0)
         self.cap_button.setFont(self._font)
         self.cap_button.setFixedWidth(round(pixels * 5))
-        self.cap_button.setFixedHeight(pixels + 22)
-        self.back_button.setFixedSize(pixels + 16, pixels + 22)
+        self.cap_button.setFixedHeight(pixels + (14 if pixels < 16 else 22))
+        self.back_button.setFixedSize(pixels + 12, pixels + (14 if pixels < 16 else 22))
         for buttons in (self.hour_buttons, self.tens_buttons, self.minute_buttons):
             for button in buttons.values():
                 button.setFont(self._font)
-                button.setFixedHeight(pixels + 20)
+                button.setFixedHeight(pixels + (12 if pixels < 16 else 20))
         self.setStyleSheet(self.styleSheet().replace(f"font-size:{getattr(self, '_pixels', 16)}px", f"font-size:{pixels}px"))
+        old_padding = 3 if getattr(self, '_pixels', 16) < 16 else 7
+        padding = 3 if pixels < 16 else 7
+        self.setStyleSheet(self.styleSheet().replace(f'padding:{old_padding}px 4px', f'padding:{padding}px 4px'))
         self._pixels = pixels
-        self.editor.setFixedHeight(2 * (pixels + 20) + 4)
+        self.editor.setFixedHeight(2 * (pixels + (12 if pixels < 16 else 20)) + 4)
 
     @property
     def stage(self):
