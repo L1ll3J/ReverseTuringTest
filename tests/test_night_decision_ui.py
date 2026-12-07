@@ -2,6 +2,7 @@
 import unittest
 
 from PyQt5.QtCore import QPoint
+from PyQt5.QtTest import QTest
 from tests.night_wait_helpers import wait_until, set_wait_until
 
 import test_item_integration as fixtures
@@ -21,38 +22,39 @@ class NightDecisionUITests(unittest.TestCase):
 
     def test_activity_is_default_inside_and_outside_and_custom_time_remains_explicit(self):
         w = self.opening()
-        self.assertEqual(w.night_wait_choice.currentData(), 'activity')
-        self.assertEqual(w.night_wait_choice.count(), 2)
-        self.assertEqual(w.night_wait_choice.findData('next'), -1)
+        self.assertEqual(w.selected_wait_minute(), w.night_arrivals.deadline_minute)
+        self.assertFalse(hasattr(w, 'night_wait_choice'))
         w.tactical_move('Kitchen')
-        self.assertEqual(w.night_wait_choice.currentData(), 'activity')
+        self.assertEqual(w.selected_wait_minute(), w.night_arrivals.deadline_minute)
         self.assertTrue(w.loiter_button.isEnabled())
         target = w.tactical_night.minute + 15
         set_wait_until(w, target)
         w.tactical_move('Outside')
-        self.assertEqual(w.night_wait_choice.currentData(), 'time')
+        self.assertIsNone(w.night_wait_picker.stage)
         self.assertEqual(w.selected_wait_minute(), target)
 
-    def test_transient_empty_or_unknown_wait_selection_is_safe_and_recoverable(self):
+    def test_partial_clock_is_immediately_usable_without_advancing_the_world(self):
         w = self.opening()
-        w.night_wait_choice.setCurrentIndex(-1)
-        self.assertIsNone(w.selected_wait_minute())
-        self.assertFalse(w.loiter_button.isEnabled())
-        w.night_wait_choice.addItem('Unknown choice', 'not-a-time')
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.count() - 1)
-        self.assertIsNone(w.selected_wait_minute())
-        self.assertFalse(w.loiter_button.isEnabled())
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('activity'))
+        before = (w.tactical_night.minute, w.tactical_night.remaining)
+        picker = w.night_wait_picker
+        picker.cap_button.click()
+        self.assertEqual(w.selected_wait_minute(), w.night_arrivals.deadline_minute)
+        picker.hour_buttons[21].click()
+        self.assertEqual(picker.stage, 'tens')
+        self.assertEqual(w.selected_wait_minute(), 1260)
+        picker.tens_buttons[30].click()
+        self.assertEqual(picker.stage, 'minute')
+        self.assertEqual(w.selected_wait_minute(), 1290)
         self.assertTrue(w.loiter_button.isEnabled())
-        self.assertGreater(w.selected_wait_minute(), w.tactical_night.minute)
+        picker.cancel_editing()
+        self.assertEqual(w.selected_wait_minute(), w.night_arrivals.deadline_minute)
+        self.assertEqual((w.tactical_night.minute, w.tactical_night.remaining), before)
 
     def test_wait_modes_remain_available_after_all_guests_have_entered(self):
         w = self.opening()
         wait_until(w, max(event.minute for event in w.night_arrivals.events) + 1)
         self.assertTrue(w.night_arrivals.complete)
-        self.assertEqual(w.night_wait_choice.count(), 2)
-        self.assertEqual(w.night_wait_choice.findData('next'), -1)
-        w.night_wait_choice.setCurrentIndex(w.night_wait_choice.findData('activity'))
+        set_wait_until(w, w.night_arrivals.deadline_minute)
         self.assertTrue(w.loiter_button.isEnabled())
         set_wait_until(w, w.tactical_night.minute + 5)
         self.assertTrue(w.loiter_button.isEnabled())
@@ -180,6 +182,7 @@ class NightDecisionUITests(unittest.TestCase):
             with self.subTest(size=(width, height)):
                 w.resize(width, height)
                 self.app.processEvents()
+                QTest.qWait(20)
                 self.assertEqual((w.width(), w.height()), (width, height))
                 viewport = w.night_decision_scroll.viewport()
                 for widget in (w.night_reply_label, w.night_action_buttons['room_speech'],

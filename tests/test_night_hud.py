@@ -2,11 +2,12 @@
 import unittest
 from unittest.mock import patch
 
-from PyQt5.QtCore import QEvent, QPoint, QTime
+from PyQt5.QtCore import QEvent, QPoint
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QLabel
 
 import test_tactical_weapon_contracts as fixtures
+from tests.night_wait_helpers import set_wait_until
 
 
 class NightHUDTests(unittest.TestCase):
@@ -32,15 +33,22 @@ class NightHUDTests(unittest.TestCase):
         self.app.processEvents()
         QTest.qWait(20)
         self.assertEqual((window.width(), window.height()), (width, height))
-        viewport = window.night_decision_scroll.viewport()
         controls = [button for button in window.night_action_buttons.values() if not button.isHidden()]
-        controls.extend((window.night_inventory_button, window.night_wait_choice, window.loiter_button))
-        if window.night_wait_time.isVisible():
-            controls.append(window.night_wait_time)
+        controls.extend((window.night_inventory_button, window.night_wait_picker.cap_button, window.loiter_button))
+        picker = window.night_wait_picker
+        if picker.stage is not None:
+            controls.extend(button for bank in (picker.hour_buttons, picker.tens_buttons, picker.minute_buttons)
+                            for button in bank.values() if button.isVisible())
         for control in controls:
             with self.subTest(control=control.objectName() or control.accessibleName()):
-                window.night_decision_scroll.ensureWidgetVisible(control)
+                if window.night_decision_scroll.isAncestorOf(control):
+                    window.night_decision_scroll.ensureWidgetVisible(control)
+                    viewport = window.night_decision_scroll.viewport()
+                else:
+                    self.assertTrue(window.night_time_group.isAncestorOf(control))
+                    viewport = window.night_time_group
                 self.app.processEvents()
+                self.assertTrue(viewport.isAncestorOf(control))
                 rectangle = control.rect().translated(control.mapTo(viewport, QPoint()))
                 self.assertTrue(viewport.rect().contains(rectangle), (rectangle, viewport.rect()))
                 if hasattr(control, 'text'):
@@ -79,11 +87,13 @@ class NightHUDTests(unittest.TestCase):
 
     def test_custom_clock_is_inline_and_current_location_survives_inspection(self):
         window = self.open_room()
-        window.night_wait_choice.setCurrentIndex(window.night_wait_choice.findData('time'))
-        window.night_wait_time.setTime(QTime(0, 30))
+        target = window.tactical_night.minute + 15
+        set_wait_until(window, target)
+        window.night_wait_picker.cap_button.click()
         self.app.processEvents()
-        self.assertTrue(window.night_wait_time.isVisible())
-        self.assertEqual(window.night_wait_time.displayFormat(), 'HH:mm')
+        self.assertTrue(window.night_wait_picker.editor.isVisible())
+        self.assertEqual(window.night_wait_picker.stage, 'hour')
+        self.assertEqual(window.selected_wait_minute(), target)
         self.assert_controls_fit(1280, 720)
         QApplication.sendEvent(window.house_view.buttons['cellar'], QEvent(QEvent.Enter))
         self.app.processEvents()

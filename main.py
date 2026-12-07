@@ -2002,7 +2002,17 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
                                     body_font=body_font, heading_font=self.speaker_font,
                                     external_info=True)
         self.house_view.setMinimumWidth(1)
-        room_layout.addWidget(self.house_view, 1)
+        self.house_scene = QWidget()
+        scene_layout = QVBoxLayout(self.house_scene)
+        scene_layout.setContentsMargins(0, 0, 0, 0)
+        scene_layout.setSpacing(10)
+        self.night_heading = QLabel('Night 1')
+        self.night_heading.setAlignment(Qt.AlignCenter)
+        InventoryPage._font(self.night_heading, self.speaker_font)
+        self.night_heading.setFixedHeight(30)
+        scene_layout.addWidget(self.night_heading)
+        scene_layout.addWidget(self.house_view, 1)
+        room_layout.addWidget(self.house_scene, 1)
         self.room_buttons = {label: self.house_view.buttons[room_id]
                              for room_id, label in ROOM_LABELS.items()}
         self.room_buttons['Outside'] = self.house_view.outside_button
@@ -3264,18 +3274,21 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
             return
         # Fit the composition to the proportional artwork instead of the monitor width.
         self.house_hud.set_preferred_width(max(260 if self.width() < 1000 else 300,
-                                              min(360, int(self.width() * 0.17))))
+                                              min(420, int(self.width() * 0.17))))
         self.house_timeline.set_preferred_width(max(200, min(420, int(self.width() * 0.20))))
         if hasattr(self, 'night_decision_scroll'):
             self.resize_night_decisions()
-        height = max(1, self.room_buttons_widget.contentsRect().height() - 16)
+        height = max(1, self.room_buttons_widget.contentsRect().height() - self.night_heading.height() - 10)
         art_width = int(height * ARTWORK_SIZE[0] / ARTWORK_SIZE[1])
-        row_width = (art_width + 16 + self.house_timeline.width() + self.house_sidebar.width()
+        row_width = (art_width + self.house_timeline.width() + self.house_sidebar.width()
                      + 2 * self.house_row.layout().spacing())
         self.house_row.setMinimumWidth(0)
         self.house_row.setMaximumWidth(min(self.room_buttons_widget.contentsRect().width(), row_width))
         self.room_buttons_widget.layout().activate()
         self.house_row.layout().activate()
+        if hasattr(self, 'night_decision_scroll'):
+            self.resize_night_decisions()
+        self.schedule_night_decision_layout()
         visible = (self.phase == "action" and not self.game_over and bool(self.selected_weapon)
                    and self.pending_room_action is None and not self.bonus_action_pending
                    and not self.room_buttons_widget.isHidden())
@@ -3418,7 +3431,7 @@ class GameWindow(ConversationReadiness, ItemRewardGameplay, VotingGameplay, Item
         if self.resolve_action_curses():
             return
         self.update_inventory_button()
-        self.record_history(f"Night {self.round_number}", kind="section", display=True)
+        self.record_history(f"Night {self.round_number}", kind="section", display=False)
 
         living_bodies = tuple(body for body in self.body_states() if body.is_npc and body.alive)
         available_rooms, reopened = room_capacity(self.rooms, self.old_crime_scenes, len(living_bodies))

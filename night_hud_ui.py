@@ -1,6 +1,6 @@
 """People and held objects share a compact, keyboard-accessible night HUD."""
 from PyQt5.QtCore import Qt, QSize, pyqtSignal
-from PyQt5.QtGui import QFont, QPixmap
+from PyQt5.QtGui import QFont, QPixmap, QPainter, QColor
 from PyQt5.QtWidgets import QWidget, QPushButton, QLabel, QVBoxLayout, QHBoxLayout, QGridLayout, QSizePolicy
 
 
@@ -16,6 +16,30 @@ WEAPON_WHISPERS = {
 }
 
 
+class NightStepMeter(QWidget):
+    """Six quiet segments show the remaining nightly action budget."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.remaining = 6
+        self.setMinimumSize(72, 12)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setFixedHeight(12)
+
+    def set_remaining(self, remaining):
+        self.remaining = max(0, min(6, remaining))
+        self.setAccessibleName(f'{self.remaining} of 6 steps remaining')
+        self.setToolTip(self.accessibleName())
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        gap = 5
+        segment = (self.width() - 5 * gap) / 6
+        for index in range(6):
+            painter.fillRect(round(index * (segment + gap)), 3, max(1, round(segment)), 6,
+                             QColor('#dedbce' if index < self.remaining else '#30302c'))
+
+
 class PersonButton(QPushButton):
     def __init__(self, text, owner):
         super().__init__(text.replace('&', '&&'), owner)
@@ -24,8 +48,16 @@ class PersonButton(QPushButton):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        label = self.fontMetrics().elidedText(self.label, Qt.ElideMiddle, max(1, self.width() - 24))
+        label = self.fontMetrics().elidedText(self.label, Qt.ElideMiddle, max(1, self.width() - 42))
         self.setText(label.replace('&', '&&'))
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor('#393a31' if self.isChecked() else '#aaa79a' if self.isEnabled() else '#55554f'))
+        painter.drawEllipse(self.width() - 20, (self.height() - 5) // 2, 5, 5)
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Up, Qt.Key_Left, Qt.Key_Down, Qt.Key_Right):
@@ -47,7 +79,9 @@ class NightPeoplePicker(QWidget):
         self._selection_enabled = True
         self.buttons = []
         self._font = QFont(title_font)
-        self._font.setPixelSize(12)
+        self._font.setPixelSize(16)
+        self._columns = 1
+        self._row_height = 40
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(5)
@@ -99,7 +133,7 @@ class NightPeoplePicker(QWidget):
         button = PersonButton(text, self)
         button.setFont(self._font)
         button.setCheckable(True)
-        button.setFixedHeight(38)
+        button.setFixedHeight(self._row_height)
         button.setMinimumWidth(0)
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         button.setCursor(Qt.PointingHandCursor)
@@ -107,8 +141,8 @@ class NightPeoplePicker(QWidget):
         button.setToolTip(text)
         family = self._font.family().replace('"', '')
         button.setStyleSheet(
-            f'QPushButton {{ font-family:"{family}"; font-size:12px; color:#e5e3dc; '
-            'background:transparent; border:none; border-bottom:1px solid #30302c; padding:9px 12px; text-align:left; } '
+            f'QPushButton {{ font-family:"{family}"; font-size:16px; color:#e5e3dc; '
+            'background:transparent; border:none; border-bottom:1px solid #30302c; padding:7px 32px 7px 12px; text-align:left; } '
             'QPushButton:enabled:hover { background:#1b1b18; color:white; } '
             'QPushButton:checked { color:#11110e; background:#dddacf; border-left:3px solid #f3f1e7; } '
             'QPushButton:focus { border-bottom:2px solid #bab7aa; } '
@@ -171,10 +205,16 @@ class NightPeoplePicker(QWidget):
         else:
             super().setFocus(reason)
 
+    def set_columns(self, columns):
+        columns = 2 if columns == 2 else 1
+        if columns != self._columns:
+            self._columns = columns
+            self._layout_buttons()
+
     def _layout_buttons(self):
         visible = [(index, button) for index, button in enumerate(self.buttons)
                    if self.itemData(index) is not None]
-        columns = 2 if len(visible) > 3 else 1
+        columns = self._columns
         for index, button in enumerate(self.buttons):
             if self.itemData(index) is None:
                 button.hide()
@@ -182,8 +222,15 @@ class NightPeoplePicker(QWidget):
             self.grid.addWidget(button, position // columns, position % columns)
             button.show()
         rows = (len(visible) + columns - 1) // columns
-        self.setFixedHeight(rows * 38 + max(0, rows - 1) * self.grid.spacing())
+        self.grid.invalidate()
+        self.grid.activate()
+        self.setFixedHeight(rows * self._row_height + max(0, rows - 1) * self.grid.spacing())
         self.updateGeometry()
+        parent = self.parentWidget()
+        while parent is not None:
+            if QWidget.layout(parent) is not None:
+                QWidget.layout(parent).invalidate()
+            parent = parent.parentWidget()
 
 
 class NightWeaponDisclosure(QWidget):

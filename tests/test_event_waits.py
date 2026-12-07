@@ -6,8 +6,6 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from PyQt5.QtCore import QTime
-
 import test_item_integration as fixtures
 import test_outdoor_night_world as outdoors
 from night_activity import NightTrigger
@@ -30,7 +28,7 @@ class EventWaitTests(unittest.TestCase):
     def wait_once(self, until=None):
         window = self.window
         if until is None:
-            window.night_wait_choice.setCurrentIndex(window.night_wait_choice.findData('activity'))
+            set_wait_until(window, window.night_arrivals.deadline_minute)
         else:
             set_wait_until(window, until)
         self.assertTrue(window.loiter_button.isEnabled())
@@ -77,8 +75,8 @@ class EventWaitTests(unittest.TestCase):
         self.assertEqual(action.ended_minute, 1440)
         self.assertIn('Hank', window.room_assignments['Kitchen'])
         self.assertNotIn('Dave', window.room_assignments['Kitchen'])
-        self.assertEqual(window.night_wait_choice.currentData(), 'time')
-        self.assertEqual(window.night_wait_time.time(), QTime(0, 0))
+        self.assertEqual(window.night_wait_picker.cap_button.text(), 'No later than 00:00')
+        self.assertIsNone(window.night_wait_picker.stage)
         self.assertEqual(window.selected_wait_minute(), 1440)
 
     def test_hidden_arrivals_do_not_interrupt(self):
@@ -160,12 +158,27 @@ class EventWaitTests(unittest.TestCase):
         self.assertEqual(window.tactical_night.minute, 1500)
         self.assertFalse(any(text.startswith('You waited from') for text in self.history()))
 
-    def test_custom_clock_rejects_past_and_after_deadline_without_silent_clamping(self):
+    def test_partial_clock_clamps_to_next_minute_and_disables_out_of_range_digits(self):
         window = self.opening()
-        for minute in (1140, 1139, 1560):
-            set_wait_until(window, minute)
-            self.assertIsNone(window.selected_wait_minute())
-            self.assertFalse(window.loiter_button.isEnabled())
+        picker = window.night_wait_picker
+        before = (window.tactical_night.minute, window.tactical_night.remaining,
+                  tuple(window.tactical_night.actions))
+        picker.cap_button.click()
+        picker.hour_buttons[19].click()
+        self.assertEqual(window.selected_wait_minute(), 1141)
+        self.assertTrue(window.loiter_button.isEnabled())
+        picker.tens_buttons[0].click()
+        self.assertFalse(picker.minute_buttons[0].isEnabled())
+        picker.minute_buttons[0].click()
+        self.assertEqual(window.selected_wait_minute(), 1141)
+        self.assertEqual((window.tactical_night.minute, window.tactical_night.remaining,
+                          tuple(window.tactical_night.actions)), before)
+        picker.cancel_editing()
+        picker.cap_button.click()
+        picker.hour_buttons[1].click()
+        self.assertTrue(picker.tens_buttons[0].isEnabled())
+        self.assertTrue(all(not button.isEnabled() for digit, button in picker.tens_buttons.items() if digit))
+        picker.cancel_editing()
         set_wait_until(window, 1441)
         self.assertEqual(window.selected_wait_minute(), 1441)
         self.assertTrue(window.loiter_button.isEnabled())

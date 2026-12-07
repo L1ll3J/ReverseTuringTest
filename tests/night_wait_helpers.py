@@ -1,7 +1,6 @@
 """Drive actual wait controls while respecting perceptual interruptions."""
 from time import monotonic
 
-from PyQt5.QtCore import QTime
 from PyQt5.QtTest import QTest
 
 
@@ -9,11 +8,20 @@ def set_wait_until(window, minute):
     """Select one absolute fictional clock time through the public widgets."""
     if type(minute) is not int:
         raise AssertionError("A fixture wait needs an integer minute")
-    index = window.night_wait_choice.findData('time')
-    if index < 0:
-        raise AssertionError("The custom-time wait mode is missing")
-    window.night_wait_choice.setCurrentIndex(index)
-    window.night_wait_time.setTime(QTime(minute // 60 % 24, minute % 60))
+    if not window.tactical_night.minute < minute <= window.night_arrivals.deadline_minute:
+        raise AssertionError("A fixture cap must be later than now and within the night")
+    picker = window.night_wait_picker
+    picker.cancel_editing()
+    picker.cap_button.click()
+    choices = (picker.hour_buttons[minute // 60 % 24],
+               picker.tens_buttons[minute % 60 // 10 * 10],
+               picker.minute_buttons[minute % 10])
+    for choice in choices:
+        if not choice.isEnabled():
+            raise AssertionError("The requested fixture time is not selectable")
+        choice.click()
+    if picker.requested_minute() != minute or picker.stage is not None:
+        raise AssertionError("The real time controls did not commit the fixture cap")
 
 
 def _settle(window):
@@ -57,10 +65,7 @@ def wait_minutes(window, minutes):
 
 
 def wait_for_activity(window):
-    index = window.night_wait_choice.findData('activity')
-    if index < 0:
-        raise AssertionError("The activity wait mode is missing")
-    window.night_wait_choice.setCurrentIndex(index)
+    set_wait_until(window, window.night_arrivals.deadline_minute)
     if not window.loiter_button.isEnabled():
         raise AssertionError("Waiting for activity is unavailable")
     window.loiter_button.click()

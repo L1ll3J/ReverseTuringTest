@@ -25,7 +25,7 @@ class TacticalSidebarLayoutTests(unittest.TestCase):
                 QTest.qWait(10)
                 sidebar = self.window.house_sidebar
                 self.assertLessEqual(sidebar.widget().width(), sidebar.viewport().width() + 1)
-                clock_viewport = self.window.night_decision_scroll.viewport()
+                clock_viewport = self.window.night_status_panel
                 self.assertTrue(clock_viewport.isAncestorOf(self.window.arrival_clock))
                 clock_rectangle = self.window.arrival_clock.rect().translated(
                     self.window.arrival_clock.mapTo(clock_viewport, QPoint()))

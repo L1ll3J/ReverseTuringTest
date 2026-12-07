@@ -105,9 +105,10 @@ class HouseIntegrationTests(unittest.TestCase):
         self.assertNotIn("Choose a room in the house.", self.window.output_area.toPlainText())
         self.assertFalse(any("Choose a room in the house." in record.text
                              for record in self.window.history_records))
-        self.assertEqual(QFontInfo(self.window.loiter_button.font()).family(), self.window.pixel_font_family)
+        self.assertEqual(QFontInfo(self.window.loiter_button.font()).family(),
+                         QFontInfo(game.readable_body_font()).family())
         self.assertLess(self.window.arrival_controls.height(), 300)
-        choice = self.window.night_wait_choice
+        choice = self.window.night_wait_picker.cap_button
         self.assertGreaterEqual(choice.height(), choice.fontMetrics().height() + 10)
         bounds = choice.rect().translated(choice.mapTo(self.window.arrival_controls, QPoint()))
         self.assertTrue(self.window.arrival_controls.rect().contains(bounds))
