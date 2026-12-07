@@ -247,7 +247,8 @@ class NightBehavior(NightRouteWorld):
         self.initialize_outdoor_world()
         self.initialize_route_journal()
 
-    def remember_night_record(self, mind, event_id, text, source, *, body_id=None, display_detail=False, minute=None):
+    def remember_night_record(self, mind, event_id, text, source, *, body_id=None, display_detail=False,
+                              minute=None, observation_context=None):
         receipt = event_id, mind, source
         if receipt in self._night_observation_receipts:
             return False
@@ -257,10 +258,12 @@ class NightBehavior(NightRouteWorld):
             self.record_history(text, display=True,
                 group_id=getattr(self, '_night_display_group', None) if display_detail else None)
         elif mind in self.mind_data:
-            self.mind_data[mind]['experiences'].append(MemoryRecord(self.round_number, 'experience', text, source))
+            self.mind_data[mind]['experiences'].append(MemoryRecord(
+                self.round_number, 'experience', text, source, observation_context=observation_context))
             self.invalidate_prepared_turn('night_memory_added', changed=True)
         self.trace.record('night_memory_added', {'round': self.round_number, 'event_id': event_id,
-            'recipient_mind_id': mind, 'recipient_body_id': body_id, 'source': source, 'text': text})
+            'recipient_mind_id': mind, 'recipient_body_id': body_id, 'source': source, 'text': text,
+            'observation_context': observation_context})
         return True
 
     def notice_night_event(self, body, event_id, minute, text, *, account=None, must_leave=False,

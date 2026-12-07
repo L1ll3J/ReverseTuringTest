@@ -11,15 +11,35 @@ from house_acoustics import ROOM_LEVELS, VERTICAL_NEIGHBOURS, HORIZONTAL_NEIGHBO
 
 
 @dataclass(frozen=True)
+class ObservationContext:
+    period: str
+    visible_companions: tuple[str, ...] | None = None
+
+    def __post_init__(self):
+        if self.period not in ('night', 'day'):
+            raise ValueError('An observation requires a night or day period')
+        if self.visible_companions is not None and (
+                not isinstance(self.visible_companions, tuple)
+                or any(not isinstance(name, str) or not name.strip()
+                       for name in self.visible_companions)):
+            raise ValueError('Visible companions require an immutable tuple of captured names')
+
+
+@dataclass(frozen=True)
 class MemoryRecord:
     round_number: int
     kind: str
     text: str
     source: str = ""
     public_order: int | None = None
+    observation_context: ObservationContext | None = None
 
     def __post_init__(self):
         _validate_public_order(self.public_order)
+        if self.observation_context is not None and (
+                not isinstance(self.observation_context, ObservationContext)
+                or self.kind != 'experience'):
+            raise ValueError('Only private experiences may carry observation context')
 
 
 class FeelingKind(str, Enum):
@@ -198,10 +218,20 @@ def _append_records(
     for record in records:
         if record.kind != kind:
             raise ValueError(f"{tag} requires {kind} records")
-        attributes = {"round": str(record.round_number), "kind": record.kind}
+        observation = record.observation_context
+        attributes = {observation.period if observation is not None else "round":
+                      str(record.round_number), "kind": record.kind}
         if record.source:
             attributes["source"] = record.source
-        ET.SubElement(section, "record", attributes).text = record.text
+        element = ET.SubElement(section, "record", attributes)
+        if observation is None:
+            element.text = record.text
+        else:
+            ET.SubElement(element, 'observation').text = record.text
+            if observation.visible_companions is not None:
+                people = ET.SubElement(element, 'visible_people_with_you')
+                for name in observation.visible_companions:
+                    ET.SubElement(people, 'person', {'name': name})
 
 
 def _utterance(line: DialogueLine) -> ET.Element:
